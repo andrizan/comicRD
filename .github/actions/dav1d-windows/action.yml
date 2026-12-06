@@ -9,7 +9,7 @@ inputs:
   version:
     description: dav1d release to build.
     required: false
-    default: "1.5.4"
+    default: "1.5.5"
 
 runs:
   using: composite
