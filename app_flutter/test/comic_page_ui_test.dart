@@ -1,6 +1,8 @@
+import 'package:comicrd_flutter/bridge_generated.dart' as bridge;
 import 'package:comicrd_flutter/pages/comic_page.dart';
 import 'package:comicrd_flutter/utils/forui_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_api.dart';
@@ -219,22 +221,52 @@ void main() {
     final filter = tester.getCenter(find.byType(TextField));
     expect((heading.dy - filter.dy).abs(), lessThan(1));
     expect(find.textContaining('Sort'), findsNothing);
-    expect(find.byTooltip('Refresh'), findsNothing);
+    // Refresh sits with the chapter controls, on the same row.
+    final refresh = tester.getCenter(find.byIcon(AppIcons.refresh));
+    expect((refresh.dy - filter.dy).abs(), lessThan(1));
     await tester.pumpAndSettle(const Duration(milliseconds: 200));
   });
 
-  testWidgets('refresh moved into the more menu and purges the caches', (
+  List<bridge.RawChapter> chaptersUpTo(int last) => [
+    for (var index = 1; index <= last; index++)
+      fakeChapter(fakeFeaturedPath, index),
+  ];
+
+  testWidgets('the chapter list refresh button reads the folder again', (
     tester,
   ) async {
-    final api = FakeComicRdApi();
+    final api = FakeComicRdApi(chapters: {fakeFeaturedPath: chaptersUpTo(2)});
     await _pump(tester, api);
+    expect(find.text('Chapter 3'), findsNothing);
 
-    await tester.tap(find.byIcon(AppIcons.more));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Refresh'));
+    // A chapter downloaded while the page is open.
+    api.chapters[fakeFeaturedPath] = chaptersUpTo(3);
+    await tester.tap(find.byIcon(AppIcons.refresh));
     await tester.pumpAndSettle();
 
     expect(api.purgeCalls, 1);
+    expect(find.text('Chapter 3'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(milliseconds: 200));
+  });
+
+  testWidgets('coming back to the comic lists chapters added meanwhile', (
+    tester,
+  ) async {
+    final api = FakeComicRdApi(chapters: {fakeFeaturedPath: chaptersUpTo(2)});
+    await _pump(tester, api);
+    expect(find.text('Chapter 3'), findsNothing);
+
+    // Back to another screen, a chapter lands in the folder, then the comic
+    // is opened again: its list must not be the one cached on the first
+    // visit.
+    final router = GoRouter.of(tester.element(find.byType(ComicPage)));
+    router.go('/settings');
+    await tester.pumpAndSettle();
+    api.chapters[fakeFeaturedPath] = chaptersUpTo(3);
+    router.go('/');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Chapter 3'), findsOneWidget);
   });
 
   testWidgets('more menu copies the path and the chip copies it too', (

@@ -61,6 +61,7 @@ The DB is **NOT** used to enumerate comics for the library listing. The filesyst
 - **Listing** (tab Pustaka): shallow FS walk + DB progress lookup. Fast, no subfolder traversal.
 - **Scan** (explicit user action): deep FS walk, upserts comics/chapters into DB. Slow, runs in background thread.
 - **Opening a comic**: discovers chapters on-demand, upserts into DB. One-time cost per comic.
+- **Chapter list freshness**: `comicChaptersProvider` lives for the session, so the comic page lists chapters again on every visit (the kept list stays on screen meanwhile); otherwise chapters added, removed or renamed on disk never showed up. Rust reuses a cached chapter discovery only while the comic folder's modified time still matches (and for at most 60 s), one `stat` per listing. A modified time less than 1 s old is never trusted: the kernel stamps it from a coarse clock, so a second change in the same tick keeps the same time (git's racily clean rule). The Refresh button in the chapter toolbar purges the caches and lists again.
 
 ### Cache FS Entries
 

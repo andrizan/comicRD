@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use walkdir::WalkDir;
 
@@ -283,6 +283,21 @@ struct LibraryListCache {
 struct ChapterDiscoveryCache {
     discovered: Vec<(String, String, String, i64)>,
     updated_at: Instant,
+    /// Modified time of the comic's folder (or archive) when it was walked.
+    /// Adding, removing or renaming a chapter changes it, so a cached
+    /// discovery is only reused while it still matches.
+    source_modified: Option<SystemTime>,
+}
+
+/// Modified time of the comic's folder or archive (one `stat`, never its
+/// chapters), or None while it is too recent to trust. The kernel stamps
+/// changes from a coarse clock, so a second change within the same tick
+/// keeps the same time: a discovery taken right after a change is not
+/// reused, the same way git treats racily clean index entries.
+fn source_modified(comic_source_path: &str) -> Option<SystemTime> {
+    let modified = fs::metadata(comic_source_path).ok()?.modified().ok()?;
+    let age = SystemTime::now().duration_since(modified).ok()?;
+    (age >= Duration::from_secs(1)).then_some(modified)
 }
 
 pub struct ComicRdCore {
@@ -749,8 +764,11 @@ impl ComicRdCore {
         let discovered = match self.get_cached_chapter_discovery(comic_source_path) {
             Some(cached) => cached,
             None => {
+                // Taken before the walk: a chapter added while it runs leaves
+                // a newer time behind, so the next listing walks again.
+                let modified = source_modified(comic_source_path);
                 let discovered = discover_chapter_entries_for_comic(comic_source_path)?;
-                self.set_cached_chapter_discovery(comic_source_path, discovered.clone());
+                self.set_cached_chapter_discovery(comic_source_path, discovered.clone(), modified);
                 discovered
             }
         };
@@ -945,7 +963,10 @@ impl ComicRdCore {
     ) -> Option<Vec<(String, String, String, i64)>> {
         let cache = self.chapter_discovery_cache.lock().ok()?;
         let cached = cache.get(comic_source_path)?;
-        if cached.updated_at.elapsed() > Duration::from_secs(60) {
+        if cached.updated_at.elapsed() > Duration::from_secs(60)
+            || cached.source_modified.is_none()
+            || cached.source_modified != source_modified(comic_source_path)
+        {
             return None;
         }
         Some(cached.discovered.clone())
@@ -955,6 +976,7 @@ impl ComicRdCore {
         &self,
         comic_source_path: &str,
         discovered: Vec<(String, String, String, i64)>,
+        source_modified: Option<SystemTime>,
     ) {
         if let Ok(mut cache) = self.chapter_discovery_cache.lock() {
             cache.insert(
@@ -962,6 +984,7 @@ impl ComicRdCore {
                 ChapterDiscoveryCache {
                     discovered,
                     updated_at: Instant::now(),
+                    source_modified,
                 },
             );
         }

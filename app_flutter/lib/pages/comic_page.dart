@@ -56,6 +56,17 @@ class _ComicPageState extends ConsumerState<ComicPage> {
     );
     if (savedQuery.isNotEmpty) _search.text = savedQuery;
     _focusNode = FocusNode(debugLabel: 'ComicPage');
+    // The chapter list is kept for the session, so coming back to a comic
+    // showed the list from its first visit even after chapters were added,
+    // removed or renamed on disk. List them again on every visit; the kept
+    // list stays on screen until the new one arrives.
+    if (ref.read(comicChaptersProvider(widget.comicPath).exists)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.invalidate(comicChaptersProvider(widget.comicPath));
+        }
+      });
+    }
   }
 
   void _onScroll() {
@@ -167,7 +178,6 @@ class _ComicPageState extends ConsumerState<ComicPage> {
             onOpenFolder: _openContainingFolder,
             onCopyTitle: () => _copy(title),
             onCopyPath: () => _copy(widget.comicPath),
-            onRefresh: _refreshChapters,
           );
           final header = _ComicHeader(
             text: text,
@@ -224,6 +234,7 @@ class _ComicPageState extends ConsumerState<ComicPage> {
                       onSetTab: (tab) => ref
                           .read(comicPreferencesProvider.notifier)
                           .setSelectedTab(widget.comicPath, tab),
+                      onRefresh: _refreshChapters,
                     ),
                     const SizedBox(height: 16),
                   ],
@@ -603,7 +614,6 @@ class _CoverActions extends StatelessWidget {
     required this.onOpenFolder,
     required this.onCopyTitle,
     required this.onCopyPath,
-    required this.onRefresh,
   });
 
   final AppStrings text;
@@ -616,7 +626,6 @@ class _CoverActions extends StatelessWidget {
   final VoidCallback onOpenFolder;
   final VoidCallback onCopyTitle;
   final VoidCallback onCopyPath;
-  final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -668,11 +677,6 @@ class _CoverActions extends StatelessWidget {
               prefix: const Icon(AppIcons.copyPath, size: 16),
               title: Text(text.copyPath),
               onPress: onCopyPath,
-            ),
-            FItem(
-              prefix: const Icon(AppIcons.refresh, size: 16),
-              title: Text(text.refresh),
-              onPress: onRefresh,
             ),
           ],
         ),
@@ -980,6 +984,7 @@ class _ChapterSectionHeader extends StatelessWidget {
     required this.onSearchChanged,
     required this.onSetSort,
     required this.onSetTab,
+    required this.onRefresh,
   });
 
   final AppStrings text;
@@ -990,6 +995,9 @@ class _ChapterSectionHeader extends StatelessWidget {
   final ValueChanged<String> onSearchChanged;
   final void Function(ChapterSortBy sortBy, bridge.SortDir sortDir) onSetSort;
   final ValueChanged<ChapterTab> onSetTab;
+
+  /// Reads the comic's folder again (chapters added, removed or renamed).
+  final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -1044,6 +1052,11 @@ class _ChapterSectionHeader extends StatelessWidget {
           ),
           ascendingLabel: text.sortAscending,
           descendingLabel: text.sortDescending,
+        ),
+        SoftIconButton(
+          icon: AppIcons.refresh,
+          tooltip: text.refresh,
+          onPressed: onRefresh,
         ),
       ],
     );

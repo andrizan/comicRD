@@ -1,5 +1,6 @@
 use comicrd_core::ComicRdCore;
 use std::fs;
+use std::time::{Duration, SystemTime};
 use tempfile::tempdir;
 
 #[test]
@@ -44,6 +45,46 @@ fn list_comic_chapters_raw_discovers_folder_root_images_child_folders_and_archiv
     assert_eq!(chapters[2].chapter_index, 3);
     assert_eq!(chapters[3].chapter_index, 4);
     assert_eq!(chapters[3].source_type, "cbz");
+}
+
+#[test]
+fn list_comic_chapters_raw_sees_chapters_added_or_removed_since_the_last_listing() {
+    let temp = tempdir().expect("tempdir");
+    let app_data = temp.path().join("app-data");
+    let library = temp.path().join("library");
+    let comic = library.join("Comic A");
+    fs::create_dir_all(&comic).expect("comic");
+    fs::write(comic.join("Chapter 1.cbz"), b"").expect("chapter 1");
+    fs::write(comic.join("Chapter 2.cbz"), b"").expect("chapter 2");
+    // A comic folder last changed long ago, so its first listing is cached.
+    fs::File::open(&comic)
+        .expect("open comic folder")
+        .set_modified(SystemTime::now() - Duration::from_secs(3600))
+        .expect("age comic folder");
+
+    let core = ComicRdCore::open(&app_data).expect("open core");
+    core.set_setting(
+        "library_source_input",
+        &serde_json::to_string(&library).unwrap(),
+    )
+    .expect("set library source");
+    let titles = || {
+        core.list_comic_chapters_raw(&comic.to_string_lossy())
+            .expect("list chapters")
+            .into_iter()
+            .map(|chapter| chapter.title)
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(titles(), vec!["Chapter 1", "Chapter 2"]);
+
+    // A chapter downloaded while the comic page was open, then one deleted:
+    // the next listing (going back to the page) shows both at once rather
+    // than a cached discovery for up to a minute.
+    fs::write(comic.join("Chapter 3.cbz"), b"").expect("chapter 3");
+    assert_eq!(titles(), vec!["Chapter 1", "Chapter 2", "Chapter 3"]);
+    fs::remove_file(comic.join("Chapter 1.cbz")).expect("remove chapter 1");
+    assert_eq!(titles(), vec!["Chapter 2", "Chapter 3"]);
 }
 
 #[test]
