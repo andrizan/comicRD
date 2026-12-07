@@ -1,0 +1,57 @@
+name: Pages
+
+# Publishes site/ to GitHub Pages. The page reads the latest release from the
+# GitHub API in the browser, so a new release needs no redeploy; only changes
+# to the site itself (or the screenshots, icon and fonts it links to) do.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["master"]
+    paths:
+      - "site/**"
+      - "docs/screenshots/**"
+      - "app_flutter/assets/icon/comicrd_icon.svg"
+      - "app_flutter/assets/fonts/**"
+      - ".github/workflows/pages.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Site
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v6
+
+      # site/ links screenshots, icon and fonts from the rest of the repo;
+      # the upload follows those symlinks into the artifact.
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

@@ -270,6 +270,13 @@ flutter test
 
 Run Rust tests for core/bridge changes. Run Flutter analyzer and tests for Dart, Flutter UI, pubspec, generated bridge, or routing/state changes.
 
+## Website
+
+`site/` is the GitHub Pages landing page (static HTML/CSS/JS, no framework, no build step; details in `docs/technical.md#website`).
+
+- Never write a version number, file name or release link into the page. `main.js` reads the latest release from the GitHub API on every visit; the static fallback links point at `/releases/latest`.
+- Every visible string exists in English (`index.html`) and Indonesian (the `ID` table in `main.js`); change both together.
+
 ## Git
 
 Do not commit automatically. Commit only when the user explicitly asks for it.

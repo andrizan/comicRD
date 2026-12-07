@@ -13,6 +13,7 @@ Contents:
 - [Desktop Builds And Packaging](#desktop-builds-and-packaging)
 - [Continuous Integration](#continuous-integration)
 - [Repository Layout](#repository-layout)
+- [Website](#website)
 - [Architecture](#architecture)
 - [Rendering, UI Framework And Design System](#rendering-ui-framework-and-design-system)
 - [Data Model And Listing](#data-model-and-listing)
@@ -199,12 +200,16 @@ sudo pacman -U dist/arch/comicrd-bin-2.8.3-1-x86_64.pkg.tar.zst
 - `cache-dav1d` warms the Windows dav1d cache on pushes to `master` so tag builds
   skip the meson build; the Windows job also builds it itself on a cold cache.
 
+`.github/workflows/pages.yml` publishes `site/` to GitHub Pages when the site,
+the screenshots, the icon or the fonts change on `master` (or on manual
+dispatch). A release needs no redeploy; see [Website](#website).
+
 The repeated steps live in composite actions under `.github/actions/`:
 
 | Action | Purpose |
 | --- | --- |
 | `setup-toolchain` | Flutter + Rust toolchains with caches and the native dependencies of the runner OS (`flutter: "false"` for Rust-only jobs) |
-| `dav1d-windows` | Restore-or-build a static dav1d 1.5.4 and export `PKG_CONFIG_PATH` |
+| `dav1d-windows` | Restore-or-build a static dav1d 1.5.5 and export `PKG_CONFIG_PATH` |
 | `release-version` | Tag validation, `version`/`prerelease` outputs and the pubspec bump, in one bash implementation for all platforms |
 
 Workflow permissions are read-only by default; only the release job has
@@ -241,6 +246,7 @@ comicrd_flutter/
 │   └── comicrd_bridge/       # flutter_rust_bridge API crate
 │
 ├── docs/                     # this file and the README screenshots
+├── site/                     # GitHub Pages landing page (static, no build step)
 ├── scripts/                  # bridge build, packaging, icon generation
 ├── .github/                  # workflows and composite actions
 ├── Cargo.toml
@@ -249,6 +255,27 @@ comicrd_flutter/
 
 Do not reintroduce the old Tauri/React/WebView stack. The target architecture is
 Flutter desktop plus Rust core/bridge crates.
+
+## Website
+
+`site/` is the GitHub Pages landing page: plain `index.html`, `styles.css` and
+`main.js`, no framework and no build step. `site/screenshots`, `site/icon.svg`
+and `site/fonts` are symlinks to `docs/screenshots`, the app icon and the app's
+Plus Jakarta Sans files, so the page always shows the README screenshots;
+`actions/upload-pages-artifact` follows the links. Preview it with
+`python3 -m http.server -d site`.
+
+- **Release data is never written into the page.** `main.js` reads
+  `releases/latest` from the GitHub API on every visit and fills in the version,
+  date, file names, sizes and direct download links (assets are matched by
+  name suffix, e.g. `-windows-x86_64-setup.exe`). Without JavaScript, or when
+  the API fails, every download link points at `/releases/latest`.
+- **English and Indonesian.** English is the markup in `index.html`; Indonesian
+  is the `ID` table in `main.js`, keyed by the `data-i18n*` attributes. A copy
+  change needs both. The choice is stored in `localStorage`, `?lang=id|en`
+  overrides it, and the first visit follows the browser language.
+- Publishing needs Pages enabled once: Settings → Pages → Source: GitHub
+  Actions.
 
 ## Architecture
 
