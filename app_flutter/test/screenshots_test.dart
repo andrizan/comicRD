@@ -481,23 +481,26 @@ class _ShotApi extends FakeComicRdApi {
     );
   }
 
+  static const _chapterNames = {
+    30: 'Lighthouse',
+    29: 'The Late Letter',
+    28: 'Nameless Sea',
+    27: 'The Door Never Opened',
+    26: 'Back to the Pier',
+    25: 'Morning Bell',
+    24: 'Fog',
+    23: 'Guest from Across',
+  };
+
+  static String _chapterTitle(int index) => _chapterNames.containsKey(index)
+      ? 'Chapter $index · ${_chapterNames[index]}'
+      : 'Chapter $index';
+
   static List<bridge.RawChapter> _featuredChapters() {
-    const names = {
-      30: 'Lighthouse',
-      29: 'The Late Letter',
-      28: 'Nameless Sea',
-      27: 'The Door Never Opened',
-      26: 'Back to the Pier',
-      25: 'Morning Bell',
-      24: 'Fog',
-      23: 'Guest from Across',
-    };
     return [
       for (var index = 1; index <= 30; index++)
         bridge.RawChapter(
-          title: names.containsKey(index)
-              ? 'Chapter $index · ${names[index]}'
-              : 'Chapter $index',
+          title: _chapterTitle(index),
           chapterIndex: index,
           sourcePath: '$_featured/Chapter $index',
           sourceType: index == 29 ? 'cbz' : 'folder',
@@ -550,18 +553,21 @@ class _ShotApi extends FakeComicRdApi {
 
   @override
   Future<bridge.ChapterContext?> getChapterContext(int chapterId) async {
+    // The reader opens at chapter 27; its neighbours (chained in by unlimited
+    // scroll) are the chapters before and after it, not chapter 27 again.
+    final index = 27 + chapterId - fakeReaderChapterId;
     return bridge.ChapterContext(
       chapterId: chapterId,
       comicId: 1,
       comicTitle: 'Twilight Keeper',
-      title: 'Chapter 27 · The Door Never Opened',
+      title: _chapterTitle(index),
       comicSourcePath: _featured,
-      chapterSourcePath: '$_featured/Chapter 27',
-      chapterIndex: 27,
-      chapterPosition: 27,
+      chapterSourcePath: '$_featured/Chapter $index',
+      chapterIndex: index,
+      chapterPosition: index,
       chapterTotal: 30,
-      prevChapterId: chapterId - 1,
-      nextChapterId: chapterId + 1,
+      prevChapterId: index > 1 ? chapterId - 1 : null,
+      nextChapterId: index < 30 ? chapterId + 1 : null,
     );
   }
 

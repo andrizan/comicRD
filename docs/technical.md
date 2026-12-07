@@ -541,4 +541,13 @@ COMICRD_SCREENSHOTS=1 flutter test test/screenshots_test.dart   # → build/scre
 ```
 
 `COMICRD_SCREENSHOT_DIR` overrides the output folder. Copy the ones you want
-into `docs/screenshots/`.
+into `docs/screenshots/`, which the README and the website (`site/`) both show:
+
+| Output | `docs/screenshots/` |
+| --- | --- |
+| `01-library-grid.png` | `library.png` |
+| `05-comic.png` | `comic.png` |
+| `08-reader-display.png` | `reader.png` |
+| `17-reader-chapter-break.png` | `chapter-break.png` (website only) |
+| `11-dark-library.png` | `dark.png` |
+| `10-welcome.png` | `welcome.png` |
