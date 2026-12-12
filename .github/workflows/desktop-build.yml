@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FLUTTER_VERSION: "3.50.2"
+  FLUTTER_VERSION: "3.50.3"
 
 jobs:
   quality:
@@ -72,6 +72,8 @@ jobs:
         uses: ./.github/actions/setup-toolchain
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          desktop: "true"
+          rust-cache: "false"
 
       - name: Resolve version and bump pubspec
         id: version
@@ -100,6 +102,7 @@ jobs:
         uses: ./.github/actions/setup-toolchain
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          rust-cache: "false"
 
       - name: Restore or build dav1d
         uses: ./.github/actions/dav1d-windows
@@ -156,6 +159,7 @@ jobs:
         uses: ./.github/actions/setup-toolchain
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          rust-cache: "false"
 
       - name: Resolve version and bump pubspec
         id: version
@@ -220,11 +224,11 @@ jobs:
           ls -la release-upload
           test "$(find release-upload -maxdepth 1 -type f | wc -l)" -gt 0
 
-      - name: Resolve version
+      # Bumps master's pubspec the same way the build jobs bumped the tagged
+      # commit's (and leaves it alone when it already has this version).
+      - name: Resolve version and bump pubspec
         id: version
         uses: ./.github/actions/release-version
-        with:
-          bump: "false"
 
       - name: Generate release notes
         uses: orhun/git-cliff-action@v4
@@ -244,24 +248,17 @@ jobs:
           prerelease: ${{ steps.version.outputs.prerelease }}
 
       - name: Commit version bump
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          CURRENT_VERSION=$(grep '^version:' app_flutter/pubspec.yaml | sed 's/version: \([0-9][0-9.]*\).*/\1/')
-          if [ "$CURRENT_VERSION" = "$VERSION" ]; then
-            echo "Version already matches tag ($VERSION). Skipping commit."
+          git add app_flutter/pubspec.yaml
+          if git diff --cached --quiet; then
+            echo "pubspec already has this version; nothing to commit."
             exit 0
           fi
-          BUILD=$(grep '^version:' app_flutter/pubspec.yaml | sed 's/.*+\([0-9]*\).*/\1/')
-          NEW_BUILD=$((BUILD + 1))
-          sed -i "s/^version: .*/version: ${VERSION}+${NEW_BUILD}/" app_flutter/pubspec.yaml
-
+          NEW_VERSION="$(sed -n 's/^version: //p' app_flutter/pubspec.yaml)"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add app_flutter/pubspec.yaml
-          git diff --cached --quiet && echo "No version change to commit" && exit 0
-          git commit -m "chore: bump version to ${VERSION}+${NEW_BUILD} [skip ci]"
+          git commit -m "chore: bump version to ${NEW_VERSION} [skip ci]"
           git push origin master
 
   publish-aur:
@@ -271,18 +268,12 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
+      # The release-version action validated the tag in every earlier job.
       - name: Resolve version
         id: version
         run: |
-          set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
-          VERSION="${TAG#v}"
-          if ! echo "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+([A-Za-z][0-9A-Za-z._]*)?$'; then
-            echo "Invalid tag: $TAG. Expected vX.Y.Z or vX.Y.Zsuffix."
-            exit 1
-          fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Download Linux tarball checksum
         id: checksum
@@ -296,11 +287,14 @@ jobs:
           SHA256="$(sha256sum comicrd-linux.tar.gz | awk '{print $1}')"
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
 
+      # The key goes in through the environment, never into the script text.
       - name: Install SSH key
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
-          echo "${{ secrets.AUR_SSH_PRIVATE_KEY }}" > ~/.ssh/aur
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
           chmod 600 ~/.ssh/aur
           cat > ~/.ssh/config <<'EOF'
           Host aur.archlinux.org

@@ -3,7 +3,9 @@ description: >-
   Derives the app version from the pushed tag (vX.Y.Z with an optional
   suffix) or a manual run number, reports whether it is a prerelease, and
   optionally writes it into app_flutter/pubspec.yaml with a bumped build
-  number. One implementation for Linux, Windows (Git Bash) and macOS.
+  number (unless the pubspec already has that version). One implementation
+  for the build jobs and the release job's commit, on Linux, Windows (Git
+  Bash) and macOS.
 
 inputs:
   bump:
@@ -49,8 +51,13 @@ runs:
         echo "Resolved version $VERSION (prerelease: $PRERELEASE)"
 
         if [[ "$BUMP" == "true" ]]; then
-          BUILD="$(sed -n 's/^version: .*+\([0-9]*\).*/\1/p' app_flutter/pubspec.yaml)"
-          NEW_BUILD=$((${BUILD:-0} + 1))
-          perl -pi -e "s/^version: .*/version: ${VERSION}+${NEW_BUILD}/" app_flutter/pubspec.yaml
+          CURRENT="$(sed -n 's/^version: \([^+]*\).*/\1/p' app_flutter/pubspec.yaml)"
+          if [[ "$CURRENT" == "$VERSION" ]]; then
+            echo "pubspec already has $VERSION; build number kept."
+          else
+            BUILD="$(sed -n 's/^version: .*+\([0-9]*\).*/\1/p' app_flutter/pubspec.yaml)"
+            NEW_BUILD=$((${BUILD:-0} + 1))
+            perl -pi -e "s/^version: .*/version: ${VERSION}+${NEW_BUILD}/" app_flutter/pubspec.yaml
+          fi
           grep '^version:' app_flutter/pubspec.yaml
         fi
