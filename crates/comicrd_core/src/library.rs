@@ -7,6 +7,7 @@ use crate::chapter::{
     chapter_size_bytes, comic_title_for_path, discover_chapter_entries_from_comic_dir, is_archive,
     source_type_for_path, upsert_chapter, upsert_comic, ChapterUpsert,
 };
+use crate::comicinfo::load_genres;
 use crate::database::{file_modified_ts, now_ts};
 use crate::{Library, LibrarySourceStatus, RawComic};
 
@@ -74,6 +75,7 @@ pub(crate) fn comics_from_fs_entries(
     let folder_counts = batch_comic_counts_from_db(conn, &folder_paths)?;
     let archive_progress = batch_progress_counts_for_chapter_paths(conn, &archive_paths)?;
     let comic_size_by_path = batch_comic_size_from_db(conn, &all_comic_paths)?;
+    let mut genres_by_path = load_genres(conn, &all_comic_paths)?;
 
     let mut folder_idx = 0usize;
     let mut archive_idx = 0usize;
@@ -84,6 +86,7 @@ pub(crate) fn comics_from_fs_entries(
                 folder_counts.get(folder_idx).copied().unwrap_or((0, 0, 0));
             folder_idx += 1;
             let size_bytes = comic_size_by_path.get(&source_path).copied().unwrap_or(0);
+            let genres = genres_by_path.remove(&source_path).unwrap_or_default();
             comics.push(RawComic {
                 title: comic_title_for_path(entry),
                 source_path,
@@ -93,6 +96,7 @@ pub(crate) fn comics_from_fs_entries(
                 read_chapter_count,
                 in_progress_chapter_count,
                 size_bytes,
+                genres,
             });
         } else if entry.is_file() && is_archive(entry) {
             let source_path = entry.to_string_lossy().to_string();
@@ -104,6 +108,7 @@ pub(crate) fn comics_from_fs_entries(
                 .get(&source_path)
                 .copied()
                 .unwrap_or_else(|| chapter_size_bytes(entry, &source_type));
+            let genres = genres_by_path.remove(&source_path).unwrap_or_default();
             comics.push(RawComic {
                 title: comic_title_for_path(entry),
                 source_path,
@@ -113,6 +118,7 @@ pub(crate) fn comics_from_fs_entries(
                 read_chapter_count,
                 in_progress_chapter_count,
                 size_bytes,
+                genres,
             });
         }
     }

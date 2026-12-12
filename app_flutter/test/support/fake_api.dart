@@ -1,6 +1,7 @@
 // Shared in-memory ComicRdApi for widget tests: a small library with
 // progress, history, favorites, bookmarks and one readable chapter, plus
 // call recording so tests can assert what the UI asked Rust to do.
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:comicrd_flutter/api/comicrd_api.dart';
@@ -17,6 +18,7 @@ bridge.RawComic fakeComic(
   int inProgress = 0,
   int dateModified = 1700000000,
   int sizeBytes = 1024 * 1024,
+  List<String> genres = const [],
 }) {
   return bridge.RawComic(
     title: title,
@@ -27,6 +29,7 @@ bridge.RawComic fakeComic(
     readChapterCount: read,
     inProgressChapterCount: inProgress,
     sizeBytes: sizeBytes,
+    genres: genres,
   );
 }
 
@@ -165,6 +168,9 @@ class FakeComicRdApi extends ComicRdApi {
   final savedProgress = <bridge.SaveProgressPayload>[];
   final addedPageBookmarks = <int>[];
   final removedPageBookmarks = <int>[];
+  final markCalls = <({List<String> chapters, bool read})>[];
+  final resetProgressCalls = <String>[];
+  final chapterListCalls = <String>[];
   final loadedChapterIds = <int>[];
   final exportedBackups = <String>[];
   final importedBackups = <String>[];
@@ -286,6 +292,7 @@ class FakeComicRdApi extends ComicRdApi {
   Future<List<bridge.RawChapter>> listComicChaptersRaw(
     String comicSourcePath,
   ) async {
+    chapterListCalls.add(comicSourcePath);
     final custom = chapters[comicSourcePath];
     if (custom != null) return custom;
     return [
@@ -299,6 +306,82 @@ class FakeComicRdApi extends ComicRdApi {
         ),
     ];
   }
+
+  /// ComicInfo.xml details per comic path.
+  final comicMeta = <String, bridge.ComicMeta>{};
+
+  /// What `refreshComicInfo` answers (true: titles or details changed).
+  bool refreshInfoChanges = false;
+  final refreshInfoCalls = <String>[];
+
+  @override
+  Future<bool> refreshComicInfo({required String comicSourcePath}) async {
+    refreshInfoCalls.add(comicSourcePath);
+    return refreshInfoChanges;
+  }
+
+  @override
+  Future<bridge.ComicMeta?> getComicInfo({
+    required String comicSourcePath,
+  }) async => comicMeta[comicSourcePath];
+
+  /// Changes the test pushes as if the library folder changed on disk.
+  final libraryChanges = StreamController<bridge.LibraryChange>.broadcast();
+
+  @override
+  Stream<bridge.LibraryChange> watchLibraryChanges() => libraryChanges.stream;
+
+  /// Like the core: marking read keeps a chapter's progress time (0 when it
+  /// had none), marking unread drops a mark or rewinds a read chapter.
+  @override
+  Future<void> setChaptersRead({
+    required String comicSourcePath,
+    required List<String> chapterSourcePaths,
+    required bool read,
+  }) async {
+    markCalls.add((chapters: chapterSourcePaths, read: read));
+    final current = await listComicChaptersRaw(comicSourcePath);
+    chapters[comicSourcePath] = [
+      for (final chapter in current)
+        if (!chapterSourcePaths.contains(chapter.sourcePath))
+          chapter
+        else
+          _withProgress(
+            chapter,
+            isRead: read,
+            lastPage: read ? chapter.lastPage : 0,
+          ),
+    ];
+  }
+
+  @override
+  Future<void> resetComicProgress({required String comicSourcePath}) async {
+    resetProgressCalls.add(comicSourcePath);
+    final current = await listComicChaptersRaw(comicSourcePath);
+    chapters[comicSourcePath] = [
+      for (final chapter in current)
+        _withProgress(chapter, isRead: false, lastPage: 0, updatedAt: 0),
+    ];
+  }
+
+  bridge.RawChapter _withProgress(
+    bridge.RawChapter chapter, {
+    required bool isRead,
+    required int lastPage,
+    int? updatedAt,
+  }) => bridge.RawChapter(
+    title: chapter.title,
+    chapterIndex: chapter.chapterIndex,
+    sourcePath: chapter.sourcePath,
+    sourceType: chapter.sourceType,
+    dateModified: chapter.dateModified,
+    pageCount: chapter.pageCount,
+    isRead: isRead,
+    lastPage: lastPage,
+    totalPages: chapter.totalPages,
+    sizeBytes: chapter.sizeBytes,
+    progressUpdatedAt: updatedAt ?? chapter.progressUpdatedAt,
+  );
 
   @override
   Future<List<String>> listBookmarks({required String comicSourcePath}) async {

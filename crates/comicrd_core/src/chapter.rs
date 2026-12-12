@@ -19,7 +19,7 @@ pub(crate) fn ext_eq(path: &Path, target: &str) -> bool {
 }
 
 pub(crate) fn is_archive(path: &Path) -> bool {
-    is_zip_archive(path) || is_rar_archive(path)
+    is_zip_archive(path) || is_rar_archive(path) || is_sevenz_archive(path) || is_tar_archive(path)
 }
 
 pub(crate) fn is_zip_archive(path: &Path) -> bool {
@@ -28,6 +28,21 @@ pub(crate) fn is_zip_archive(path: &Path) -> bool {
 
 pub(crate) fn is_rar_archive(path: &Path) -> bool {
     ext_eq(path, "cbr") || ext_eq(path, "rar")
+}
+
+pub(crate) fn is_sevenz_archive(path: &Path) -> bool {
+    ext_eq(path, "cb7") || ext_eq(path, "7z")
+}
+
+pub(crate) fn is_tar_archive(path: &Path) -> bool {
+    ext_eq(path, "cbt") || ext_eq(path, "tar")
+}
+
+/// Archive types whose pages are served from a session dir extracted on
+/// first access (see `ensure_rar_session`): unrar, solid 7z blocks and tar
+/// can only be read front to back, so one entry at a time would be slow.
+pub(crate) fn uses_extract_session(source_type: &str) -> bool {
+    matches!(source_type, "cbr" | "rar" | "cb7" | "7z" | "cbt" | "tar")
 }
 
 pub(crate) fn source_type_for_path(path: &Path) -> String {
@@ -218,6 +233,12 @@ pub(crate) fn archive_image_entries(path: &Path) -> Result<Vec<String>, String> 
     if is_rar_archive(path) {
         return rar_image_entries(path);
     }
+    if is_sevenz_archive(path) {
+        return sevenz_image_entries(path);
+    }
+    if is_tar_archive(path) {
+        return tar_image_entries(path);
+    }
     zip_image_entries(path)
 }
 
@@ -225,7 +246,246 @@ pub(crate) fn archive_image_bytes(path: &Path, name: &str) -> Result<Vec<u8>, St
     if is_rar_archive(path) {
         return rar_image_bytes(path, name);
     }
+    if is_sevenz_archive(path) {
+        return sevenz_image_bytes(path, name);
+    }
+    if is_tar_archive(path) {
+        return tar_image_bytes(path, name);
+    }
     zip_image_bytes(path, name)
+}
+
+fn is_comic_info_name(name: &str) -> bool {
+    Path::new(name)
+        .file_name()
+        .is_some_and(|file| file.eq_ignore_ascii_case("ComicInfo.xml"))
+}
+
+/// The entry name of an archive's ComicInfo.xml, preferring the shallowest.
+fn pick_comic_info_entry(names: impl IntoIterator<Item = String>) -> Option<String> {
+    names
+        .into_iter()
+        .filter(|name| is_comic_info_name(name))
+        .min_by_key(|name| comic_info_depth(name))
+}
+
+/// Sort key of a ComicInfo.xml entry: the root one first.
+fn comic_info_depth(name: &str) -> (usize, usize) {
+    (name.matches('/').count(), name.len())
+}
+
+/// Raw ComicInfo.xml of a comic or chapter source: the file of that name in
+/// a folder, or the archive entry. None when there is none or it cannot be
+/// read (metadata never blocks reading).
+pub(crate) fn comic_info_bytes(source: &Path) -> Option<Vec<u8>> {
+    if source.is_dir() {
+        let file = fs::read_dir(source)
+            .ok()?
+            .filter_map(Result::ok)
+            .find(|entry| entry.file_name().eq_ignore_ascii_case("ComicInfo.xml"))?;
+        return fs::read(file.path()).ok();
+    }
+    if is_zip_archive(source) {
+        let mut archive = open_zip(source).ok()?;
+        let names = archive
+            .file_names()
+            .filter_map(Result::ok)
+            .map(|name| name.into_owned())
+            .collect::<Vec<_>>();
+        let name = pick_comic_info_entry(names)?;
+        let mut entry = archive.by_name(&name).ok()?;
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).ok()?;
+        return Some(bytes);
+    }
+    if is_rar_archive(source) {
+        let listing = Archive::new(source).open_for_listing().ok()?;
+        let names = listing
+            .filter_map(Result::ok)
+            .filter(|entry| entry.is_file())
+            .map(|entry| normalize_slashes(entry.filename.to_string_lossy().as_ref()));
+        let name = pick_comic_info_entry(names)?;
+        return rar_image_bytes(source, &name).ok();
+    }
+    if is_sevenz_archive(source) {
+        let mut reader = open_sevenz(source).ok()?;
+        let names = reader
+            .archive()
+            .files
+            .iter()
+            .filter(|entry| !entry.is_directory())
+            .map(|entry| entry.name().to_string())
+            .collect::<Vec<_>>();
+        let name = pick_comic_info_entry(names)?;
+        return reader.read_file(&name).ok();
+    }
+    if is_tar_archive(source) {
+        // Tar reads front to back: keep the shallowest one met so far.
+        let mut archive = open_tar(source).ok()?;
+        let mut best: Option<((usize, usize), Vec<u8>)> = None;
+        for entry in archive.entries_with_seek().ok()?.filter_map(Result::ok) {
+            let mut entry = entry;
+            let Some(name) = tar_entry_name(&entry).filter(|name| is_comic_info_name(name)) else {
+                continue;
+            };
+            let depth = comic_info_depth(&name);
+            if best.as_ref().is_some_and(|(known, _)| *known <= depth) {
+                continue;
+            }
+            let mut bytes = Vec::new();
+            if entry.read_to_end(&mut bytes).is_ok() {
+                best = Some((depth, bytes));
+            }
+        }
+        return best.map(|(_, bytes)| bytes);
+    }
+    None
+}
+
+/// A page entry of a 7z or tar archive: an image that is not hidden or
+/// system metadata (`__MACOSX`, dotfiles).
+fn is_page_entry(name: &str) -> bool {
+    let path = Path::new(name);
+    is_image(path) && !ignored_fs_entry(path)
+}
+
+fn open_sevenz(path: &Path) -> Result<sevenz_rust2::ArchiveReader<fs::File>, String> {
+    sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty())
+        .map_err(|e| format!("invalid 7z/cb7: {e}"))
+}
+
+fn sevenz_image_entries(path: &Path) -> Result<Vec<String>, String> {
+    let reader = open_sevenz(path)?;
+    let mut names = reader
+        .archive()
+        .files
+        .iter()
+        .filter(|entry| !entry.is_directory() && entry.has_stream())
+        .map(|entry| normalize_slashes(entry.name()))
+        .filter(|name| is_page_entry(name))
+        .collect::<Vec<_>>();
+    names.sort_by(|a, b| natural_compare(a, b));
+    Ok(names)
+}
+
+/// One entry of a 7z archive. Solid blocks are decoded up to the entry, so
+/// the reader only does this for a single page (thumbnails); it reads whole
+/// chapters through `extract_images_in_one_pass`.
+fn sevenz_image_bytes(path: &Path, name: &str) -> Result<Vec<u8>, String> {
+    let mut reader = open_sevenz(path)?;
+    let original = reader
+        .archive()
+        .files
+        .iter()
+        .find(|entry| normalize_slashes(entry.name()) == name)
+        .map(|entry| entry.name().to_string())
+        .ok_or_else(|| format!("7z/cb7 image entry not found: {name}"))?;
+    reader
+        .read_file(&original)
+        .map_err(|e| format!("failed extracting 7z/cb7 image: {e}"))
+}
+
+fn open_tar(path: &Path) -> Result<tar::Archive<fs::File>, String> {
+    let file = fs::File::open(path).map_err(|e| format!("failed opening archive: {e}"))?;
+    Ok(tar::Archive::new(file))
+}
+
+fn tar_entry_name(entry: &tar::Entry<'_, fs::File>) -> Option<String> {
+    if !entry.header().entry_type().is_file() {
+        return None;
+    }
+    let path = entry.path().ok()?;
+    Some(normalize_slashes(path.to_string_lossy().as_ref()))
+}
+
+fn tar_image_entries(path: &Path) -> Result<Vec<String>, String> {
+    let mut archive = open_tar(path)?;
+    let mut names = Vec::new();
+    // Seeks past each entry's data: listing reads only the headers.
+    for entry in archive
+        .entries_with_seek()
+        .map_err(|e| format!("invalid tar/cbt: {e}"))?
+    {
+        let entry = entry.map_err(|e| format!("failed reading tar/cbt entry: {e}"))?;
+        if let Some(name) = tar_entry_name(&entry).filter(|name| is_page_entry(name)) {
+            names.push(name);
+        }
+    }
+    names.sort_by(|a, b| natural_compare(a, b));
+    Ok(names)
+}
+
+fn tar_image_bytes(path: &Path, name: &str) -> Result<Vec<u8>, String> {
+    let mut archive = open_tar(path)?;
+    for entry in archive
+        .entries_with_seek()
+        .map_err(|e| format!("invalid tar/cbt: {e}"))?
+    {
+        let mut entry = entry.map_err(|e| format!("failed reading tar/cbt entry: {e}"))?;
+        if tar_entry_name(&entry).as_deref() == Some(name) {
+            let mut bytes = Vec::new();
+            entry
+                .read_to_end(&mut bytes)
+                .map_err(|e| format!("failed extracting tar/cbt image: {e}"))?;
+            return Ok(bytes);
+        }
+    }
+    Err(format!("tar/cbt image entry not found: {name}"))
+}
+
+/// Streams every page entry of a 7z/cb7 or tar/cbt archive into `dir` in a
+/// single pass, returning `(entry name, written file)` in archive order. The
+/// files are named `entry-<n>`; the caller renames them into page order.
+pub(crate) fn extract_images_in_one_pass(
+    path: &Path,
+    dir: &Path,
+) -> Result<Vec<(String, PathBuf)>, String> {
+    let mut written = Vec::new();
+    let mut write_entry = |name: String, reader: &mut dyn Read| -> Result<(), String> {
+        let target = dir.join(format!("entry-{}", written.len()));
+        let mut file =
+            fs::File::create(&target).map_err(|e| format!("failed writing session file: {e}"))?;
+        std::io::copy(reader, &mut file)
+            .map_err(|e| format!("failed extracting archive entry: {e}"))?;
+        written.push((name, target));
+        Ok(())
+    };
+    if is_sevenz_archive(path) {
+        let mut reader = open_sevenz(path)?;
+        let mut failure = None;
+        reader
+            .for_each_entries(|entry, data| {
+                let name = normalize_slashes(entry.name());
+                if entry.is_directory() || !entry.has_stream() || !is_page_entry(&name) {
+                    return Ok(true);
+                }
+                match write_entry(name, data) {
+                    Ok(()) => Ok(true),
+                    Err(error) => {
+                        failure = Some(error);
+                        Ok(false)
+                    }
+                }
+            })
+            .map_err(|e| format!("failed extracting 7z/cb7: {e}"))?;
+        if let Some(error) = failure {
+            return Err(error);
+        }
+    } else if is_tar_archive(path) {
+        let mut archive = open_tar(path)?;
+        for entry in archive
+            .entries()
+            .map_err(|e| format!("invalid tar/cbt: {e}"))?
+        {
+            let mut entry = entry.map_err(|e| format!("failed reading tar/cbt entry: {e}"))?;
+            if let Some(name) = tar_entry_name(&entry).filter(|name| is_page_entry(name)) {
+                write_entry(name, &mut entry)?;
+            }
+        }
+    } else {
+        return Err(format!("not a 7z or tar archive: {}", path.display()));
+    }
+    Ok(written)
 }
 
 fn open_zip(path: &Path) -> Result<ZipArchive<fs::File>, String> {
@@ -358,10 +618,10 @@ fn zip_image_dimensions(path: &Path, name: &str) -> Option<(u32, u32)> {
 /// Zip/cbz probe headers (see `zip_entry_dimensions`). unrar only extracts
 /// whole entries, so cbr/rar keeps the full read.
 pub(crate) fn archive_image_dimensions(path: &Path, name: &str) -> Option<(u32, u32)> {
-    if !is_rar_archive(path) {
+    if is_zip_archive(path) {
         return zip_image_dimensions(path, name);
     }
-    rar_image_bytes(path, name)
+    archive_image_bytes(path, name)
         .ok()
         .and_then(|bytes| image_dimensions_from_bytes(&bytes))
 }
@@ -755,25 +1015,48 @@ pub(crate) fn open_chapter_for_reading_conn(
     let tx = conn
         .transaction()
         .map_err(|e| format!("failed opening chapter transaction: {e}"))?;
-    let (library_id, _library_path) = find_library_for_comic(&tx, &payload.comic_source_path)?;
-    let comic_source = Path::new(&payload.comic_source_path);
+    let chapters = upsert_comic_and_chapters(&tx, &payload.comic_source_path)?;
+    tx.commit()
+        .map_err(|e| format!("failed committing chapter transaction: {e}"))?;
+    chapters
+        .iter()
+        .find(|chapter| chapter.source_path == payload.chapter_source_path)
+        .map(|chapter| chapter.id)
+        .ok_or_else(|| "chapter not found".to_string())
+}
+
+/// A chapter row of the DB after `upsert_comic_and_chapters`.
+pub(crate) struct StoredChapter {
+    pub(crate) id: i64,
+    pub(crate) source_path: String,
+    pub(crate) page_count: i64,
+}
+
+/// Writes the comic and every chapter found on disk into the DB (inside the
+/// caller's transaction) and returns the chapter rows in reading order.
+pub(crate) fn upsert_comic_and_chapters(
+    tx: &Connection,
+    comic_source_path: &str,
+) -> Result<Vec<StoredChapter>, String> {
+    let (library_id, _library_path) = find_library_for_comic(tx, comic_source_path)?;
+    let comic_source = Path::new(comic_source_path);
     let comic_source_type = source_type_for_path(comic_source);
     let comic_title = comic_title_for_path(comic_source);
     let comic_id = upsert_comic(
-        &tx,
+        tx,
         library_id,
         &comic_title,
-        &payload.comic_source_path,
+        comic_source_path,
         &comic_source_type,
         file_modified_ts(comic_source),
     )?;
 
-    let chapter_entries = discover_chapter_entries_for_comic(&payload.comic_source_path)?;
-    let mut selected_chapter_id = None;
+    let chapter_entries = discover_chapter_entries_for_comic(comic_source_path)?;
+    let mut stored = Vec::with_capacity(chapter_entries.len());
     let mut total_size_bytes: i64 = 0;
     for (chapter_title, chapter_path, chapter_type, chapter_index) in chapter_entries {
         let modified_at = file_modified_ts(Path::new(&chapter_path));
-        let snapshot = chapter_snapshot_by_source_path(&tx, &chapter_path)?;
+        let snapshot = chapter_snapshot_by_source_path(tx, &chapter_path)?;
         let cached_page_count = snapshot
             .map(|(page_count, _, _, _)| page_count.max(0) as usize)
             .unwrap_or(0);
@@ -792,7 +1075,7 @@ pub(crate) fn open_chapter_for_reading_conn(
         };
         total_size_bytes = total_size_bytes.saturating_add(chapter_size);
         let chapter_id = upsert_chapter(
-            &tx,
+            tx,
             ChapterUpsert {
                 comic_id,
                 title: &chapter_title,
@@ -804,18 +1087,18 @@ pub(crate) fn open_chapter_for_reading_conn(
                 size_bytes: chapter_size,
             },
         )?;
-        if chapter_path == payload.chapter_source_path {
-            selected_chapter_id = Some(chapter_id);
-        }
+        stored.push(StoredChapter {
+            id: chapter_id,
+            source_path: chapter_path,
+            page_count: cached_page_count as i64,
+        });
     }
     tx.execute(
         "UPDATE comics SET size_bytes = ?1 WHERE id = ?2",
         params![total_size_bytes, comic_id],
     )
     .map_err(|e| format!("failed updating comic size_bytes: {e}"))?;
-    tx.commit()
-        .map_err(|e| format!("failed committing chapter transaction: {e}"))?;
-    selected_chapter_id.ok_or_else(|| "chapter not found".to_string())
+    Ok(stored)
 }
 
 pub(crate) fn chapter_source(
@@ -898,12 +1181,12 @@ pub(crate) fn build_page_list(
                 }
             })
             .collect::<Vec<_>>(),
-        "zip" | "cbz" | "cbr" | "rar" => {
+        "zip" | "cbz" | "cbr" | "rar" | "cb7" | "7z" | "cbt" | "tar" => {
             let archive = Path::new(&source_path);
-            // Zip probes every entry through one open. Rar keeps per-entry
-            // extraction; its fast route is the session path in
-            // `get_chapter_pages`, this arm is the fallback.
-            let entries = if is_rar_archive(archive) {
+            // Zip probes every entry through one open. The other archives
+            // keep per-entry extraction; their fast route is the session path
+            // in `get_chapter_pages`, this arm is the fallback.
+            let entries = if !is_zip_archive(archive) {
                 archive_image_entries(archive)?
                     .into_iter()
                     .map(|name| {

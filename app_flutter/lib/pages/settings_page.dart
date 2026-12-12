@@ -880,25 +880,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final info = ref.read(updateProvider).info;
     if (info == null || !mounted) return;
     final text = stringsFor(ref.read(appSettingsProvider).localeCode);
-    final install = await showFDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context, style, animation) => FDialog(
-        animation: animation,
-        builder: (context, style) => _UpdateReadyDialog(
-          title: text.updateReady,
-          body: text.updateReadyBodyTemplate.replaceAll(
-            '{version}',
-            info.latestVersion,
-          ),
-          laterLabel: text.later,
-          installLabel: text.restartAndInstall,
-          titleStyle: style.titleTextStyle,
-          bodyStyle: style.bodyTextStyle,
-        ),
+    final install = await showSoftConfirm(
+      context,
+      title: text.updateReady,
+      body: text.updateReadyBodyTemplate.replaceAll(
+        '{version}',
+        info.latestVersion,
       ),
+      cancelLabel: text.later,
+      confirmLabel: text.restartAndInstall,
+      confirmIcon: AppIcons.restart,
     );
-    if (install == true && mounted) {
+    if (install && mounted) {
       await ref.read(updateProvider.notifier).installAndRestart();
     }
   }
@@ -1471,64 +1464,6 @@ class _StatusLine extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _UpdateReadyDialog extends StatelessWidget {
-  const _UpdateReadyDialog({
-    required this.title,
-    required this.body,
-    required this.laterLabel,
-    required this.installLabel,
-    required this.titleStyle,
-    required this.bodyStyle,
-  });
-
-  final String title;
-  final String body;
-  final String laterLabel;
-  final String installLabel;
-  final TextStyle titleStyle;
-  final TextStyle bodyStyle;
-
-  @override
-  Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 440),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(title, style: titleStyle),
-            const SizedBox(height: 8),
-            Text(body, style: bodyStyle),
-            const SizedBox(height: 20),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                alignment: WrapAlignment.end,
-                children: [
-                  SoftButton(
-                    label: laterLabel,
-                    onPressed: () => Navigator.of(context).pop(false),
-                  ),
-                  SoftButton(
-                    label: installLabel,
-                    icon: AppIcons.restart,
-                    variant: SoftButtonVariant.primary,
-                    onPressed: () => Navigator.of(context).pop(true),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

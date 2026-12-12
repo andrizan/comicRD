@@ -8,7 +8,8 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 
 use crate::chapter::{
-    archive_image_bytes, archive_image_entries, image_entries_in_dir,
+    archive_image_bytes, archive_image_entries, extract_images_in_one_pass, image_entries_in_dir,
+    is_rar_archive, natural_compare,
 };
 use crate::{RenderPageTilePayload, RenderedPage};
 
@@ -326,7 +327,38 @@ fn extract_rar_session(
     Ok(files)
 }
 
-/// Session for one rar/cbr chapter, extracted once and served from disk.
+/// Extracts a 7z/cb7 or tar/cbt chapter into `dir` in one pass (solid 7z
+/// blocks and tar only read front to back), then renames the files into
+/// page order. Returns the natural-sorted entry names and their files; a
+/// failure removes the half-written dir so retries start clean.
+fn extract_session_in_one_pass(
+    source_path: &Path,
+    dir: &Path,
+) -> Result<(Vec<String>, Vec<PathBuf>), String> {
+    if let Err(e) = fs::create_dir_all(dir) {
+        return Err(format!("failed creating session dir: {e}"));
+    }
+    let result = (|| {
+        let mut written = extract_images_in_one_pass(source_path, dir)?;
+        written.sort_by(|a, b| natural_compare(&a.0, &b.0));
+        let mut entries = Vec::with_capacity(written.len());
+        let mut files = Vec::with_capacity(written.len());
+        for (index, (name, temp)) in written.into_iter().enumerate() {
+            let path = dir.join(session_file_name(index, &name));
+            fs::rename(&temp, &path).map_err(|e| format!("failed naming session file: {e}"))?;
+            entries.push(name);
+            files.push(path);
+        }
+        Ok((entries, files))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_dir_all(dir);
+    }
+    result
+}
+
+/// Session for one rar/cbr, 7z/cb7 or tar/cbt chapter, extracted once and
+/// served from disk.
 /// Slow work (listing, decompress, file writes) runs lock-free; the cache
 /// lock only guards the map check/insert. Never call under the DB mutex.
 pub(crate) fn ensure_rar_session(
@@ -346,12 +378,17 @@ pub(crate) fn ensure_rar_session(
     // Stale leftovers (crash between extract and evict, or an evicted
     // session re-opened) must not mix with fresh files.
     let _ = fs::remove_dir_all(&dir);
-    let entries = archive_image_entries(Path::new(source_path))?;
-    let files = extract_rar_session(
-        &entries,
-        |name| archive_image_bytes(Path::new(source_path), name),
-        &dir,
-    )?;
+    let (entries, files) = if is_rar_archive(Path::new(source_path)) {
+        let entries = archive_image_entries(Path::new(source_path))?;
+        let files = extract_rar_session(
+            &entries,
+            |name| archive_image_bytes(Path::new(source_path), name),
+            &dir,
+        )?;
+        (entries, files)
+    } else {
+        extract_session_in_one_pass(Path::new(source_path), &dir)?
+    };
     {
         let mut state = cache.lock_state()?;
         if let Some(existing) = state.rar_sessions.get(&chapter_id) {
@@ -388,7 +425,7 @@ fn compute_page_source(
         // Rar/cbr cannot probe headers without full extraction, so the
         // first access extracts once into a session dir; reads and
         // dimension probes serve from disk afterwards.
-        "cbr" | "rar" => {
+        "cbr" | "rar" | "cb7" | "7z" | "cbt" | "tar" => {
             let session = ensure_rar_session(cache, chapter_id, source_path)?;
             Ok(PageSource::RarSession {
                 files: Arc::clone(&session.files),

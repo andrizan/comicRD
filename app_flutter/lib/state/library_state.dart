@@ -58,8 +58,47 @@ final libraryPaginationProvider =
       LibraryPaginationNotifier.new,
     );
 
+/// The genre the library is filtered to (from ComicInfo.xml); null for all.
+/// Session only.
+class LibraryGenreNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  /// Selects [genre], or clears the filter when it is already selected.
+  void toggle(String genre) {
+    state = state == genre ? null : genre;
+  }
+}
+
+final libraryGenreProvider = NotifierProvider<LibraryGenreNotifier, String?>(
+  LibraryGenreNotifier.new,
+);
+
+/// The most common genres of [comics], most common first (then by name).
+List<({String genre, int count})> libraryGenres(
+  List<bridge.RawComic> comics, {
+  int limit = 12,
+}) {
+  final counts = <String, int>{};
+  for (final comic in comics) {
+    for (final genre in comic.genres) {
+      counts[genre] = (counts[genre] ?? 0) + 1;
+    }
+  }
+  final sorted = counts.entries.toList()
+    ..sort((a, b) {
+      final byCount = b.value.compareTo(a.value);
+      return byCount != 0 ? byCount : a.key.compareTo(b.key);
+    });
+  return [
+    for (final entry in sorted.take(limit))
+      (genre: entry.key, count: entry.value),
+  ];
+}
+
 final filteredLibraryComicsProvider = Provider<List<bridge.RawComic>>((ref) {
   final comics = ref.watch(rawLibraryComicsProvider).asData?.value ?? const [];
+  final genre = ref.watch(libraryGenreProvider);
   final query = ref
       .watch(libraryPreferencesProvider.select((p) => p.query))
       .trim()
@@ -82,6 +121,7 @@ final filteredLibraryComicsProvider = Provider<List<bridge.RawComic>>((ref) {
           LibraryViewMode.reading => comic.inProgressChapterCount > 0,
         };
       })
+      .where((comic) => genre == null || comic.genres.contains(genre))
       .toList();
 });
 

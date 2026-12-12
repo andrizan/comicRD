@@ -265,6 +265,36 @@ pub(crate) fn run_migrations(conn: &Connection) -> Result<(), String> {
         created_at INTEGER NOT NULL
       );
 
+      -- ComicInfo.xml as read from one source (a comic folder or a chapter),
+      -- with the source's modified time: it is read again only when that
+      -- changes. A row with only NULLs records "no ComicInfo.xml here".
+      CREATE TABLE IF NOT EXISTS comic_info (
+        source_path TEXT PRIMARY KEY,
+        modified_at INTEGER NOT NULL,
+        title TEXT,
+        number TEXT,
+        series TEXT,
+        summary TEXT,
+        genres TEXT,
+        writer TEXT,
+        artist TEXT,
+        publisher TEXT,
+        year INTEGER
+      );
+
+      -- What a comic shows (detail page, genre filter): its own ComicInfo.xml,
+      -- else the first chapter's. Genres are stored one per line.
+      CREATE TABLE IF NOT EXISTS comic_meta (
+        comic_path TEXT PRIMARY KEY,
+        series TEXT,
+        summary TEXT,
+        genres TEXT,
+        writer TEXT,
+        artist TEXT,
+        publisher TEXT,
+        year INTEGER
+      );
+
       DROP TABLE IF EXISTS settings;
       "#,
     )

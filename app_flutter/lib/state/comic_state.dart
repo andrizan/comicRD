@@ -8,6 +8,14 @@ final comicChaptersProvider =
       return ref.watch(comicRdApiProvider).listComicChaptersRaw(comicPath);
     });
 
+/// What ComicInfo.xml says about a comic (null until it was read).
+final comicInfoProvider = FutureProvider.family<bridge.ComicMeta?, String>((
+  ref,
+  comicPath,
+) {
+  return ref.watch(comicRdApiProvider).getComicInfo(comicSourcePath: comicPath);
+});
+
 final chapterBookmarksProvider = FutureProvider.family<List<String>, String>((
   ref,
   comicPath,
@@ -285,6 +293,12 @@ class LastOpenedChapterNotifier extends Notifier<Map<String, String>> {
   Map<String, String> build() => const {};
 
   String? sourcePathFor(String comicPath) => state[comicPath];
+
+  /// Drops the chapter remembered for [comicPath] (its progress was reset).
+  void forget(String comicPath) {
+    if (!state.containsKey(comicPath)) return;
+    state = {...state}..remove(comicPath);
+  }
 
   void remember(String comicPath, String chapterSourcePath) {
     final updated = {...state, comicPath: chapterSourcePath};

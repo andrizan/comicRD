@@ -275,7 +275,8 @@ void main() {
     final copied = mockClipboard(tester);
     await _pump(tester, FakeComicRdApi());
 
-    await tester.tap(find.byIcon(AppIcons.more));
+    // The comic's menu comes first; every chapter row has its own ⋯ too.
+    await tester.tap(find.byIcon(AppIcons.more).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Copy Path'));
     await tester.pumpAndSettle();

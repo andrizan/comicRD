@@ -113,6 +113,34 @@ class ComicRdApi {
   Future<void> removePageBookmark({required int bookmarkId}) =>
       bridge.removePageBookmark(bookmarkId: bookmarkId);
 
+  /// Marks chapters read or unread from the chapter list; "Continue" and the
+  /// history keep following what was read in the reader.
+  Future<void> setChaptersRead({
+    required String comicSourcePath,
+    required List<String> chapterSourcePaths,
+    required bool read,
+  }) => bridge.setChaptersRead(
+    comicSourcePath: comicSourcePath,
+    chapterSourcePaths: chapterSourcePaths,
+    read: read,
+  );
+
+  /// Reads ComicInfo.xml where it changed; true when what the comic page or
+  /// the chapter list shows changed.
+  Future<bool> refreshComicInfo({required String comicSourcePath}) =>
+      bridge.refreshComicInfo(comicSourcePath: comicSourcePath);
+
+  Future<bridge.ComicMeta?> getComicInfo({required String comicSourcePath}) =>
+      bridge.getComicInfo(comicSourcePath: comicSourcePath);
+
+  /// Changes under the library folder on disk, for the rest of the session.
+  Stream<bridge.LibraryChange> watchLibraryChanges() =>
+      bridge.watchLibraryChanges();
+
+  /// Forgets every chapter's reading progress of a comic.
+  Future<void> resetComicProgress({required String comicSourcePath}) =>
+      bridge.resetComicProgress(comicSourcePath: comicSourcePath);
+
   Future<List<bridge.Favorite>> listFavorites() => bridge.listFavorites();
 
   Future<int> addFavorite({required String comicSourcePath}) =>

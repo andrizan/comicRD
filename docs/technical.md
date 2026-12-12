@@ -384,6 +384,12 @@ The `comics` and `chapters` tables keep only fields that are actually read
 foreign keys). Unused columns such as `created_at`/`updated_at` are not created
 on fresh DBs and are dropped via migration on existing DBs.
 
+ComicInfo.xml lives in two tables: `comic_info` (one row per source, a comic
+folder or a chapter, with the modified time it was read at) and `comic_meta`
+(per comic: its own ComicInfo.xml, else the first chapter's). Scans, comic page
+visits and the chapter Refresh read only sources whose time changed. See
+AGENTS.md › ComicInfo.xml for the title and fallback rules.
+
 ## Database Maintenance
 
 Settings → Optimize Data runs maintenance on the SQLite database and thumbnail
@@ -481,9 +487,9 @@ Format handling:
   `__MACOSX`, `thumbs.db`, and `desktop.ini`
 - ZIP/CBZ chapters are listed from archive entries; page bytes are read by entry
   name on demand
-- RAR/CBR chapters extract image entries once into a session dir under the
-  app-data folder on first access; reads and dimension probes are served from disk
-  afterwards. Sessions are deleted on reader close/chapter switch, follow the
+- RAR/CBR, 7Z/CB7 and TAR/CBT chapters extract image entries once into a
+  session dir under the app-data folder on first access (7z and tar in a single
+  streaming pass); reads and dimension probes are served from disk afterwards. Sessions are deleted on reader close/chapter switch, follow the
   page-source LRU while open, and are swept on startup
 - image names are natural-sorted (`2.png` before `10.png`)
 

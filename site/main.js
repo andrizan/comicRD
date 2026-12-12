@@ -12,7 +12,7 @@ const LANG_KEY = 'comicrd-site-lang';
 // (Pustaka, Riwayat, Lanjut, Scroll Tanpa Batas, Optimalkan Data, ...).
 const ID = {
   'meta.title': 'ComicRD — pembaca komik desktop offline',
-  'meta.description': 'Pembaca komik desktop untuk pustaka lokal. Membaca folder, ZIP/CBZ, dan RAR/CBR langsung dari disk, ingat sampai mana kamu membaca, tanpa akun dan tanpa internet.',
+  'meta.description': 'Pembaca komik desktop untuk pustaka lokal. Membaca folder, ZIP/CBZ, RAR/CBR, 7Z/CB7, dan TAR/CBT langsung dari disk, ingat sampai mana kamu membaca, tanpa akun dan tanpa internet.',
   'nav.skip': 'Lewati ke konten',
   'nav.label': 'Utama',
   'nav.features': 'Fitur',
@@ -22,7 +22,7 @@ const ID = {
   'nav.language': 'Bahasa',
   'hero.badge': 'Rilis terbaru — lihat yang baru',
   'hero.title': 'Pustaka komikmu, dibaca offline.',
-  'hero.lead': 'Pembaca komik desktop untuk pustaka lokal — tanpa akun, tanpa internet. Arahkan ke satu folder; ComicRD membaca folder, ZIP/CBZ, dan RAR/CBR langsung dari disk dan ingat sampai mana kamu membaca.',
+  'hero.lead': 'Pembaca komik desktop untuk pustaka lokal — tanpa akun, tanpa internet. Arahkan ke satu folder; ComicRD membaca folder, ZIP/CBZ, RAR/CBR, 7Z/CB7, dan TAR/CBT langsung dari disk dan ingat sampai mana kamu membaca.',
   'hero.download': 'Unduh gratis',
   'hero.source': 'Lihat kode di GitHub',
   'hero.meta': 'Gratis dan open source (MIT) · Linux · Windows · macOS · Bahasa Inggris & Indonesia',
@@ -40,7 +40,7 @@ const ID = {
   'features.instant.title': 'Pustaka instan',
   'features.instant.body': 'Pilih satu folder dan daftarnya langsung muncul. Pemindaian penuh semua chapter berjalan di latar belakang.',
   'features.formats.title': 'Format yang sudah kamu punya',
-  'features.formats.body': 'Folder (halaman bersarang hingga tiga tingkat), ZIP/CBZ, dan RAR/CBR, dengan halaman JPEG, PNG, WebP, GIF, BMP, dan AVIF.',
+  'features.formats.body': 'Folder (halaman bersarang hingga tiga tingkat), ZIP/CBZ, RAR/CBR, 7Z/CB7, dan TAR/CBT, dengan halaman JPEG, PNG, WebP, GIF, BMP, dan AVIF.',
   'features.resume.title': 'Lanjut dari terakhir kamu baca',
   'features.resume.body': 'Progres tersimpan sendiri. Rak Lanjut Membaca dan daftar Riwayat membawamu kembali, atau membaca ulang sebuah komik.',
   'features.strips.title': 'Dibuat untuk strip panjang',

@@ -41,6 +41,9 @@ class _ComicPageState extends ConsumerState<ComicPage> {
   bool _suppressLastOpenedRestore = false;
   bool _showBackToTop = false;
 
+  /// Chapter paths picked in selection mode; null while not selecting.
+  Set<String>? _selection;
+
   @override
   void initState() {
     super.initState();
@@ -60,6 +63,10 @@ class _ComicPageState extends ConsumerState<ComicPage> {
     // showed the list from its first visit even after chapters were added,
     // removed or renamed on disk. List them again on every visit; the kept
     // list stays on screen until the new one arrives.
+    // ComicInfo.xml is read in the background; only what changed is read.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_refreshComicInfo());
+    });
     if (ref.read(comicChaptersProvider(widget.comicPath).exists)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -151,7 +158,11 @@ class _ComicPageState extends ConsumerState<ComicPage> {
       onKeyEvent: (event) {
         if (event is! KeyDownEvent) return;
         if (event.logicalKey == LogicalKeyboardKey.escape) {
-          context.go('/');
+          if (_selection != null) {
+            _stopSelecting();
+          } else {
+            context.go('/');
+          }
         } else if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
           _scrollBy(300);
         } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
@@ -178,11 +189,14 @@ class _ComicPageState extends ConsumerState<ComicPage> {
             onOpenFolder: _openContainingFolder,
             onCopyTitle: () => _copy(title),
             onCopyPath: () => _copy(widget.comicPath),
+            onMarkAllAsRead: _markAllAsRead,
+            onResetProgress: _resetProgress,
           );
           final header = _ComicHeader(
             text: text,
             title: title.isEmpty ? text.comic : title,
             comicPath: widget.comicPath,
+            meta: ref.watch(comicInfoProvider(widget.comicPath)).asData?.value,
             stats: stats,
             compact: !wide,
             onCopyPath: () => _copy(widget.comicPath),
@@ -235,6 +249,11 @@ class _ComicPageState extends ConsumerState<ComicPage> {
                           .read(comicPreferencesProvider.notifier)
                           .setSelectedTab(widget.comicPath, tab),
                       onRefresh: _refreshChapters,
+                      selectedCount: _selection?.length,
+                      onStartSelecting: _startSelecting,
+                      onSelectAll: () => _selectAll(chapters.asData?.value),
+                      onMarkSelected: _markSelected,
+                      onStopSelecting: _stopSelecting,
                     ),
                     const SizedBox(height: 16),
                   ],
@@ -251,6 +270,11 @@ class _ComicPageState extends ConsumerState<ComicPage> {
                     emptyLabel: text.emptyLibrary,
                     onOpen: _openChapter,
                     onToggleBookmark: _toggleBookmark,
+                    selection: _selection,
+                    onToggleSelected: _toggleSelected,
+                    onMark: (chapter, read) =>
+                        _markChapters([chapter.sourcePath], read: read),
+                    onMarkPreviousAsRead: _markPreviousAsRead,
                   );
                 },
                 error: (error, _) => SliverFillRemaining(
@@ -348,6 +372,25 @@ class _ComicPageState extends ConsumerState<ComicPage> {
     await api.purgeCaches();
     ref.invalidate(comicChaptersProvider(widget.comicPath));
     final _ = await ref.refresh(comicChaptersProvider(widget.comicPath).future);
+    await _refreshComicInfo();
+  }
+
+  /// Reads the comic's and chapters' ComicInfo.xml where it changed; when
+  /// that changes titles, the summary or genres, they load again. Metadata
+  /// never gets in the way of the page.
+  Future<void> _refreshComicInfo() async {
+    final bool changed;
+    try {
+      changed = await ref
+          .read(comicRdApiProvider)
+          .refreshComicInfo(comicSourcePath: widget.comicPath);
+    } catch (_) {
+      return;
+    }
+    if (!changed || !mounted) return;
+    ref.invalidate(comicChaptersProvider(widget.comicPath));
+    ref.invalidate(comicInfoProvider(widget.comicPath));
+    ref.invalidate(rawLibraryComicsProvider);
   }
 
   Future<void> _setSort(ChapterSortBy sortBy, bridge.SortDir sortDir) async {
@@ -396,6 +439,99 @@ class _ComicPageState extends ConsumerState<ComicPage> {
       );
     }
     ref.invalidate(chapterBookmarksProvider(widget.comicPath));
+  }
+
+  /// Marks chapters read or unread; "Continue" and the history keep
+  /// following what was read in the reader (see `set_chapters_read`).
+  Future<void> _markChapters(
+    Iterable<String> chapterPaths, {
+    required bool read,
+  }) async {
+    final paths = chapterPaths.toList();
+    if (paths.isEmpty) return;
+    await ref
+        .read(comicRdApiProvider)
+        .setChaptersRead(
+          comicSourcePath: widget.comicPath,
+          chapterSourcePaths: paths,
+          read: read,
+        );
+    if (!mounted) return;
+    _afterProgressChange();
+  }
+
+  /// Marks every chapter before [chapter] in reading order as read.
+  Future<void> _markPreviousAsRead(bridge.RawChapter chapter) async {
+    final all = await ref.read(comicChaptersProvider(widget.comicPath).future);
+    await _markChapters(
+      all
+          .where((item) => item.chapterIndex < chapter.chapterIndex)
+          .map((item) => item.sourcePath),
+      read: true,
+    );
+  }
+
+  Future<void> _markAllAsRead() async {
+    final all = await ref.read(comicChaptersProvider(widget.comicPath).future);
+    await _markChapters(all.map((item) => item.sourcePath), read: true);
+  }
+
+  /// Forgets the comic's reading progress after a confirmation: it leaves the
+  /// history and "Continue" starts from the first chapter.
+  Future<void> _resetProgress() async {
+    final text = stringsFor(ref.read(appSettingsProvider).localeCode);
+    final title = widget.comicPath.split(RegExp(r'[/\\]')).last;
+    final confirmed = await showSoftConfirm(
+      context,
+      title: text.resetProgressTitle,
+      body: text.resetProgressBodyTemplate.replaceAll('{comic}', title),
+      cancelLabel: text.cancel,
+      confirmLabel: text.resetProgress,
+      confirmIcon: AppIcons.restart,
+    );
+    if (!confirmed || !mounted) return;
+    await ref
+        .read(comicRdApiProvider)
+        .resetComicProgress(comicSourcePath: widget.comicPath);
+    if (!mounted) return;
+    ref.read(lastOpenedChapterProvider.notifier).forget(widget.comicPath);
+    _afterProgressChange();
+  }
+
+  /// The chapter list, progress card, history and library counts all read
+  /// the progress that was just written.
+  void _afterProgressChange() {
+    ref.invalidate(comicChaptersProvider(widget.comicPath));
+    ref.invalidate(comicReadingHistoryProvider(widget.comicPath));
+    ref.invalidate(readingHistoryProvider);
+    ref.invalidate(comicsWithProgressProvider);
+    ref.invalidate(rawLibraryComicsProvider);
+    ref.invalidate(libraryComicsProvider);
+  }
+
+  void _startSelecting() => setState(() => _selection = <String>{});
+
+  void _stopSelecting() => setState(() => _selection = null);
+
+  void _toggleSelected(String chapterPath) {
+    setState(() {
+      final selection = {...?_selection};
+      if (!selection.remove(chapterPath)) selection.add(chapterPath);
+      _selection = selection;
+    });
+  }
+
+  /// Selects every chapter the list shows (the current tab and filter).
+  void _selectAll(List<bridge.RawChapter>? visible) {
+    if (visible == null) return;
+    setState(() => _selection = {...visible.map((item) => item.sourcePath)});
+  }
+
+  Future<void> _markSelected(bool read) async {
+    final selection = _selection;
+    if (selection == null || selection.isEmpty) return;
+    await _markChapters(selection, read: read);
+    if (mounted) _stopSelecting();
   }
 
   Future<void> _toggleFavorite(bool favorited) async {
@@ -614,6 +750,8 @@ class _CoverActions extends StatelessWidget {
     required this.onOpenFolder,
     required this.onCopyTitle,
     required this.onCopyPath,
+    required this.onMarkAllAsRead,
+    required this.onResetProgress,
   });
 
   final AppStrings text;
@@ -626,6 +764,8 @@ class _CoverActions extends StatelessWidget {
   final VoidCallback onOpenFolder;
   final VoidCallback onCopyTitle;
   final VoidCallback onCopyPath;
+  final VoidCallback onMarkAllAsRead;
+  final VoidCallback onResetProgress;
 
   @override
   Widget build(BuildContext context) {
@@ -662,21 +802,42 @@ class _CoverActions extends StatelessWidget {
       expand: !stacked,
       onPressed: onOpenFolder,
     );
+    // Each item closes the menu itself: the reset dialog would otherwise
+    // open over a menu that stays up.
+    void Function() closing(FPopoverController menu, VoidCallback action) =>
+        () {
+          menu.hide();
+          action();
+        };
     final moreButton = FPopoverMenu(
       menuAnchor: .topEnd,
       childAnchor: .bottomEnd,
-      menu: [
+      menuBuilder: (context, menu, _) => [
         FItemGroup(
           children: [
             FItem(
               prefix: const Icon(AppIcons.copyTitle, size: 16),
               title: Text(text.copyTitle),
-              onPress: onCopyTitle,
+              onPress: closing(menu, onCopyTitle),
             ),
             FItem(
               prefix: const Icon(AppIcons.copyPath, size: 16),
               title: Text(text.copyPath),
-              onPress: onCopyPath,
+              onPress: closing(menu, onCopyPath),
+            ),
+          ],
+        ),
+        FItemGroup(
+          children: [
+            FItem(
+              prefix: const Icon(AppIcons.circleCheck, size: 16),
+              title: Text(text.markAllAsRead),
+              onPress: closing(menu, onMarkAllAsRead),
+            ),
+            FItem(
+              prefix: const Icon(AppIcons.restart, size: 16),
+              title: Text(text.resetProgress),
+              onPress: closing(menu, onResetProgress),
             ),
           ],
         ),
@@ -739,6 +900,7 @@ class _ComicHeader extends StatelessWidget {
     required this.text,
     required this.title,
     required this.comicPath,
+    required this.meta,
     required this.stats,
     required this.compact,
     required this.onCopyPath,
@@ -747,6 +909,23 @@ class _ComicHeader extends StatelessWidget {
   final AppStrings text;
   final String title;
   final String comicPath;
+
+  /// ComicInfo.xml details, once read.
+  final bridge.ComicMeta? meta;
+
+  /// "Writer: A · Art: B · Publisher · 2024", or null with none of them.
+  String? _credits(bridge.ComicMeta? meta) {
+    if (meta == null) return null;
+    final parts = [
+      if (meta.writer case final writer?) '${text.writerLabel}: $writer',
+      if (meta.artist case final artist?)
+        if (artist != meta.writer) '${text.artistLabel}: $artist',
+      ?meta.publisher,
+      if (meta.year case final year?) '$year',
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
+
   final ComicStats stats;
   final bool compact;
   final VoidCallback onCopyPath;
@@ -783,8 +962,26 @@ class _ComicHeader extends StatelessWidget {
             ),
             if (stats.totalSize > 0)
               SoftPill(label: formatBytes(stats.totalSize)),
+            for (final genre in meta?.genres ?? const <String>[])
+              SoftPill(label: genre),
           ],
         ),
+        if (_credits(meta) case final credits?) ...[
+          const SizedBox(height: 10),
+          Text(
+            credits,
+            style: TextStyle(
+              fontSize: 13,
+              height: 20 / 13,
+              fontWeight: FontWeight.w600,
+              color: colors.mutedForeground,
+            ),
+          ),
+        ],
+        if (meta?.summary case final summary?) ...[
+          const SizedBox(height: 12),
+          _ComicSummary(text: text, summary: summary),
+        ],
         const SizedBox(height: 14),
         Align(
           alignment: Alignment.centerLeft,
@@ -985,6 +1182,11 @@ class _ChapterSectionHeader extends StatelessWidget {
     required this.onSetSort,
     required this.onSetTab,
     required this.onRefresh,
+    required this.selectedCount,
+    required this.onStartSelecting,
+    required this.onSelectAll,
+    required this.onMarkSelected,
+    required this.onStopSelecting,
   });
 
   final AppStrings text;
@@ -999,67 +1201,82 @@ class _ChapterSectionHeader extends StatelessWidget {
   /// Reads the comic's folder again (chapters added, removed or renamed).
   final VoidCallback onRefresh;
 
+  /// How many chapters are picked in selection mode; null when not selecting.
+  final int? selectedCount;
+  final VoidCallback onStartSelecting;
+  final VoidCallback onSelectAll;
+  final ValueChanged<bool> onMarkSelected;
+  final VoidCallback onStopSelecting;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.theme.colors;
-    final controls = Wrap(
-      spacing: 12,
-      runSpacing: 12,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        SoftSegmented<ChapterTab>(
-          value: preferences.selectedTab,
-          onChanged: onSetTab,
-          segments: [
-            SoftSegment(
-              value: ChapterTab.all,
-              label: text.all,
-              count: chapterCount,
-            ),
-            SoftSegment(
-              value: ChapterTab.bookmarks,
-              label: text.bookmarkChapters,
-              count: bookmarkCount,
-            ),
-          ],
-        ),
-        SoftSearchField(
-          controller: searchController,
-          hint: text.filterChapters,
-          width: 220,
-          onChanged: onSearchChanged,
-        ),
-        SoftSortMenu<ChapterSortBy>(
-          prefix: text.sortLabel,
-          showPrefix: false,
-          value: preferences.sortBy,
-          onChanged: (value) => onSetSort(value, preferences.sortDir),
-          options: [
-            SoftSortOption(
-              value: ChapterSortBy.chapterIndex,
-              label: text.chapter,
-            ),
-            SoftSortOption(value: ChapterSortBy.name, label: text.name),
-            SoftSortOption(
-              value: ChapterSortBy.folderDate,
-              label: text.folderDate,
-            ),
-          ],
-          descending: preferences.sortDir == bridge.SortDir.desc,
-          onDescendingChanged: (descending) => onSetSort(
-            preferences.sortBy,
-            descending ? bridge.SortDir.desc : bridge.SortDir.asc,
-          ),
-          ascendingLabel: text.sortAscending,
-          descendingLabel: text.sortDescending,
-        ),
-        SoftIconButton(
-          icon: AppIcons.refresh,
-          tooltip: text.refresh,
-          onPressed: onRefresh,
-        ),
-      ],
-    );
+    final selected = selectedCount;
+    final controls = selected != null
+        ? _selectionControls(selected)
+        : Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SoftSegmented<ChapterTab>(
+                value: preferences.selectedTab,
+                onChanged: onSetTab,
+                segments: [
+                  SoftSegment(
+                    value: ChapterTab.all,
+                    label: text.all,
+                    count: chapterCount,
+                  ),
+                  SoftSegment(
+                    value: ChapterTab.bookmarks,
+                    label: text.bookmarkChapters,
+                    count: bookmarkCount,
+                  ),
+                ],
+              ),
+              SoftSearchField(
+                controller: searchController,
+                hint: text.filterChapters,
+                width: 220,
+                onChanged: onSearchChanged,
+              ),
+              SoftSortMenu<ChapterSortBy>(
+                prefix: text.sortLabel,
+                showPrefix: false,
+                value: preferences.sortBy,
+                onChanged: (value) => onSetSort(value, preferences.sortDir),
+                options: [
+                  SoftSortOption(
+                    value: ChapterSortBy.chapterIndex,
+                    label: text.chapter,
+                  ),
+                  SoftSortOption(value: ChapterSortBy.name, label: text.name),
+                  SoftSortOption(
+                    value: ChapterSortBy.folderDate,
+                    label: text.folderDate,
+                  ),
+                ],
+                descending: preferences.sortDir == bridge.SortDir.desc,
+                onDescendingChanged: (descending) => onSetSort(
+                  preferences.sortBy,
+                  descending ? bridge.SortDir.desc : bridge.SortDir.asc,
+                ),
+                ascendingLabel: text.sortAscending,
+                descendingLabel: text.sortDescending,
+              ),
+              SoftIconButton(
+                icon: AppIcons.refresh,
+                tooltip: text.refresh,
+                onPressed: onRefresh,
+              ),
+              SoftIconButton(
+                icon: AppIcons.listChecks,
+                tooltip: text.selectChapters,
+                onPressed: onStartSelecting,
+              ),
+            ],
+          );
     final heading = Text(
       text.chapter,
       style: TextStyle(
@@ -1081,6 +1298,38 @@ class _ChapterSectionHeader extends StatelessWidget {
       children: [heading, controls],
     );
   }
+
+  /// Selection mode: the count, select all, mark read / unread, cancel.
+  Widget _selectionControls(int selected) {
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        SoftPill(
+          label: text.selectedCountTemplate.replaceAll('{count}', '$selected'),
+        ),
+        SoftButton(label: text.selectAll, onPressed: onSelectAll),
+        SoftButton(
+          label: text.markAsRead,
+          icon: AppIcons.circleCheck,
+          variant: SoftButtonVariant.primary,
+          onPressed: selected == 0 ? null : () => onMarkSelected(true),
+        ),
+        SoftButton(
+          label: text.markAsUnread,
+          icon: AppIcons.restart,
+          variant: SoftButtonVariant.soft,
+          onPressed: selected == 0 ? null : () => onMarkSelected(false),
+        ),
+        SoftIconButton(
+          icon: AppIcons.close,
+          tooltip: text.cancel,
+          onPressed: onStopSelecting,
+        ),
+      ],
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1098,6 +1347,10 @@ class _ChapterSliver extends StatelessWidget {
     required this.emptyLabel,
     required this.onOpen,
     required this.onToggleBookmark,
+    required this.selection,
+    required this.onToggleSelected,
+    required this.onMark,
+    required this.onMarkPreviousAsRead,
   });
 
   final AppStrings text;
@@ -1108,6 +1361,12 @@ class _ChapterSliver extends StatelessWidget {
   final Future<void> Function(bridge.RawChapter chapter) onOpen;
   final Future<void> Function(bridge.RawChapter chapter, bool isBookmarked)
   onToggleBookmark;
+
+  /// Picked chapter paths in selection mode; null while not selecting.
+  final Set<String>? selection;
+  final ValueChanged<String> onToggleSelected;
+  final Future<void> Function(bridge.RawChapter chapter, bool read) onMark;
+  final Future<void> Function(bridge.RawChapter chapter) onMarkPreviousAsRead;
 
   @override
   Widget build(BuildContext context) {
@@ -1146,6 +1405,11 @@ class _ChapterSliver extends StatelessWidget {
               isCurrent: chapter.sourcePath == currentChapterPath,
               onOpen: () => onOpen(chapter),
               onToggleBookmark: () => onToggleBookmark(chapter, isBookmarked),
+              selecting: selection != null,
+              selected: selection?.contains(chapter.sourcePath) ?? false,
+              onToggleSelected: () => onToggleSelected(chapter.sourcePath),
+              onMark: (read) => onMark(chapter, read),
+              onMarkPreviousAsRead: () => onMarkPreviousAsRead(chapter),
             );
           }, childCount: chapters.length),
         ),
@@ -1162,6 +1426,11 @@ class _ChapterRow extends StatefulWidget {
     required this.isCurrent,
     required this.onOpen,
     required this.onToggleBookmark,
+    required this.selecting,
+    required this.selected,
+    required this.onToggleSelected,
+    required this.onMark,
+    required this.onMarkPreviousAsRead,
   });
 
   final AppStrings text;
@@ -1172,6 +1441,13 @@ class _ChapterRow extends StatefulWidget {
   final bool isCurrent;
   final VoidCallback onOpen;
   final VoidCallback onToggleBookmark;
+
+  /// Selection mode: a tap picks the row instead of opening it.
+  final bool selecting;
+  final bool selected;
+  final VoidCallback onToggleSelected;
+  final ValueChanged<bool> onMark;
+  final VoidCallback onMarkPreviousAsRead;
 
   @override
   State<_ChapterRow> createState() => _ChapterRowState();
@@ -1187,7 +1463,8 @@ class _ChapterRowState extends State<_ChapterRow> {
     final reader = context.appReader;
     final text = widget.text;
     final chapter = widget.chapter;
-    final current = widget.isCurrent;
+    final selecting = widget.selecting;
+    final current = widget.isCurrent && !selecting;
     final inProgress = chapter.lastPage > 0 && !chapter.isRead;
     final total = chapter.totalPages > 0
         ? chapter.totalPages.toInt()
@@ -1287,7 +1564,7 @@ class _ChapterRowState extends State<_ChapterRow> {
         ? colors.muted
         : Colors.transparent;
 
-    return Semantics(
+    Widget body(FPopoverController menu) => Semantics(
       button: true,
       label: chapter.title,
       child: FocusableActionDetector(
@@ -1297,14 +1574,16 @@ class _ChapterRowState extends State<_ChapterRow> {
         actions: <Type, Action<Intent>>{
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {
-              widget.onOpen();
+              selecting ? widget.onToggleSelected() : widget.onOpen();
               return null;
             },
           ),
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: widget.onOpen,
+          onTap: selecting ? widget.onToggleSelected : widget.onOpen,
+          onSecondaryTap: selecting ? null : menu.toggle,
+          onLongPress: selecting ? null : menu.toggle,
           child: Padding(
             padding: const EdgeInsets.only(bottom: 4),
             child: AnimatedContainer(
@@ -1322,25 +1601,52 @@ class _ChapterRowState extends State<_ChapterRow> {
               ),
               child: Row(
                 children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: current ? colors.card : colors.muted,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      number,
-                      style: TextStyle(
-                        fontSize: number.length > 3 ? 12 : 15,
-                        fontWeight: FontWeight.w800,
-                        color: current
-                            ? colors.secondaryForeground
-                            : colors.mutedForeground,
+                  if (selecting)
+                    Container(
+                      key: ValueKey(
+                        'chapter-check-${widget.selected ? 'on' : 'off'}',
+                      ),
+                      width: 44,
+                      height: 44,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: widget.selected ? colors.primary : colors.card,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: widget.selected
+                              ? colors.primary
+                              : colors.border,
+                          width: 1.5,
+                        ),
+                      ),
+                      child: widget.selected
+                          ? Icon(
+                              AppIcons.check,
+                              size: 20,
+                              color: colors.primaryForeground,
+                            )
+                          : null,
+                    )
+                  else
+                    Container(
+                      width: 44,
+                      height: 44,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: current ? colors.card : colors.muted,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        number,
+                        style: TextStyle(
+                          fontSize: number.length > 3 ? 12 : 15,
+                          fontWeight: FontWeight.w800,
+                          color: current
+                              ? colors.secondaryForeground
+                              : colors.mutedForeground,
+                        ),
                       ),
                     ),
-                  ),
                   const SizedBox(width: 16),
                   Expanded(
                     child: Column(
@@ -1375,27 +1681,132 @@ class _ChapterRowState extends State<_ChapterRow> {
                   ),
                   const SizedBox(width: 16),
                   status,
-                  const SizedBox(width: 16),
-                  SoftIconButton(
-                    icon: AppIcons.bookmark,
-                    tooltip: widget.isBookmarked
-                        ? text.removeBookmark
-                        : text.addBookmark,
-                    iconSize: 18,
-                    round: true,
-                    outline: false,
-                    selected: widget.isBookmarked,
-                    color: widget.isBookmarked
-                        ? reader.star
-                        : colors.mutedForeground,
-                    onPressed: widget.onToggleBookmark,
-                  ),
+                  if (!selecting) ...[
+                    const SizedBox(width: 16),
+                    SoftIconButton(
+                      icon: AppIcons.bookmark,
+                      tooltip: widget.isBookmarked
+                          ? text.removeBookmark
+                          : text.addBookmark,
+                      iconSize: 18,
+                      round: true,
+                      outline: false,
+                      selected: widget.isBookmarked,
+                      color: widget.isBookmarked
+                          ? reader.star
+                          : colors.mutedForeground,
+                      onPressed: widget.onToggleBookmark,
+                    ),
+                    SoftIconButton(
+                      icon: AppIcons.more,
+                      tooltip: text.chapterActions,
+                      iconSize: 18,
+                      round: true,
+                      outline: false,
+                      onPressed: menu.toggle,
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+    return FPopoverMenu(
+      menuAnchor: .topEnd,
+      childAnchor: .bottomEnd,
+      menuBuilder: (context, menu, _) => [
+        FItemGroup(
+          children: [
+            if (!chapter.isRead)
+              FItem(
+                prefix: const Icon(AppIcons.circleCheck, size: 16),
+                title: Text(text.markAsRead),
+                onPress: () {
+                  menu.hide();
+                  widget.onMark(true);
+                },
+              ),
+            if (chapter.isRead || chapter.lastPage > 0)
+              FItem(
+                prefix: const Icon(AppIcons.restart, size: 16),
+                title: Text(text.markAsUnread),
+                onPress: () {
+                  menu.hide();
+                  widget.onMark(false);
+                },
+              ),
+            if (chapter.chapterIndex > 1)
+              FItem(
+                prefix: const Icon(AppIcons.listChecks, size: 16),
+                title: Text(text.markPreviousAsRead),
+                onPress: () {
+                  menu.hide();
+                  widget.onMarkPreviousAsRead();
+                },
+              ),
+          ],
+        ),
+      ],
+      builder: (context, menu, _) => body(menu),
+    );
+  }
+}
+
+/// The ComicInfo summary: four lines, with a toggle when it is longer.
+class _ComicSummary extends StatefulWidget {
+  const _ComicSummary({required this.text, required this.summary});
+
+  final AppStrings text;
+  final String summary;
+
+  @override
+  State<_ComicSummary> createState() => _ComicSummaryState();
+}
+
+class _ComicSummaryState extends State<_ComicSummary> {
+  static const _collapsedLines = 4;
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.theme.colors;
+    final style = TextStyle(
+      fontSize: 14,
+      height: 22 / 14,
+      fontWeight: FontWeight.w500,
+      color: colors.foreground,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: widget.summary, style: style),
+          maxLines: _collapsedLines,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout(maxWidth: constraints.maxWidth);
+        final overflows = painter.didExceedMaxLines;
+        painter.dispose();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.summary,
+              maxLines: _expanded ? null : _collapsedLines,
+              overflow: _expanded ? null : TextOverflow.ellipsis,
+              style: style,
+            ),
+            if (overflows)
+              SoftButton(
+                label: _expanded ? widget.text.showLess : widget.text.showMore,
+                variant: SoftButtonVariant.text,
+                onPressed: () => setState(() => _expanded = !_expanded),
+              ),
+          ],
+        );
+      },
     );
   }
 }

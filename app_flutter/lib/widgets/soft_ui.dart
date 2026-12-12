@@ -1330,3 +1330,59 @@ class SoftEmptyState extends StatelessWidget {
     );
   }
 }
+
+/// A modal asking to confirm an action: [title], a line of [body], and a
+/// cancel and a primary confirm button. Resolves to true when confirmed.
+Future<bool> showSoftConfirm(
+  BuildContext context, {
+  required String title,
+  required String body,
+  required String cancelLabel,
+  required String confirmLabel,
+  IconData? confirmIcon,
+}) async {
+  final confirmed = await showFDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (context, style, animation) => FDialog(
+      animation: animation,
+      builder: (context, style) => ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(title, style: style.titleTextStyle),
+              const SizedBox(height: 8),
+              Text(body, style: style.bodyTextStyle),
+              const SizedBox(height: 20),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.end,
+                  children: [
+                    SoftButton(
+                      label: cancelLabel,
+                      onPressed: () => Navigator.of(context).pop(false),
+                    ),
+                    SoftButton(
+                      label: confirmLabel,
+                      icon: confirmIcon,
+                      variant: SoftButtonVariant.primary,
+                      onPressed: () => Navigator.of(context).pop(true),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  return confirmed ?? false;
+}

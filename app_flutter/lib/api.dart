@@ -4,10 +4,11 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import 'frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `core`, `open_path`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 Future<void> initApp({required String appDataDir}) =>
     RustLib.instance.api.crateApiInitApp(appDataDir: appDataDir);
@@ -58,6 +59,17 @@ Future<List<String>> listComicsWithProgress() =>
 
 Future<List<ReadingHistoryEntry>> listReadingHistory() =>
     RustLib.instance.api.crateApiListReadingHistory();
+
+/// Reads the ComicInfo.xml of a comic and its chapters where it changed;
+/// true when titles, the summary or the genres changed (list them again).
+Future<bool> refreshComicInfo({required String comicSourcePath}) => RustLib
+    .instance
+    .api
+    .crateApiRefreshComicInfo(comicSourcePath: comicSourcePath);
+
+/// What ComicInfo.xml says about a comic, once it was read.
+Future<ComicMeta?> getComicInfo({required String comicSourcePath}) =>
+    RustLib.instance.api.crateApiGetComicInfo(comicSourcePath: comicSourcePath);
 
 Future<List<RawChapter>> listComicChaptersRaw({
   required String comicSourcePath,
@@ -119,6 +131,30 @@ Future<PlatformInt64> addPageBookmark({
 
 Future<void> removePageBookmark({required PlatformInt64 bookmarkId}) =>
     RustLib.instance.api.crateApiRemovePageBookmark(bookmarkId: bookmarkId);
+
+/// Marks chapters of a comic read or unread from the chapter list; "Continue"
+/// and the history keep following what was read in the reader.
+Future<void> setChaptersRead({
+  required String comicSourcePath,
+  required List<String> chapterSourcePaths,
+  required bool read,
+}) => RustLib.instance.api.crateApiSetChaptersRead(
+  comicSourcePath: comicSourcePath,
+  chapterSourcePaths: chapterSourcePaths,
+  read: read,
+);
+
+/// Forgets every chapter's reading progress of a comic.
+Future<void> resetComicProgress({required String comicSourcePath}) => RustLib
+    .instance
+    .api
+    .crateApiResetComicProgress(comicSourcePath: comicSourcePath);
+
+/// Streams changes under the library folder for the rest of the session; the
+/// watch follows the folder when the library setting changes. Folders that
+/// send no change events (network shares) simply stay quiet.
+Stream<LibraryChange> watchLibraryChanges() =>
+    RustLib.instance.api.crateApiWatchLibraryChanges();
 
 Future<List<Favorite>> listFavorites() =>
     RustLib.instance.api.crateApiListFavorites();
@@ -237,6 +273,50 @@ class ChapterContext {
           nextChapterTitle == other.nextChapterTitle;
 }
 
+/// What ComicInfo.xml says about a comic.
+class ComicMeta {
+  final String? series;
+  final String? summary;
+  final List<String> genres;
+  final String? writer;
+  final String? artist;
+  final String? publisher;
+  final PlatformInt64? year;
+
+  const ComicMeta({
+    this.series,
+    this.summary,
+    required this.genres,
+    this.writer,
+    this.artist,
+    this.publisher,
+    this.year,
+  });
+
+  @override
+  int get hashCode =>
+      series.hashCode ^
+      summary.hashCode ^
+      genres.hashCode ^
+      writer.hashCode ^
+      artist.hashCode ^
+      publisher.hashCode ^
+      year.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ComicMeta &&
+          runtimeType == other.runtimeType &&
+          series == other.series &&
+          summary == other.summary &&
+          genres == other.genres &&
+          writer == other.writer &&
+          artist == other.artist &&
+          publisher == other.publisher &&
+          year == other.year;
+}
+
 class Favorite {
   final PlatformInt64 id;
   final String comicSourcePath;
@@ -294,6 +374,28 @@ class Library {
           path == other.path &&
           createdAt == other.createdAt &&
           updatedAt == other.updatedAt;
+}
+
+/// What changed under the library folder on disk.
+class LibraryChange {
+  /// Comics appeared, vanished or were renamed: list the library again.
+  final bool listingChanged;
+
+  /// Comics whose chapters (or pages) changed, as listing paths.
+  final List<String> comicPaths;
+
+  const LibraryChange({required this.listingChanged, required this.comicPaths});
+
+  @override
+  int get hashCode => listingChanged.hashCode ^ comicPaths.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LibraryChange &&
+          runtimeType == other.runtimeType &&
+          listingChanged == other.listingChanged &&
+          comicPaths == other.comicPaths;
 }
 
 class LibraryScanStatus {
@@ -653,6 +755,9 @@ class RawComic {
   final PlatformInt64 inProgressChapterCount;
   final PlatformInt64 sizeBytes;
 
+  /// From ComicInfo.xml (empty until the comic was scanned or opened).
+  final List<String> genres;
+
   const RawComic({
     required this.title,
     required this.sourcePath,
@@ -662,6 +767,7 @@ class RawComic {
     required this.readChapterCount,
     required this.inProgressChapterCount,
     required this.sizeBytes,
+    required this.genres,
   });
 
   @override
@@ -673,7 +779,8 @@ class RawComic {
       chapterCount.hashCode ^
       readChapterCount.hashCode ^
       inProgressChapterCount.hashCode ^
-      sizeBytes.hashCode;
+      sizeBytes.hashCode ^
+      genres.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -687,7 +794,8 @@ class RawComic {
           chapterCount == other.chapterCount &&
           readChapterCount == other.readChapterCount &&
           inProgressChapterCount == other.inProgressChapterCount &&
-          sizeBytes == other.sizeBytes;
+          sizeBytes == other.sizeBytes &&
+          genres == other.genres;
 }
 
 class ReadingHistoryEntry {

@@ -336,6 +336,15 @@ Future<Uint8List> _page(int seed) {
 // A lived-in library on top of the shared fake.
 // ---------------------------------------------------------------------------
 
+/// Invented genres for the sample library (what ComicInfo.xml would give).
+const _sampleGenres = <String, List<String>>{
+  'Twilight Keeper': ['Drama', 'Mystery'],
+  'City Beneath the Rain': ['Mystery', 'Slice of Life'],
+  'Full Moon Recipe': ['Comedy', 'Slice of Life'],
+  'Paper Ocean': ['Adventure', 'Drama'],
+  'Last Day at Station 9': ['Sci-Fi', 'Drama'],
+};
+
 class _ShotApi extends FakeComicRdApi {
   _ShotApi._({
     required this.covers,
@@ -369,7 +378,7 @@ class _ShotApi extends FakeComicRdApi {
         pages.add(await _page(i));
       }
     });
-    return _ShotApi._(
+    final api = _ShotApi._(
       covers: covers,
       pages: pages,
       theme: theme,
@@ -385,6 +394,7 @@ class _ShotApi extends FakeComicRdApi {
             readChapterCount: read,
             inProgressChapterCount: progress,
             sizeBytes: (gb * 1073741824).round(),
+            genres: _sampleGenres[title] ?? const [],
           ),
       ],
       history: [
@@ -435,6 +445,20 @@ class _ShotApi extends FakeComicRdApi {
         '$_featured/Chapter 14',
       },
     );
+    // Invented ComicInfo.xml details for the featured comic.
+    api.comicMeta[_featured] = const bridge.ComicMeta(
+      series: 'Twilight Keeper',
+      summary:
+          'A lighthouse keeper writes letters to a town that stopped '
+          'answering. Each chapter opens one of them: the storm, the ferry, '
+          'the night the light went out.',
+      genres: ['Drama', 'Mystery'],
+      writer: 'Mara Ilsen',
+      artist: 'Tomas Vey',
+      publisher: 'Harbor Press',
+      year: 2025,
+    );
+    return api;
   }
 
   final Map<String, Uint8List> covers;

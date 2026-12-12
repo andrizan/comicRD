@@ -274,6 +274,9 @@ pub(crate) fn list_reading_history_conn(
             FROM reading_progress r
             INNER JOIN chapters ch ON ch.id = r.chapter_id
             INNER JOIN comics c ON c.id = ch.comic_id
+            -- updated_at 0: marked as read from the chapter list, never
+            -- opened in the reader; that is not reading history.
+            WHERE r.updated_at > 0
           )
           WHERE latest = 1
           ORDER BY updated_at DESC, comic_title ASC
@@ -315,4 +318,64 @@ pub(crate) fn list_comics_with_progress_conn(conn: &Connection) -> Result<Vec<St
         .map_err(|e| format!("failed querying comics with progress: {e}"))?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("failed collecting comics with progress: {e}"))
+}
+
+/// Marks chapters read or unread from the chapter list without touching
+/// what "Continue" and the history follow (the newest `updated_at`):
+///
+/// - read: a chapter with progress keeps its row and time and becomes read;
+///   one without gets a row at time 0, which history and "Continue" skip.
+/// - unread: a row only ever marked (time 0) is removed; a chapter read in
+///   the reader keeps its time and goes back to its first page, unread.
+pub(crate) fn set_chapters_read_conn(
+    conn: &Connection,
+    chapters: &[(i64, i64)],
+    read: bool,
+) -> Result<(), String> {
+    for &(chapter_id, page_count) in chapters {
+        if read {
+            conn.execute(
+                r#"
+              INSERT INTO reading_progress (chapter_id, last_page, total_pages, is_read, updated_at)
+              VALUES (?1, MAX(?2 - 1, 0), ?2, 1, 0)
+              ON CONFLICT(chapter_id) DO UPDATE SET is_read = 1
+              "#,
+                params![chapter_id, page_count],
+            )
+            .map_err(|e| format!("failed marking chapter read: {e}"))?;
+        } else {
+            conn.execute(
+                "DELETE FROM reading_progress WHERE chapter_id = ?1 AND updated_at = 0",
+                params![chapter_id],
+            )
+            .map_err(|e| format!("failed marking chapter unread: {e}"))?;
+            conn.execute(
+                "UPDATE reading_progress SET is_read = 0, last_page = 0 WHERE chapter_id = ?1",
+                params![chapter_id],
+            )
+            .map_err(|e| format!("failed marking chapter unread: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+/// Removes every chapter's progress of one comic: it leaves the history and
+/// "Continue" starts from the first chapter again.
+pub(crate) fn reset_comic_progress_conn(
+    conn: &Connection,
+    comic_source_path: &str,
+) -> Result<(), String> {
+    conn.execute(
+        r#"
+      DELETE FROM reading_progress
+      WHERE chapter_id IN (
+        SELECT ch.id FROM chapters ch
+        INNER JOIN comics c ON c.id = ch.comic_id
+        WHERE c.source_path = ?1
+      )
+      "#,
+        params![comic_source_path],
+    )
+    .map_err(|e| format!("failed resetting comic progress: {e}"))?;
+    Ok(())
 }

@@ -15,6 +15,7 @@ import 'pages/settings_page.dart';
 import 'routes/path_codec.dart';
 import 'state/api_state.dart';
 import 'state/library_state.dart';
+import 'state/library_watch_state.dart';
 import 'state/settings_data_state.dart';
 import 'state/settings_state.dart';
 import 'utils/forui_theme.dart';
@@ -58,6 +59,8 @@ class ComicRdApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Keeps the library and chapter lists in step with the disk.
+    ref.watch(libraryWatchProvider);
     final settings = ref.watch(appSettingsProvider);
     final isDark =
         settings.themeMode == ThemeMode.dark ||

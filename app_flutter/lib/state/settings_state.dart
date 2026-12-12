@@ -288,6 +288,21 @@ class AppStrings {
     required this.restartAndInstall,
     required this.later,
     required this.updateDownloadFailed,
+    required this.chapterActions,
+    required this.markAsRead,
+    required this.markAsUnread,
+    required this.markPreviousAsRead,
+    required this.markAllAsRead,
+    required this.resetProgress,
+    required this.resetProgressTitle,
+    required this.resetProgressBodyTemplate,
+    required this.selectChapters,
+    required this.selectAll,
+    required this.selectedCountTemplate,
+    required this.writerLabel,
+    required this.artistLabel,
+    required this.showMore,
+    required this.showLess,
     // About
     required this.aboutSection,
     required this.aboutDescription,
@@ -477,6 +492,21 @@ class AppStrings {
   final String restartAndInstall;
   final String later;
   final String updateDownloadFailed;
+  final String chapterActions;
+  final String markAsRead;
+  final String markAsUnread;
+  final String markPreviousAsRead;
+  final String markAllAsRead;
+  final String resetProgress;
+  final String resetProgressTitle;
+  final String resetProgressBodyTemplate;
+  final String selectChapters;
+  final String selectAll;
+  final String selectedCountTemplate;
+  final String writerLabel;
+  final String artistLabel;
+  final String showMore;
+  final String showLess;
   // About
   final String aboutSection;
   final String aboutDescription;
@@ -654,6 +684,21 @@ class AppStrings {
     restartAndInstall: 'Restart & Install',
     later: 'Later',
     updateDownloadFailed: 'Update download failed',
+    chapterActions: 'Chapter Actions',
+    markAsRead: 'Mark as Read',
+    markAsUnread: 'Mark as Unread',
+    markPreviousAsRead: 'Mark Previous as Read',
+    markAllAsRead: 'Mark All as Read',
+    resetProgress: 'Reset Progress',
+    resetProgressTitle: 'Reset reading progress?',
+    resetProgressBodyTemplate: 'Every chapter of {comic} goes back to unread, and the comic leaves History.',
+    selectChapters: 'Select Chapters',
+    selectAll: 'Select All',
+    selectedCountTemplate: '{count} selected',
+    writerLabel: 'Writer',
+    artistLabel: 'Art',
+    showMore: 'Show More',
+    showLess: 'Show Less',
     updateCheckFailed: 'Could not check for updates',
     aboutSection: 'About',
     aboutDescription: 'A desktop comic reader for local libraries.',
@@ -829,6 +874,21 @@ class AppStrings {
     restartAndInstall: 'Mulai Ulang & Pasang',
     later: 'Nanti',
     updateDownloadFailed: 'Gagal mengunduh pembaruan',
+    chapterActions: 'Aksi Chapter',
+    markAsRead: 'Tandai Sudah Dibaca',
+    markAsUnread: 'Tandai Belum Dibaca',
+    markPreviousAsRead: 'Tandai Sebelumnya Sudah Dibaca',
+    markAllAsRead: 'Tandai Semua Sudah Dibaca',
+    resetProgress: 'Reset Progres',
+    resetProgressTitle: 'Reset progres baca?',
+    resetProgressBodyTemplate: 'Semua chapter {comic} kembali belum dibaca, dan komik ini keluar dari Riwayat.',
+    selectChapters: 'Pilih Chapter',
+    selectAll: 'Pilih Semua',
+    selectedCountTemplate: '{count} dipilih',
+    writerLabel: 'Penulis',
+    artistLabel: 'Ilustrator',
+    showMore: 'Selengkapnya',
+    showLess: 'Ringkas',
     updateCheckFailed: 'Gagal memeriksa pembaruan',
     aboutSection: 'Tentang',
     aboutDescription: 'Pembaca komik desktop untuk pustaka lokal.',

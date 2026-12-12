@@ -1,7 +1,7 @@
 # ComicRD
 
 Desktop comic reader for local libraries — no account, no internet. Point it at
-one folder; it reads folders, ZIP/CBZ and RAR/CBR straight from disk, remembers
+one folder; it reads folders, ZIP/CBZ, RAR/CBR, 7Z/CB7 and TAR/CBT straight from disk, remembers
 where you stopped, and keeps the whole library offline.
 
 ![ComicRD library view: continue-reading shelf, filter chips and a cover grid](docs/screenshots/library.png)
@@ -16,12 +16,17 @@ where you stopped, and keeps the whole library offline.
 
 ## Features
 
-- Pick one library folder; the listing is instant, a full scan runs in the background
-- Folder, ZIP/CBZ, and RAR/CBR support; nested folder pages to depth 3
+- Pick one library folder; the listing is instant, a full scan runs in the background, and new,
+  removed or renamed comics and chapters show up by themselves (a Refresh button covers network shares)
+- Folder, ZIP/CBZ, RAR/CBR, 7Z/CB7 and TAR/CBT support; nested folder pages to depth 3
 - JPEG, PNG, WebP, GIF, BMP, and AVIF pages
 - Library with a continue-reading shelf, grid and list cards, unread/reading filters, search and sort
 - History (continue or read again), favorites, chapter bookmarks and page bookmarks
-- Comic detail: progress card, last read, chapter list with natural ordering (`06.5` after `06`)
+- ComicInfo.xml metadata: summary, genres, writer/artist/publisher/year on the comic page, chapter titles
+  for number-only file names, and genre filters in the library
+- Comic detail: progress card, last read, chapter list with natural ordering (`06.5` after `06`);
+  mark chapters read/unread one at a time, "all previous", by selection, or all at once, and reset a
+  comic's progress
 - Vertical reader: floating toolbar, Display panel (zoom, page gap, unlimited scroll, portrait mode),
   Mark panel (page/chapter bookmark, favorite), segmented page bar with bookmark markers,
   fullscreen, auto-saved progress, prev/next chapter

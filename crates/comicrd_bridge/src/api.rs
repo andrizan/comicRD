@@ -3,6 +3,8 @@ use std::sync::{Arc, RwLock};
 
 use comicrd_core as core;
 
+use crate::frb_generated::StreamSink;
+
 static CORE: RwLock<Option<Arc<core::ComicRdCore>>> = RwLock::new(None);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +29,20 @@ pub struct RawComic {
     pub read_chapter_count: i64,
     pub in_progress_chapter_count: i64,
     pub size_bytes: i64,
+    /// From ComicInfo.xml (empty until the comic was scanned or opened).
+    pub genres: Vec<String>,
+}
+
+/// What ComicInfo.xml says about a comic.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComicMeta {
+    pub series: Option<String>,
+    pub summary: Option<String>,
+    pub genres: Vec<String>,
+    pub writer: Option<String>,
+    pub artist: Option<String>,
+    pub publisher: Option<String>,
+    pub year: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -253,6 +269,21 @@ impl From<core::RawComic> for RawComic {
             read_chapter_count: value.read_chapter_count,
             in_progress_chapter_count: value.in_progress_chapter_count,
             size_bytes: value.size_bytes,
+            genres: value.genres,
+        }
+    }
+}
+
+impl From<core::ComicMeta> for ComicMeta {
+    fn from(value: core::ComicMeta) -> Self {
+        Self {
+            series: value.series,
+            summary: value.summary,
+            genres: value.genres,
+            writer: value.writer,
+            artist: value.artist,
+            publisher: value.publisher,
+            year: value.year,
         }
     }
 }
@@ -608,6 +639,17 @@ pub fn list_reading_history() -> Result<Vec<ReadingHistoryEntry>, String> {
         .collect())
 }
 
+/// Reads the ComicInfo.xml of a comic and its chapters where it changed;
+/// true when titles, the summary or the genres changed (list them again).
+pub fn refresh_comic_info(comic_source_path: String) -> Result<bool, String> {
+    core()?.refresh_comic_info(&comic_source_path)
+}
+
+/// What ComicInfo.xml says about a comic, once it was read.
+pub fn get_comic_info(comic_source_path: String) -> Result<Option<ComicMeta>, String> {
+    Ok(core()?.get_comic_info(&comic_source_path)?.map(Into::into))
+}
+
 pub fn list_comic_chapters_raw(comic_source_path: String) -> Result<Vec<RawChapter>, String> {
     Ok(core()?
         .list_comic_chapters_raw(&comic_source_path)?
@@ -690,6 +732,41 @@ pub fn add_page_bookmark(payload: SavePageBookmarkPayload) -> Result<i64, String
 
 pub fn remove_page_bookmark(bookmark_id: i64) -> Result<(), String> {
     core()?.remove_page_bookmark(bookmark_id)
+}
+
+/// Marks chapters of a comic read or unread from the chapter list; "Continue"
+/// and the history keep following what was read in the reader.
+pub fn set_chapters_read(
+    comic_source_path: String,
+    chapter_source_paths: Vec<String>,
+    read: bool,
+) -> Result<(), String> {
+    core()?.set_chapters_read(&comic_source_path, &chapter_source_paths, read)
+}
+
+/// Forgets every chapter's reading progress of a comic.
+pub fn reset_comic_progress(comic_source_path: String) -> Result<(), String> {
+    core()?.reset_comic_progress(&comic_source_path)
+}
+
+/// What changed under the library folder on disk.
+pub struct LibraryChange {
+    /// Comics appeared, vanished or were renamed: list the library again.
+    pub listing_changed: bool,
+    /// Comics whose chapters (or pages) changed, as listing paths.
+    pub comic_paths: Vec<String>,
+}
+
+/// Streams changes under the library folder for the rest of the session; the
+/// watch follows the folder when the library setting changes. Folders that
+/// send no change events (network shares) simply stay quiet.
+pub fn watch_library_changes(sink: StreamSink<LibraryChange>) -> Result<(), String> {
+    core()?.watch_library(Arc::new(move |change: core::LibraryChange| {
+        let _ = sink.add(LibraryChange {
+            listing_changed: change.listing_changed,
+            comic_paths: change.comic_paths,
+        });
+    }))
 }
 
 pub fn list_favorites() -> Result<Vec<Favorite>, String> {

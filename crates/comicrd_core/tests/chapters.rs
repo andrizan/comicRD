@@ -88,6 +88,47 @@ fn list_comic_chapters_raw_sees_chapters_added_or_removed_since_the_last_listing
 }
 
 #[test]
+fn list_comic_chapters_raw_finds_cb7_and_cbt_chapters() {
+    let temp = tempdir().expect("tempdir");
+    let app_data = temp.path().join("app-data");
+    let library = temp.path().join("library");
+    let comic = library.join("Comic A");
+    fs::create_dir_all(&comic).expect("comic");
+    for name in [
+        "Chapter 1.cb7",
+        "Chapter 2.cbt",
+        "Chapter 3.7z",
+        "Chapter 4.tar",
+    ] {
+        fs::write(comic.join(name), b"").expect("chapter archive");
+    }
+
+    let core = ComicRdCore::open(&app_data).expect("open core");
+    core.set_setting(
+        "library_source_input",
+        &serde_json::to_string(&library).unwrap(),
+    )
+    .expect("set library source");
+    let chapters = core
+        .list_comic_chapters_raw(&comic.to_string_lossy())
+        .expect("list chapters");
+
+    let kinds = chapters
+        .iter()
+        .map(|chapter| (chapter.title.as_str(), chapter.source_type.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        kinds,
+        vec![
+            ("Chapter 1", "cb7"),
+            ("Chapter 2", "cbt"),
+            ("Chapter 3", "7z"),
+            ("Chapter 4", "tar"),
+        ]
+    );
+}
+
+#[test]
 fn list_comic_chapters_raw_treats_archive_comic_as_single_chapter() {
     let temp = tempdir().expect("tempdir");
     let app_data = temp.path().join("app-data");

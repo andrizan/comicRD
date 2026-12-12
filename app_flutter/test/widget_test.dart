@@ -192,6 +192,10 @@ Widget _testApp({ComicRdApi api = const _FakeComicRdApi()}) {
 }
 
 class _FakeComicRdApi extends ComicRdApi {
+  // The shell watches the library folder; nothing changes on disk here.
+  @override
+  Stream<bridge.LibraryChange> watchLibraryChanges() => const Stream.empty();
+
   const _FakeComicRdApi();
 
   @override
@@ -243,6 +247,7 @@ class _FakeComicRdApi extends ComicRdApi {
         readChapterCount: 0,
         inProgressChapterCount: 0,
         sizeBytes: 0,
+        genres: [],
       ),
     ];
   }
@@ -377,6 +382,7 @@ class _PartiallyIndexedSourceApi extends _FakeComicRdApi {
         readChapterCount: 0,
         inProgressChapterCount: 0,
         sizeBytes: 0,
+        genres: [],
       ),
       bridge.RawComic(
         title: 'Other Comic',
@@ -387,6 +393,7 @@ class _PartiallyIndexedSourceApi extends _FakeComicRdApi {
         readChapterCount: 0,
         inProgressChapterCount: 0,
         sizeBytes: 0,
+        genres: [],
       ),
     ];
   }
@@ -410,6 +417,7 @@ class _PercentPathApi extends _PartiallyIndexedSourceApi {
         readChapterCount: 0,
         inProgressChapterCount: 0,
         sizeBytes: 0,
+        genres: [],
       ),
     ];
   }
@@ -485,6 +493,7 @@ class _ManyComicsApi extends _PartiallyIndexedSourceApi {
           readChapterCount: 0,
           inProgressChapterCount: 0,
           sizeBytes: 0,
+          genres: const [],
         ),
     ];
   }

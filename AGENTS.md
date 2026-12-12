@@ -64,6 +64,13 @@ Bookmarking a page also bookmarks its chapter: `ComicRdCore::add_page_bookmark` 
 - **Scan** (explicit user action): deep FS walk, upserts comics/chapters into DB. Slow, runs in background thread.
 - **Opening a comic**: discovers chapters on-demand, upserts into DB. One-time cost per comic.
 - **Chapter list freshness**: `comicChaptersProvider` lives for the session, so the comic page lists chapters again on every visit (the kept list stays on screen meanwhile); otherwise chapters added, removed or renamed on disk never showed up. Rust reuses a cached chapter discovery only while the comic folder's modified time still matches (and for at most 60 s), one `stat` per listing. A modified time less than 1 s old is never trusted: the kernel stamps it from a coarse clock, so a second change in the same tick keeps the same time (git's racily clean rule). The Refresh button in the chapter toolbar purges the caches and lists again.
+- **Library watch**: `ComicRdCore::watch_library` watches the library folder recursively (`notify`; a burst is reported after 0.8 s of quiet, at least every 3 s), clears the listing cache and the changed comics' chapter discovery, then reports `LibraryChange { listing_changed, comic_paths }`. The bridge streams it (`watch_library_changes`); `libraryWatchProvider`, kept alive by `ComicRdApp`, invalidates `rawLibraryComicsProvider` and `comicChaptersProvider(comic)` for the changed comics. The watch moves when `library_source_input` changes. Network shares and some FUSE mounts send no events, so the Refresh button stays. Test fakes used with `ComicRdApp` must implement `watchLibraryChanges`.
+
+### ComicInfo.xml
+
+- `ComicInfo.xml` (folder file or archive entry, any supported archive) is read by `refresh_comic_info`: during a scan (every comic), when the comic page opens (in the background, every visit) and on the chapter list's Refresh. Only sources whose modified time changed are read again, one small read each, outside the DB lock; metadata never fails a scan or blocks reading.
+- `comic_info` keeps one row per source (comic folder or chapter, all-NULL for "none"); `comic_meta` keeps what a comic shows: its own ComicInfo.xml, else the first chapter's, field by field. The library listing carries `genres` from `comic_meta` (the genre chips filter on it); the comic page shows genres, credits and the summary through `get_comic_info`.
+- A chapter whose file name is only a number ("012", "12.5") and whose ComicInfo.xml has a Title is listed as "Ch. 12 — <Title>" (`chapter_display_title`), in the chapter list, the reader's title and History alike. Other names stay as they are.
 
 ### Cache FS Entries
 
@@ -158,8 +165,8 @@ With unlimited scroll on, neighbouring chapters are chained into one scroll view
 
 - Folder pages: read metadata up front, then read only the requested page file on demand.
 - ZIP/CBZ pages: list archive entries up front, then read only the requested entry on demand.
-- RAR/CBR pages: first page access extracts image entries once into a bounded session dir (`<app-data>/rar-sessions/chapter-<id>`, at most 2 live sessions following the page-source LRU); subsequent reads and dimension probes serve from disk. Do not switch to loading all RAR entries into memory.
-- RAR/CBR session dirs are deleted on `evictChapterPages(chapter_id, [])` (reader close/switch), when the page-source LRU evicts the chapter, and swept wholesale on startup (crash orphans re-extract on demand).
+- RAR/CBR, 7Z/CB7 and TAR/CBT pages: first page access extracts image entries once into a bounded session dir (`<app-data>/rar-sessions/chapter-<id>`, at most 2 live sessions following the page-source LRU); subsequent reads and dimension probes serve from disk. 7z and tar stream every page to disk in one pass (`extract_images_in_one_pass`: solid 7z blocks and tar only read front to back). Do not switch to loading all archive entries into memory.
+- Extracted session dirs (RAR/CBR, 7Z/CB7, TAR/CBT) are deleted on `evictChapterPages(chapter_id, [])` (reader close/switch), when the page-source LRU evicts the chapter, and swept wholesale on startup (crash orphans re-extract on demand).
 
 ### Cache And Prefetch Policy
 
@@ -192,6 +199,7 @@ Do not expand reader raw-image cache, Flutter provider retention, or prefetch wi
 
 - "Continue", the highlighted chapter row and the chapter list's auto-scroll all go through `resumeChapter` (`state/comic_state.dart`). Do not give one of them its own rule: when the button and the row disagree, Continue appears to jump to an old half-read chapter.
 - The rule is the chapter last read: last opened in this session, else the most recently written progress (same-second ties go to the later chapter), finished or not. Never skip ahead to "the next unread chapter", and ignore half-read chapters older than the last one.
+- Marking chapters read or unread from the chapter list (`set_chapters_read`: row ⋯ menu, right-click, selection mode, "Mark All as Read") never changes what "Continue" and History follow. A chapter without progress gets a row with `updated_at = 0`, which `list_reading_history` and `resumeChapter` skip; a chapter with progress keeps its time. Marking unread removes `updated_at = 0` rows and rewinds read ones to page 1 without touching their time. Only "Reset Progress" (`reset_comic_progress`, after a confirmation) removes a comic's progress and its history entry.
 - `list_reading_history` returns exactly one row per comic, picked by `updated_at DESC, chapter_index DESC`. `updated_at` has second resolution and the reader writes two chapters at once when it scrolls from one into the next, so never rely on timestamps alone to order chapters.
 
 ### Search Debounce

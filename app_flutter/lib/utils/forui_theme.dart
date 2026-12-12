@@ -300,6 +300,8 @@ class AppIcons {
   static const IconData chevronLeft = FLucideIcons.chevronLeft;
   static const IconData check = FLucideIcons.check;
   static const IconData more = FLucideIcons.ellipsis;
+  static const IconData listChecks = FLucideIcons.listChecks;
+  static const IconData circleCheck = FLucideIcons.circleCheck;
   static const IconData sun = FLucideIcons.sun;
   static const IconData moon = FLucideIcons.moon;
   static const IconData monitor = FLucideIcons.monitor;

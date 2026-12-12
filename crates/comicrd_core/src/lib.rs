@@ -1,10 +1,15 @@
 mod chapter;
+mod comicinfo;
 mod database;
 mod image_pipeline;
 mod library;
 mod optimize;
 mod reader;
 mod thumbnail;
+mod watch;
+
+pub use comicinfo::{ComicInfo, ComicMeta};
+pub use watch::{LibraryChange, LibraryChangeCallback};
 
 use std::collections::HashMap;
 use std::fs;
@@ -20,6 +25,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::chapter::*;
+use crate::comicinfo::*;
 use crate::database::*;
 use crate::image_pipeline::*;
 use crate::library::*;
@@ -49,6 +55,8 @@ pub struct RawComic {
     pub read_chapter_count: i64,
     pub in_progress_chapter_count: i64,
     pub size_bytes: i64,
+    /// From ComicInfo.xml, once the comic was scanned or opened.
+    pub genres: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -307,9 +315,14 @@ pub struct ComicRdCore {
     page_cache: PageCache,
     thumbnail_cache: ThumbnailCache,
     scan_state: Mutex<LibraryScanState>,
-    library_list_cache: Mutex<Option<LibraryListCache>>,
-    chapter_discovery_cache: Mutex<HashMap<String, ChapterDiscoveryCache>>,
+    // Shared with the library watcher's thread, which clears them.
+    library_list_cache: Arc<Mutex<Option<LibraryListCache>>>,
+    chapter_discovery_cache: Arc<Mutex<HashMap<String, ChapterDiscoveryCache>>>,
     cancel_token: AtomicBool,
+    /// Who hears about library changes, and the watch reporting them; the
+    /// watch is started again whenever the library folder changes.
+    library_change_callback: Mutex<Option<LibraryChangeCallback>>,
+    library_watch: Mutex<Option<watch::LibraryWatch>>,
 }
 
 impl ComicRdCore {
@@ -339,9 +352,11 @@ impl ComicRdCore {
             page_cache: PageCache::with_rar_session_base(rar_session_base),
             thumbnail_cache: ThumbnailCache::default(),
             scan_state: Mutex::new(LibraryScanState::default()),
-            library_list_cache: Mutex::new(None),
-            chapter_discovery_cache: Mutex::new(HashMap::new()),
+            library_list_cache: Arc::new(Mutex::new(None)),
+            chapter_discovery_cache: Arc::new(Mutex::new(HashMap::new())),
             cancel_token: AtomicBool::new(false),
+            library_change_callback: Mutex::new(None),
+            library_watch: Mutex::new(None),
         })
     }
 
@@ -421,7 +436,69 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        set_setting_conn(&conn, key, value_json)
+        set_setting_conn(&conn, key, value_json)?;
+        drop(conn);
+        if key == "library_source_input" {
+            // A folder that cannot be watched (gone, a network share) is not
+            // an error for the setting; Refresh still works there.
+            let _ = self.restart_library_watch();
+        }
+        Ok(())
+    }
+
+    /// Reports changes under the library folder to `on_change` (on a
+    /// background thread) until the core is dropped, following the folder
+    /// when the setting changes. Caches the changes affect are cleared
+    /// before `on_change` runs.
+    pub fn watch_library(&self, on_change: LibraryChangeCallback) -> Result<(), String> {
+        *self
+            .library_change_callback
+            .lock()
+            .map_err(|_| "watch lock poisoned".to_string())? = Some(on_change);
+        self.restart_library_watch()
+    }
+
+    fn restart_library_watch(&self) -> Result<(), String> {
+        let mut watch = self
+            .library_watch
+            .lock()
+            .map_err(|_| "watch lock poisoned".to_string())?;
+        *watch = None;
+        let Some(on_change) = self
+            .library_change_callback
+            .lock()
+            .map_err(|_| "watch lock poisoned".to_string())?
+            .clone()
+        else {
+            return Ok(());
+        };
+        let root = {
+            let conn = self
+                .conn
+                .lock()
+                .map_err(|_| "db lock poisoned".to_string())?;
+            get_library_source_setting(&conn).unwrap_or_default()
+        };
+        if root.is_empty() || !Path::new(&root).is_dir() {
+            return Ok(());
+        }
+        let library_list_cache = Arc::clone(&self.library_list_cache);
+        let chapter_discovery_cache = Arc::clone(&self.chapter_discovery_cache);
+        *watch = Some(watch::start_library_watch(
+            Path::new(&root),
+            move |change| {
+                if let Ok(mut cache) = library_list_cache.lock() {
+                    *cache = None;
+                }
+                if let Ok(mut cache) = chapter_discovery_cache.lock() {
+                    for comic in &change.comic_paths {
+                        cache.remove(comic);
+                    }
+                }
+                on_change(change);
+            },
+        )?);
+        Ok(())
     }
 
     pub fn check_library_source(&self) -> Result<LibrarySourceStatus, String> {
@@ -656,6 +733,8 @@ impl ComicRdCore {
                         .map_err(|_| "db lock poisoned".to_string())?;
                     apply_scan_entry(&mut conn, lib_id, &plan, &snapshots, &measured_sizes)?
                 };
+                // Metadata never fails a scan.
+                let _ = self.refresh_comic_info_with(plan.source_path(), &plan.chapter_paths());
                 comic_count += entry_comics;
                 chapter_count += entry_chapters;
                 processed_entries += 1;
@@ -776,7 +855,115 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        list_comic_chapters_raw_conn_with_discovered(&conn, comic_source_path, &discovered)
+        let mut chapters =
+            list_comic_chapters_raw_conn_with_discovered(&conn, comic_source_path, &discovered)?;
+        // Number-only file names take their ComicInfo.xml title once read.
+        let paths = chapters
+            .iter()
+            .map(|chapter| chapter.source_path.clone())
+            .collect::<Vec<_>>();
+        let infos = load_comic_infos(&conn, &paths)?;
+        for chapter in &mut chapters {
+            if let Some(info) = infos.get(&chapter.source_path) {
+                chapter.title = chapter_display_title(&chapter.title, Some(info));
+            }
+        }
+        Ok(chapters)
+    }
+
+    /// Reads the ComicInfo.xml of a comic and its chapters where it changed
+    /// since last time (one small read per changed source, outside the DB
+    /// lock) and updates what the comic page and the genre filter show.
+    /// Returns whether anything shown changed.
+    pub fn refresh_comic_info(&self, comic_source_path: &str) -> Result<bool, String> {
+        let chapters = match self.get_cached_chapter_discovery(comic_source_path) {
+            Some(cached) => cached,
+            None => discover_chapter_entries_for_comic(comic_source_path)?,
+        };
+        let chapter_paths = chapters
+            .into_iter()
+            .map(|(_, path, _, _)| path)
+            .collect::<Vec<_>>();
+        self.refresh_comic_info_with(comic_source_path, &chapter_paths)
+    }
+
+    fn refresh_comic_info_with(
+        &self,
+        comic_source_path: &str,
+        chapter_paths: &[String],
+    ) -> Result<bool, String> {
+        // A folder comic may carry its own ComicInfo.xml; an archive comic is
+        // its own (only) chapter.
+        let mut sources = vec![comic_source_path.to_string()];
+        if Path::new(comic_source_path).is_dir() {
+            sources.extend(
+                chapter_paths
+                    .iter()
+                    .filter(|path| path.as_str() != comic_source_path)
+                    .cloned(),
+            );
+        }
+        let stored = {
+            let conn = self
+                .conn
+                .lock()
+                .map_err(|_| "db lock poisoned".to_string())?;
+            stored_info_times(&conn, &sources)?
+        };
+        let read = sources
+            .iter()
+            .filter_map(|source| {
+                let modified = file_modified_ts(Path::new(source));
+                (stored.get(source) != Some(&modified)).then(|| {
+                    let info = comic_info_bytes(Path::new(source))
+                        .and_then(|bytes| parse_comic_info(&bytes));
+                    (source.clone(), modified, info)
+                })
+            })
+            .collect::<Vec<_>>();
+
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| "db lock poisoned".to_string())?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("failed starting comic info transaction: {e}"))?;
+        let read_sources = read
+            .iter()
+            .map(|(source, _, _)| source.clone())
+            .collect::<Vec<_>>();
+        let before = load_comic_infos(&tx, &read_sources)?;
+        let mut changed = false;
+        for (source, modified, info) in &read {
+            changed |= before.get(source) != info.as_ref();
+            store_comic_info(&tx, source, *modified, info.as_ref())?;
+        }
+        let infos = load_comic_infos(&tx, &sources)?;
+        let own = infos.get(comic_source_path);
+        let first_chapter = chapter_paths.iter().find_map(|path| infos.get(path));
+        let meta = merge_comic_meta(own, first_chapter);
+        let meta_changed = load_comic_meta(&tx, comic_source_path)? != meta;
+        if meta_changed {
+            store_comic_meta(&tx, comic_source_path, meta.as_ref())?;
+        }
+        tx.commit()
+            .map_err(|e| format!("failed saving comic info: {e}"))?;
+        drop(conn);
+        if meta_changed {
+            // The listing carries the genres.
+            self.clear_library_list_cache();
+        }
+        Ok(changed || meta_changed)
+    }
+
+    /// What ComicInfo.xml says about a comic, once it was read.
+    pub fn get_comic_info(&self, comic_source_path: &str) -> Result<Option<ComicMeta>, String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "db lock poisoned".to_string())?;
+        load_comic_meta(&conn, comic_source_path)
     }
 
     pub fn open_chapter_for_reading(&self, payload: OpenChapterPayload) -> Result<i64, String> {
@@ -804,10 +991,10 @@ impl ComicRdCore {
                 .map_err(|_| "db lock poisoned".to_string())?;
             chapter_source(&conn, chapter_id)?
         };
-        // Rar/cbr cannot probe headers without full extraction: the first
-        // listing extracts once into a session dir and probes from disk.
-        // Zip/cbz keep the cheap leading-bytes probe path.
-        let pages = if matches!(source_type.as_str(), "cbr" | "rar") {
+        // Rar/cbr, 7z/cb7 and tar/cbt cannot probe headers without full
+        // extraction: the first listing extracts once into a session dir and
+        // probes from disk. Zip/cbz keep the cheap leading-bytes probe path.
+        let pages = if uses_extract_session(&source_type) {
             let session = ensure_rar_session(&self.page_cache, chapter_id, &source_path)?;
             build_rar_session_page_list(&session.entries, &session.files)
         } else {
@@ -828,7 +1015,15 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        get_chapter_context_conn(&conn, chapter_id)
+        let mut context = get_chapter_context_conn(&conn, chapter_id)?;
+        // The reader's title matches the chapter list's.
+        if let Some(context) = context.as_mut() {
+            let paths = [context.chapter_source_path.clone()];
+            if let Some(info) = load_comic_infos(&conn, &paths)?.get(&paths[0]) {
+                context.title = chapter_display_title(&context.title, Some(info));
+            }
+        }
+        Ok(context)
     }
 
     pub fn save_progress(&self, payload: SaveProgressPayload) -> Result<(), String> {
@@ -1015,6 +1210,51 @@ impl ComicRdCore {
         Ok(id)
     }
 
+    /// Marks chapters of one comic read or unread from the chapter list (see
+    /// `set_chapters_read_conn`); "Continue" and the history stay as they are.
+    /// Chapters the DB does not know yet are written first.
+    pub fn set_chapters_read(
+        &self,
+        comic_source_path: &str,
+        chapter_source_paths: &[String],
+        read: bool,
+    ) -> Result<(), String> {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| "db lock poisoned".to_string())?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("failed starting mark transaction: {e}"))?;
+        let stored = upsert_comic_and_chapters(&tx, comic_source_path)?;
+        let wanted: std::collections::HashSet<&str> =
+            chapter_source_paths.iter().map(String::as_str).collect();
+        let chapters = stored
+            .iter()
+            .filter(|chapter| wanted.contains(chapter.source_path.as_str()))
+            .map(|chapter| (chapter.id, chapter.page_count))
+            .collect::<Vec<_>>();
+        set_chapters_read_conn(&tx, &chapters, read)?;
+        tx.commit()
+            .map_err(|e| format!("failed saving marks: {e}"))?;
+        drop(conn);
+        // Read counts in the library listing changed.
+        self.clear_library_list_cache();
+        Ok(())
+    }
+
+    /// Forgets all reading progress of one comic.
+    pub fn reset_comic_progress(&self, comic_source_path: &str) -> Result<(), String> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "db lock poisoned".to_string())?;
+        reset_comic_progress_conn(&conn, comic_source_path)?;
+        drop(conn);
+        self.clear_library_list_cache();
+        Ok(())
+    }
+
     pub fn remove_page_bookmark(&self, bookmark_id: i64) -> Result<(), String> {
         let conn = self
             .conn
@@ -1099,7 +1339,18 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        list_reading_history_conn(&conn)
+        let mut history = list_reading_history_conn(&conn)?;
+        let paths = history
+            .iter()
+            .map(|entry| entry.chapter_source_path.clone())
+            .collect::<Vec<_>>();
+        let infos = load_comic_infos(&conn, &paths)?;
+        for entry in &mut history {
+            if let Some(info) = infos.get(&entry.chapter_source_path) {
+                entry.chapter_title = chapter_display_title(&entry.chapter_title, Some(info));
+            }
+        }
+        Ok(history)
     }
 
     pub fn list_comics_with_progress(&self) -> Result<Vec<String>, String> {

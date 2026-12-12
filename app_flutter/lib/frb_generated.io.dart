@@ -4,10 +4,13 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
+
 import 'frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
@@ -19,6 +22,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   });
 
   @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw);
+
+  @protected
+  RustStreamSink<LibraryChange> dco_decode_StreamSink_library_change_Sse(
+    dynamic raw,
+  );
+
+  @protected
   String dco_decode_String(dynamic raw);
 
   @protected
@@ -26,6 +37,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ChapterContext dco_decode_box_autoadd_chapter_context(dynamic raw);
+
+  @protected
+  ComicMeta dco_decode_box_autoadd_comic_meta(dynamic raw);
 
   @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
@@ -67,6 +81,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChapterContext dco_decode_chapter_context(dynamic raw);
 
   @protected
+  ComicMeta dco_decode_comic_meta(dynamic raw);
+
+  @protected
   Favorite dco_decode_favorite(dynamic raw);
 
   @protected
@@ -77,6 +94,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Library dco_decode_library(dynamic raw);
+
+  @protected
+  LibraryChange dco_decode_library_change(dynamic raw);
 
   @protected
   LibraryScanStatus dco_decode_library_scan_status(dynamic raw);
@@ -137,6 +157,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ChapterContext? dco_decode_opt_box_autoadd_chapter_context(dynamic raw);
+
+  @protected
+  ComicMeta? dco_decode_opt_box_autoadd_comic_meta(dynamic raw);
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
@@ -217,6 +240,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void dco_decode_unit(dynamic raw);
 
   @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<LibraryChange> sse_decode_StreamSink_library_change_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
@@ -226,6 +257,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChapterContext sse_decode_box_autoadd_chapter_context(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ComicMeta sse_decode_box_autoadd_comic_meta(SseDeserializer deserializer);
 
   @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
@@ -275,6 +309,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChapterContext sse_decode_chapter_context(SseDeserializer deserializer);
 
   @protected
+  ComicMeta sse_decode_comic_meta(SseDeserializer deserializer);
+
+  @protected
   Favorite sse_decode_favorite(SseDeserializer deserializer);
 
   @protected
@@ -285,6 +322,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Library sse_decode_library(SseDeserializer deserializer);
+
+  @protected
+  LibraryChange sse_decode_library_change(SseDeserializer deserializer);
 
   @protected
   LibraryScanStatus sse_decode_library_scan_status(
@@ -359,6 +399,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ChapterContext? sse_decode_opt_box_autoadd_chapter_context(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ComicMeta? sse_decode_opt_box_autoadd_comic_meta(
     SseDeserializer deserializer,
   );
 
@@ -459,6 +504,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
+  void sse_encode_AnyhowException(
+    AnyhowException self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_library_change_Sse(
+    RustStreamSink<LibraryChange> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
@@ -467,6 +524,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_chapter_context(
     ChapterContext self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_comic_meta(
+    ComicMeta self,
     SseSerializer serializer,
   );
 
@@ -534,6 +597,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_comic_meta(ComicMeta self, SseSerializer serializer);
+
+  @protected
   void sse_encode_favorite(Favorite self, SseSerializer serializer);
 
   @protected
@@ -544,6 +610,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_library(Library self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_library_change(LibraryChange self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_scan_status(
@@ -641,6 +710,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_chapter_context(
     ChapterContext? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_comic_meta(
+    ComicMeta? self,
     SseSerializer serializer,
   );
 

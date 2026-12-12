@@ -437,3 +437,103 @@ fn render_page_tile_passthrough_counts_single_load_then_hit() {
     assert_eq!(after_hit.page_bytes_loads - after_miss.page_bytes_loads, 0);
     assert_eq!(after_hit.page_bytes_cache_hits - after_miss.page_bytes_cache_hits, 1);
 }
+
+/// Fixture entries: archive path and file bytes.
+type ArchiveEntries<'a> = [(&'a str, Vec<u8>)];
+
+/// Entries of a cb7/cbt fixture: two pages out of order, a nested page, and
+/// the noise readers must skip (a text file, macOS metadata, a dotfile).
+fn mixed_archive_entries() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        ("10.png", create_png_bytes(200, 80)),
+        ("notes.txt", b"not a page".to_vec()),
+        ("__MACOSX/._2.png", b"resource fork".to_vec()),
+        ("sub/.hidden.png", create_png_bytes(10, 10)),
+        ("2.png", create_png_bytes(100, 50)),
+        ("sub/3.png", create_png_bytes(120, 60)),
+    ]
+}
+
+fn create_cb7(path: &std::path::Path, entries: &ArchiveEntries) {
+    let mut writer = sevenz_rust2::ArchiveWriter::create(path).expect("create 7z");
+    for (name, bytes) in entries {
+        writer
+            .push_archive_entry(
+                sevenz_rust2::ArchiveEntry::new_file(name),
+                Some(std::io::Cursor::new(bytes.clone())),
+            )
+            .expect("push 7z entry");
+    }
+    writer.finish().expect("finish 7z");
+}
+
+fn create_cbt(path: &std::path::Path, entries: &ArchiveEntries) {
+    let file = fs::File::create(path).expect("create tar");
+    let mut builder = tar::Builder::new(file);
+    for (name, bytes) in entries {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder
+            .append_data(&mut header, name, bytes.as_slice())
+            .expect("append tar entry");
+    }
+    builder.finish().expect("finish tar");
+}
+
+fn assert_mixed_archive_reads(file_name: &str, create: fn(&std::path::Path, &ArchiveEntries)) {
+    let temp = tempdir().expect("tempdir");
+    let app_data = temp.path().join("app-data");
+    let library = temp.path().join("library");
+    fs::create_dir_all(&library).expect("library");
+    let comic = library.join(file_name);
+    create(&comic, &mixed_archive_entries());
+
+    let core = ComicRdCore::open(&app_data).expect("open core");
+    core.set_setting(
+        "library_source_input",
+        &serde_json::to_string(&library).unwrap(),
+    )
+    .expect("set library source");
+    let chapter_id = core
+        .open_chapter_for_reading(OpenChapterPayload {
+            comic_source_path: comic.to_string_lossy().to_string(),
+            chapter_source_path: comic.to_string_lossy().to_string(),
+        })
+        .expect("open chapter");
+
+    let pages = core.get_chapter_pages(chapter_id).expect("pages");
+    let names: Vec<&str> = pages.iter().map(|p| p.name.as_str()).collect();
+    // Same order and names as zip/rar: natural sort over the entry paths.
+    assert_eq!(names, ["2.png", "10.png", "sub/3.png"], "{file_name}");
+    assert_eq!((pages[0].width, pages[0].height), (Some(100), Some(50)));
+    assert_eq!((pages[1].width, pages[1].height), (Some(200), Some(80)));
+    assert_eq!((pages[2].width, pages[2].height), (Some(120), Some(60)));
+
+    let rendered = core
+        .render_page_tile(RenderPageTilePayload {
+            chapter_id,
+            page_index: 1,
+            tile_index: 0,
+        })
+        .expect("render page");
+    assert_eq!((rendered.width, rendered.height), (200, 80), "{file_name}");
+    assert!(!rendered.bytes.is_empty());
+
+    // Closing the chapter deletes its extracted session.
+    let sessions = app_data.join("rar-sessions");
+    assert!(sessions.join(format!("chapter-{chapter_id}")).exists());
+    core.evict_chapter_pages(chapter_id, Vec::new());
+    assert!(!sessions.join(format!("chapter-{chapter_id}")).exists());
+}
+
+#[test]
+fn cb7_chapters_list_render_and_clean_up_like_cbr() {
+    assert_mixed_archive_reads("Seven Comic.cb7", create_cb7);
+}
+
+#[test]
+fn cbt_chapters_list_render_and_clean_up_like_cbr() {
+    assert_mixed_archive_reads("Tar Comic.cbt", create_cbt);
+}

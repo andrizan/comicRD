@@ -916,41 +916,84 @@ class _ComicList extends ConsumerWidget {
       }
     }
 
+    final selectedGenre = ref.watch(libraryGenreProvider);
+    final genres = [...libraryGenres(allComics)];
+    // The selected genre keeps its chip (to clear it) even when it is no
+    // longer among the most common ones.
+    if (selectedGenre != null &&
+        !genres.any((item) => item.genre == selectedGenre)) {
+      genres.add((
+        genre: selectedGenre,
+        count: allComics
+            .where((comic) => comic.genres.contains(selectedGenre))
+            .length,
+      ));
+    }
+
     return raw.when(
       data: (_) {
         final filterRow = Padding(
           padding: const EdgeInsets.only(bottom: 24),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 12,
+                runSpacing: 12,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  SoftChip(
-                    label: text.all,
-                    count: allComics.length,
-                    selected: viewMode == LibraryViewMode.all,
-                    onPressed: () => onSetViewMode(LibraryViewMode.all),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      SoftChip(
+                        label: text.all,
+                        count: allComics.length,
+                        selected: viewMode == LibraryViewMode.all,
+                        onPressed: () => onSetViewMode(LibraryViewMode.all),
+                      ),
+                      SoftChip(
+                        label: text.reading,
+                        count: readingCount,
+                        selected: viewMode == LibraryViewMode.reading,
+                        onPressed: () => onSetViewMode(LibraryViewMode.reading),
+                      ),
+                      SoftChip(
+                        label: text.unread,
+                        count: unreadCount,
+                        selected: viewMode == LibraryViewMode.unread,
+                        onPressed: () => onSetViewMode(LibraryViewMode.unread),
+                      ),
+                    ],
                   ),
-                  SoftChip(
-                    label: text.reading,
-                    count: readingCount,
-                    selected: viewMode == LibraryViewMode.reading,
-                    onPressed: () => onSetViewMode(LibraryViewMode.reading),
-                  ),
-                  SoftChip(
-                    label: text.unread,
-                    count: unreadCount,
-                    selected: viewMode == LibraryViewMode.unread,
-                    onPressed: () => onSetViewMode(LibraryViewMode.unread),
+                  _librarySortMenu(
+                    text: text,
+                    sort: sort,
+                    onChanged: onSetSort,
                   ),
                 ],
               ),
-              _librarySortMenu(text: text, sort: sort, onChanged: onSetSort),
+              // Genres from ComicInfo.xml (read on scan and when a comic is
+              // opened); tapping the selected one again clears the filter.
+              if (genres.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final (:genre, :count) in genres)
+                      SoftChip(
+                        label: genre,
+                        count: count,
+                        selected: genre == selectedGenre,
+                        onPressed: () => ref
+                            .read(libraryGenreProvider.notifier)
+                            .toggle(genre),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         );
@@ -2186,6 +2229,8 @@ class _WelcomeView extends StatelessWidget {
                   'ZIP',
                   'CBR',
                   'RAR',
+                  'CB7',
+                  'CBT',
                 ])
                   SoftPill(label: format),
               ],
