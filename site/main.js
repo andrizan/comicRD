@@ -74,7 +74,7 @@ const ID = {
   'keys.language': 'Ganti bahasa',
   'download.eyebrow': 'Unduh',
   'download.title': 'Unduh ComicRD',
-  'download.sub': 'Setelah terpasang, ComicRD memeriksa pembaruan dari GitHub Releases.',
+  'download.sub': 'Setelah terpasang, ComicRD memeriksa pembaruan dari GitHub Releases; di Windows, pembaruan dipasang sendiri lalu aplikasi dimulai ulang.',
   'download.all': 'Semua rilis dan catatan perubahan →',
   'download.arch.note': 'Juga CachyOS, Manjaro, dan distro berbasis Arch lainnya. Pembaruan datang bersama paket sistem lainnya.',
   'download.arch.cta': 'Buka di AUR',

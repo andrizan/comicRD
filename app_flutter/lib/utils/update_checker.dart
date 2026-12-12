@@ -9,12 +9,23 @@ class UpdateInfo {
     required this.downloadUrl,
     required this.releaseNotes,
     required this.releaseUrl,
+    this.installerName = '',
+    this.installerSize = 0,
+    this.installerSha256,
   });
 
   final String latestVersion;
+
+  /// The Windows installer (`*setup*.exe`) of the release.
   final String downloadUrl;
   final String releaseNotes;
   final String releaseUrl;
+  final String installerName;
+  final int installerSize;
+
+  /// Lower-case hex SHA-256 GitHub publishes for the installer, or null when
+  /// the release has none: then the app does not install it by itself.
+  final String? installerSha256;
 }
 
 class UpdateChecker {
@@ -62,10 +73,20 @@ class UpdateChecker {
 
     final assets = (json['assets'] as List?) ?? [];
     String? downloadUrl;
+    var installerName = '';
+    var installerSize = 0;
+    String? installerSha256;
     for (final asset in assets) {
       final name = (asset['name'] as String?) ?? '';
       if (name.endsWith('.exe') && name.contains('setup')) {
         downloadUrl = asset['browser_download_url'] as String?;
+        installerName = name;
+        installerSize = (asset['size'] as num?)?.toInt() ?? 0;
+        final digest = (asset['digest'] as String?) ?? '';
+        final hex = digest.startsWith('sha256:')
+            ? digest.substring('sha256:'.length).toLowerCase()
+            : '';
+        installerSha256 = RegExp(r'^[0-9a-f]{64}$').hasMatch(hex) ? hex : null;
         break;
       }
     }
@@ -77,6 +98,9 @@ class UpdateChecker {
       downloadUrl: downloadUrl,
       releaseNotes: releaseNotes,
       releaseUrl: releaseUrl,
+      installerName: installerName,
+      installerSize: installerSize,
+      installerSha256: installerSha256,
     );
   }
 

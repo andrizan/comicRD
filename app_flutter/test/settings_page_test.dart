@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'support/fake_api.dart';
+import 'support/fake_update_installer.dart';
 import 'support/router_host.dart';
 
 Future<void> _pump(WidgetTester tester, FakeComicRdApi api) {
@@ -190,6 +191,77 @@ void main() {
     expect(find.text('Faster scans'), findsOneWidget);
     expect(find.text('Download Installer'), findsOneWidget);
     expect(find.text('View Release'), findsOneWidget);
+  });
+
+  Future<FakeUpdateInstaller> pumpWithInstallableUpdate(
+    WidgetTester tester, {
+    required void Function() onClose,
+  }) async {
+    final installer = FakeUpdateInstaller();
+    await pumpRoutedPage(
+      tester,
+      api: FakeComicRdApi(),
+      page: const SettingsPage(),
+      overrides: [
+        updateCheckerProvider.overrideWithValue(() async => installableUpdate),
+        updateInstallerProvider.overrideWithValue(installer),
+        appCloserProvider.overrideWithValue(() async => onClose()),
+      ],
+    );
+    await tester.ensureVisible(find.text('Check for Updates'));
+    await tester.tap(find.text('Check for Updates'));
+    await tester.pumpAndSettle();
+    return installer;
+  }
+
+  testWidgets('an installed Windows copy downloads the update and asks to '
+      'restart into it', (tester) async {
+    var closed = 0;
+    final installer = await pumpWithInstallableUpdate(
+      tester,
+      onClose: () => closed++,
+    );
+
+    expect(find.text('Download Installer'), findsNothing);
+    await tester.tap(find.text('Update Now'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Update ready to install'), findsOneWidget);
+    expect(
+      find.text('ComicRD will close, install v9.9.9 and open again by itself.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Restart & Install').last);
+    await tester.pumpAndSettle();
+
+    expect(installer.launched, [installer.installerFile.path]);
+    expect(closed, 1);
+  });
+
+  testWidgets('"Later" keeps the downloaded update one click away', (
+    tester,
+  ) async {
+    var closed = 0;
+    final installer = await pumpWithInstallableUpdate(
+      tester,
+      onClose: () => closed++,
+    );
+
+    await tester.tap(find.text('Update Now'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Later'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Update ready to install'), findsNothing);
+    expect(installer.launched, isEmpty);
+    expect(closed, 0);
+
+    await tester.ensureVisible(find.text('Restart & Install'));
+    await tester.tap(find.text('Restart & Install'));
+    await tester.pumpAndSettle();
+
+    expect(installer.launched, hasLength(1));
+    expect(closed, 1);
   });
 
   testWidgets('section navigation scrolls the matching section into view', (

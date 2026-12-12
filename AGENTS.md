@@ -270,6 +270,11 @@ flutter test
 
 Run Rust tests for core/bridge changes. Run Flutter analyzer and tests for Dart, Flutter UI, pubspec, generated bridge, or routing/state changes.
 
+## In-App Update
+
+- Only a Windows copy installed by the Inno installer updates itself (`utils/update_installer.dart`); the portable zip, Linux and macOS open the release page. Never run an installer whose bytes did not match the release asset's published SHA-256.
+- Installing closes the app through the window's normal close path (`appCloserProvider`), never `exit()`, so the reader's exit-time save still runs; the installer reopens the app via the `RelaunchAfterUpdate` entry in `comicrd-setup.iss`. Keep `/RELAUNCH=1` and that entry in step.
+
 ## Website
 
 `site/` is the GitHub Pages landing page (static HTML/CSS/JS, no framework, no build step; details in `docs/technical.md#website`).

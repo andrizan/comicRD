@@ -41,6 +41,7 @@ dependencies:
   forui_lucide: ^0.28.0
   window_manager: ^0.7.0
   package_info_plus: ^10.1.0
+  crypto: ^3.0.8
   material_ui: ^1.0.1
 
 dev_dependencies:

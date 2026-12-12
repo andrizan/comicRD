@@ -28,7 +28,7 @@ where you stopped, and keeps the whole library offline.
 - Keyboard: `Esc` close, `↑ ↓` / `PgUp PgDn` scroll, `← →` switch chapter, `0` / `Home` first page,
   `Ctrl+T` theme, `Ctrl+L` language
 - Light and dark themes, English and Indonesian
-- Backup export/import, Optimize Data (purge stale entries + VACUUM), auto-update via GitHub Releases
+- Backup export/import, Optimize Data (purge stale entries + VACUUM), update check via GitHub Releases (the Windows installer version downloads, verifies and installs the update itself, then restarts)
 
 ## Install
 

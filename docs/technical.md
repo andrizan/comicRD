@@ -174,6 +174,15 @@ ISCC.exe /D"AppVersion=2.8.3" app_flutter\windows\installer\comicrd-setup.iss
 ```
 
 - The Windows installer requires [Inno Setup](https://jrsoftware.org/isinfo.php).
+- In-app update (Windows installs only): Settings checks `releases/latest`; a
+  copy installed by the Inno installer (an `unins000.exe` next to the exe)
+  downloads `*-setup.exe` to `%TEMP%\comicrd-update`, checks it against the
+  SHA-256 GitHub publishes for the asset (`digest`), asks to restart, starts
+  the installer detached with `/SILENT /SUPPRESSMSGBOXES /NORESTART
+  /CLOSEAPPLICATIONS /RELAUNCH=1` and closes the window through the normal
+  close path (reader progress and bridge shutdown still run). The installer's
+  `[Run]` entry with `Check: RelaunchAfterUpdate` opens ComicRD again. The
+  portable zip, Linux and macOS open the release page instead.
   Its numeric file version comes from the built `ComicRD.exe`
   (major.minor.patch.build); `AppVersion` only names the installer and its
   file, so prerelease and manual versions (`2.11.0-rc.1`, `manual-N`) build too.
@@ -229,7 +238,7 @@ comicrd_flutter/
 │   │   ├── pages/            # library, comic, reader, settings
 │   │   ├── routes/           # Route/path helpers
 │   │   ├── state/            # Riverpod providers, settings, strings
-│   │   ├── utils/            # theme tokens, formatting, update checker
+│   │   ├── utils/            # theme tokens, formatting, update checker and installer
 │   │   ├── widgets/          # soft_ui building blocks, thumbnails
 │   │   ├── app.dart          # router, shell, sidebar
 │   │   ├── main.dart

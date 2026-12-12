@@ -46,6 +46,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   int _scanTotal = 0;
   Timer? _scanPollTimer;
   ProviderSubscription<AsyncValue<Map<String, String>>>? _settingsMapSub;
+  ProviderSubscription<UpdateState>? _updateSub;
   bool _optimizingData = false;
   List<String> _optimizeLines = const [];
   String? _optimizeError;
@@ -60,6 +61,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   void dispose() {
     _settingsMapSub?.close();
+    _updateSub?.close();
     _librarySource.dispose();
     _scroll.dispose();
     _scanPollTimer?.cancel();
@@ -93,6 +95,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       },
       fireImmediately: true,
     );
+    // Ask once per downloaded installer; also when the download finished
+    // while another page was open.
+    _updateSub = ref.listenManual<UpdateState>(updateProvider, (prev, next) {
+      if (next.status == UpdateStatus.ready && !next.prompted) {
+        ref.read(updateProvider.notifier).markPrompted();
+        unawaited(_confirmUpdateInstall());
+      }
+    }, fireImmediately: true);
     _loadDatabaseSize();
   }
 
@@ -684,7 +694,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Widget _aboutCard(AppStrings text) {
     final updateState = ref.watch(updateProvider);
-    final isChecking = updateState.status == UpdateStatus.checking;
+    final isChecking =
+        updateState.status == UpdateStatus.checking ||
+        updateState.status == UpdateStatus.downloading;
     final colors = context.theme.colors;
     final (
       String? statusLabel,
@@ -694,9 +706,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       UpdateStatus.checking => (text.checkingForUpdates, _StatusTone.muted),
       UpdateStatus.upToDate => (text.appUpToDate, _StatusTone.success),
       UpdateStatus.error => (text.updateCheckFailed, _StatusTone.error),
-      UpdateStatus.available => (
+      UpdateStatus.available || UpdateStatus.downloading => (
         '${text.updateAvailable}: v${updateState.info!.latestVersion}',
         _StatusTone.accent,
+      ),
+      UpdateStatus.ready => (
+        '${text.updateReady}: v${updateState.info!.latestVersion}',
+        _StatusTone.accent,
+      ),
+      UpdateStatus.downloadFailed => (
+        text.updateDownloadFailed,
+        _StatusTone.error,
       ),
     };
     return SettingsCard(
@@ -752,16 +772,27 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
   }
 
-  /// Release notes and download actions, only while an update is available.
+  /// Release notes and update actions, only while an update is available.
+  /// An installed Windows copy downloads, verifies and installs the update
+  /// itself; everything else opens the release page.
   Widget? _updateBelow(
     AppStrings text,
     UpdateState updateState,
     FColors colors,
   ) {
     final info = updateState.info;
-    if (updateState.status != UpdateStatus.available || info == null) {
+    const shown = {
+      UpdateStatus.available,
+      UpdateStatus.downloading,
+      UpdateStatus.ready,
+      UpdateStatus.downloadFailed,
+    };
+    if (!shown.contains(updateState.status) || info == null) {
       return null;
     }
+    final notifier = ref.read(updateProvider.notifier);
+    final canInstall = notifier.canInstall;
+    final percent = (updateState.progress * 100).round();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -789,25 +820,87 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
           const SizedBox(height: 12),
         ],
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            SoftButton(
-              label: text.downloadUpdate,
-              icon: AppIcons.download,
-              variant: SoftButtonVariant.primary,
-              onPressed: () => _openReleasePage(info.releaseUrl),
+        if (updateState.status == UpdateStatus.downloading) ...[
+          SoftProgressBar(
+            value: updateState.progress,
+            semanticLabel: text.updateDownloadingTemplate.replaceAll(
+              '{percent}',
+              '$percent',
             ),
-            SoftButton(
-              label: text.viewRelease,
-              icon: AppIcons.externalLink,
-              onPressed: () => _openReleasePage(info.releaseUrl),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            text.updateDownloadingTemplate.replaceAll('{percent}', '$percent'),
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: colors.mutedForeground,
             ),
-          ],
-        ),
+          ),
+        ] else
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              if (canInstall && updateState.status == UpdateStatus.ready)
+                SoftButton(
+                  label: text.restartAndInstall,
+                  icon: AppIcons.restart,
+                  variant: SoftButtonVariant.primary,
+                  onPressed: () => notifier.installAndRestart(),
+                )
+              else if (canInstall)
+                SoftButton(
+                  label: text.updateNow,
+                  icon: AppIcons.download,
+                  variant: SoftButtonVariant.primary,
+                  onPressed: () => notifier.download(),
+                )
+              else
+                SoftButton(
+                  label: text.downloadUpdate,
+                  icon: AppIcons.download,
+                  variant: SoftButtonVariant.primary,
+                  onPressed: () => _openReleasePage(info.releaseUrl),
+                ),
+              SoftButton(
+                label: text.viewRelease,
+                icon: AppIcons.externalLink,
+                onPressed: () => _openReleasePage(info.releaseUrl),
+              ),
+            ],
+          ),
       ],
     );
+  }
+
+  /// The modal asking to restart into the downloaded update. Installing closes
+  /// the app; the installer opens it again once it has finished.
+  Future<void> _confirmUpdateInstall() async {
+    final info = ref.read(updateProvider).info;
+    if (info == null || !mounted) return;
+    final text = stringsFor(ref.read(appSettingsProvider).localeCode);
+    final install = await showFDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context, style, animation) => FDialog(
+        animation: animation,
+        builder: (context, style) => _UpdateReadyDialog(
+          title: text.updateReady,
+          body: text.updateReadyBodyTemplate.replaceAll(
+            '{version}',
+            info.latestVersion,
+          ),
+          laterLabel: text.later,
+          installLabel: text.restartAndInstall,
+          titleStyle: style.titleTextStyle,
+          bodyStyle: style.bodyTextStyle,
+        ),
+      ),
+    );
+    if (install == true && mounted) {
+      await ref.read(updateProvider.notifier).installAndRestart();
+    }
   }
 
   void _openReleasePage(String url) {
@@ -1378,6 +1471,64 @@ class _StatusLine extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _UpdateReadyDialog extends StatelessWidget {
+  const _UpdateReadyDialog({
+    required this.title,
+    required this.body,
+    required this.laterLabel,
+    required this.installLabel,
+    required this.titleStyle,
+    required this.bodyStyle,
+  });
+
+  final String title;
+  final String body;
+  final String laterLabel;
+  final String installLabel;
+  final TextStyle titleStyle;
+  final TextStyle bodyStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 440),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(title, style: titleStyle),
+            const SizedBox(height: 8),
+            Text(body, style: bodyStyle),
+            const SizedBox(height: 20),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.end,
+                children: [
+                  SoftButton(
+                    label: laterLabel,
+                    onPressed: () => Navigator.of(context).pop(false),
+                  ),
+                  SoftButton(
+                    label: installLabel,
+                    icon: AppIcons.restart,
+                    variant: SoftButtonVariant.primary,
+                    onPressed: () => Navigator.of(context).pop(true),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

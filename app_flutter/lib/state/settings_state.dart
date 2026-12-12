@@ -281,6 +281,13 @@ class AppStrings {
     required this.downloadUpdate,
     required this.viewRelease,
     required this.updateCheckFailed,
+    required this.updateNow,
+    required this.updateDownloadingTemplate,
+    required this.updateReady,
+    required this.updateReadyBodyTemplate,
+    required this.restartAndInstall,
+    required this.later,
+    required this.updateDownloadFailed,
     // About
     required this.aboutSection,
     required this.aboutDescription,
@@ -463,6 +470,13 @@ class AppStrings {
   final String downloadUpdate;
   final String viewRelease;
   final String updateCheckFailed;
+  final String updateNow;
+  final String updateDownloadingTemplate;
+  final String updateReady;
+  final String updateReadyBodyTemplate;
+  final String restartAndInstall;
+  final String later;
+  final String updateDownloadFailed;
   // About
   final String aboutSection;
   final String aboutDescription;
@@ -632,6 +646,14 @@ class AppStrings {
     updateAvailable: 'Update available',
     downloadUpdate: 'Download Installer',
     viewRelease: 'View Release',
+    updateNow: 'Update Now',
+    updateDownloadingTemplate: 'Downloading update… {percent}%',
+    updateReady: 'Update ready to install',
+    updateReadyBodyTemplate:
+        'ComicRD will close, install v{version} and open again by itself.',
+    restartAndInstall: 'Restart & Install',
+    later: 'Later',
+    updateDownloadFailed: 'Update download failed',
     updateCheckFailed: 'Could not check for updates',
     aboutSection: 'About',
     aboutDescription: 'A desktop comic reader for local libraries.',
@@ -687,14 +709,12 @@ class AppStrings {
     changeFolder: 'Change Folder',
     worksOffline: 'Works Fully Offline',
     welcomeTitle: 'Read comics from a folder on your computer.',
-    welcomeBody:
-        'ComicRD reads straight from folders and archives on your device, with no account and no internet. Pick one parent folder; the rest is scanned automatically.',
+    welcomeBody: 'ComicRD reads straight from folders and archives on your device, with no account and no internet. Pick one parent folder; the rest is scanned automatically.',
     haveBackupImport: 'Have a backup? Import it',
     supported: 'Supported',
     imageFolder: 'Image Folder',
     folderStructureTitle: 'Example Folder Structure',
-    folderStructureNote:
-        'One folder or archive inside the library folder is one title. Subfolders or archives inside it are chapters. You can change the folder anytime in Settings.',
+    folderStructureNote: 'One folder or archive inside the library folder is one title. Subfolders or archives inside it are chapters. You can change the folder anytime in Settings.',
     libraryFolderTag: 'library folder',
     oneTitleTag: '1 title',
     chapterTag: 'chapter',
@@ -802,6 +822,13 @@ class AppStrings {
     updateAvailable: 'Pembaruan tersedia',
     downloadUpdate: 'Unduh Installer',
     viewRelease: 'Lihat Rilis',
+    updateNow: 'Perbarui Sekarang',
+    updateDownloadingTemplate: 'Mengunduh pembaruan… {percent}%',
+    updateReady: 'Pembaruan siap dipasang',
+    updateReadyBodyTemplate: 'ComicRD akan ditutup, memasang v{version}, lalu terbuka lagi dengan sendirinya.',
+    restartAndInstall: 'Mulai Ulang & Pasang',
+    later: 'Nanti',
+    updateDownloadFailed: 'Gagal mengunduh pembaruan',
     updateCheckFailed: 'Gagal memeriksa pembaruan',
     aboutSection: 'Tentang',
     aboutDescription: 'Pembaca komik desktop untuk pustaka lokal.',
@@ -859,14 +886,12 @@ class AppStrings {
     changeFolder: 'Ganti Folder',
     worksOffline: 'Bekerja Sepenuhnya Offline',
     welcomeTitle: 'Baca komik dari folder di komputermu.',
-    welcomeBody:
-        'ComicRD membaca langsung dari folder dan arsip di perangkatmu, tanpa akun dan tanpa internet. Pilih satu folder induk, sisanya dipindai otomatis.',
+    welcomeBody: 'ComicRD membaca langsung dari folder dan arsip di perangkatmu, tanpa akun dan tanpa internet. Pilih satu folder induk, sisanya dipindai otomatis.',
     haveBackupImport: 'Sudah punya cadangan? Impor cadangan',
     supported: 'Didukung',
     imageFolder: 'Folder Gambar',
     folderStructureTitle: 'Contoh Struktur Folder',
-    folderStructureNote:
-        'Satu folder atau arsip di dalam folder pustaka adalah satu judul. Subfolder atau arsip di dalamnya adalah chapter. Folder bisa diganti kapan saja di Pengaturan.',
+    folderStructureNote: 'Satu folder atau arsip di dalam folder pustaka adalah satu judul. Subfolder atau arsip di dalamnya adalah chapter. Folder bisa diganti kapan saja di Pengaturan.',
     libraryFolderTag: 'folder pustaka',
     oneTitleTag: '1 judul',
     chapterTag: 'chapter',
