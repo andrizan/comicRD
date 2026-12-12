@@ -29,6 +29,13 @@ inputs:
 runs:
   using: composite
   steps:
+    # flutter-action unpacks the SDK with `unzip`, which the Windows runner
+    # image stopped shipping (exit 127 in the v2.11.0 build).
+    - name: Install unzip (Windows)
+      if: runner.os == 'Windows' && inputs.flutter == 'true'
+      shell: bash
+      run: command -v unzip >/dev/null || choco install unzip -y --no-progress
+
     # Only Linux jobs run on master, so only a Linux SDK cache is ever saved
     # where later runs can read it. Windows and macOS jobs run on tags alone:
     # their restore always missed and the save cost a minute on Windows.
