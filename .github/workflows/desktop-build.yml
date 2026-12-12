@@ -32,6 +32,9 @@ jobs:
         uses: ./.github/actions/setup-toolchain
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          # window_manager's nativeapi build hook compiles against GTK even
+          # for `flutter test`.
+          desktop: "true"
 
       - name: Run Rust tests
         run: cargo test

@@ -220,7 +220,7 @@ The repeated steps live in composite actions under `.github/actions/`:
 
 | Action | Purpose |
 | --- | --- |
-| `setup-toolchain` | Flutter + Rust toolchains with caches and the native dependencies of the runner OS (`flutter: "false"` for Rust-only jobs, `desktop: "true"` adds GTK/X11/CMake/Ninja for the Linux bundle, `rust-cache: "false"` for the tag-only release builds, whose cache could never be restored). The Flutter SDK cache is used on Linux only: no Windows or macOS job runs on `master`, so their cache could never be read back |
+| `setup-toolchain` | Flutter + Rust toolchains with caches and the native dependencies of the runner OS (`flutter: "false"` for Rust-only jobs, `desktop: "true"` adds GTK/X11/Xi/CMake/Ninja for every Flutter job on Linux, since `flutter test` runs window_manager's native build hook, `rust-cache: "false"` for the tag-only release builds, whose cache could never be restored). The Flutter SDK cache is used on Linux only: no Windows or macOS job runs on `master`, so their cache could never be read back |
 | `dav1d-windows` | Restore-or-build a static dav1d 1.5.5 and export `PKG_CONFIG_PATH` |
 | `release-version` | Tag validation, `version`/`prerelease` outputs and the pubspec bump (written as semver, e.g. `v2.10.12a` → `2.10.12-a`, manual runs `0.0.0-manual.N`, because Flutter builds any other version as 1.0.0; skipped when the pubspec already has it), in one bash implementation for all platforms; the release job uses the same bump for the commit back to `master` |
 

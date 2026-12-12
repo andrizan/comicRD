@@ -15,8 +15,10 @@ inputs:
     default: "true"
   desktop:
     description: >-
-      Also install what a Flutter Linux desktop build links against (GTK,
-      X11, CMake, Ninja). Tests, analysis and CodeQL do not need it.
+      Also install what Flutter on Linux builds against (GTK, X11, Xi,
+      CMake, Ninja): the desktop bundle, and `flutter test`, whose native
+      build hooks (window_manager's nativeapi) compile against GTK. Only
+      the Rust-only CodeQL job leaves it out.
     required: false
     default: "false"
   rust-cache:
