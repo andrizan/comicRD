@@ -219,7 +219,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
   static const double _transitionExtent = 168;
 
   /// A neighbouring chapter starts loading once the viewport is this many
-  /// viewport heights from that end of the strip.
+  /// viewport heights from that end of the strip; the next one also as soon
+  /// as the viewport centre passes the middle of the last chapter.
   static const double _preloadViewports = 3;
 
   late ScrollController _scroll;
@@ -1201,6 +1202,14 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
 
   /// Starts loading the chapter before / after the strip once the viewport is
   /// close to that end, so crossing into it never waits on a load.
+  ///
+  /// Three screens are not enough lead for a fast scroll: at ~12,000 px/s
+  /// they pass in under 0.2 s, while the next chapter's page list queues
+  /// behind the tile renders the scroll just started (and reads the archive
+  /// from a cold disk), so the scroll was held at the strip's end for a
+  /// quarter second. The next chapter therefore also loads once the viewport
+  /// centre is past the middle of the last chapter: only its page list, so
+  /// the memory cost stays a list of page sizes.
   void _maybeLoadAdjacent() {
     final strip = _strip;
     if (strip == null || !_initialScrollDone || !_scroll.hasClients) {
@@ -1214,7 +1223,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
     final lookahead = position.viewportDimension * _preloadViewports;
     final nextId = strip.chapters.last.data.context?.nextChapterId;
     if (nextId != null &&
-        position.maxScrollExtent - position.pixels <= lookahead) {
+        (position.maxScrollExtent - position.pixels <= lookahead ||
+            _pastMiddleOfLastChapter(strip, position))) {
       unawaited(_extendStrip(nextId, forward: true));
     }
     final prevId = strip.chapters.first.data.context?.prevChapterId;
@@ -1222,6 +1232,17 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
         position.pixels - position.minScrollExtent <= lookahead) {
       unawaited(_extendStrip(prevId, forward: false));
     }
+  }
+
+  bool _pastMiddleOfLastChapter(ReaderStrip strip, ScrollPosition position) {
+    final slot = strip.chapters.length - 1;
+    final middle = strip.globalTile(
+      slot,
+      strip.chapters[slot].data.tiles.length ~/ 2,
+    );
+    final tops = _currentLayout(strip).tops;
+    return middle < tops.length &&
+        position.pixels + position.viewportDimension / 2 >= tops[middle];
   }
 
   Future<void> _extendStrip(int chapterId, {required bool forward}) async {

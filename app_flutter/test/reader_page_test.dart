@@ -421,6 +421,34 @@ void main() {
       expect(find.byType(FCircularProgress), findsNothing);
     });
 
+    testWidgets('loads the next chapter from the middle of a long one', (
+      tester,
+    ) async {
+      // 40 pages are ~12,900 px: three screens from the end is far too late
+      // for a fast scroll, so the middle of the chapter starts the load.
+      final api = _ReaderFakeComicRdApi(
+        lastPage: 0,
+        pageCount: 40,
+        pageHeight: 240,
+        nextChapterIds: const {7: 8},
+        prevChapterIds: const {8: 7},
+        unlimitedScroll: true,
+        chapterTitles: const {7: 'Chapter 27', 8: 'Chapter 28'},
+        chapterPositions: const {7: 27, 8: 28},
+      );
+      await pumpStrip(tester, api, chapterId: 7);
+      expect(api.loadedChapterIds, isNot(contains(8)));
+
+      // The viewport centre is still above page 20 of 40.
+      await scrollTo(tester, 78 + 19 * (pageDrawn + 10) - 400);
+      expect(api.loadedChapterIds, isNot(contains(8)));
+
+      // Past the middle, yet still ~5,900 px (seven screens) from the end.
+      await scrollTo(tester, 78 + 21 * (pageDrawn + 10) - 400);
+      expect(api.loadedChapterIds, contains(8));
+      expect(position(tester).maxScrollExtent, greaterThan(40 * pageDrawn));
+    });
+
     testWidgets(
       'shows what was finished and what comes next between chapters',
       (tester) async {

@@ -465,8 +465,10 @@ the DB.
 With unlimited scroll the reader is a continuous strip rather than one chapter
 per page. `ReaderStrip` chains the opened chapter with its neighbours; the next
 and the previous chapter's page list is fetched once the viewport is within
-three screens of that end, so crossing into it never waits on
-a load and never reloads the page. A separator at each boundary shows the chapter
+three screens of that end, and the next one already once the viewport centre
+passes the middle of the last chapter (three screens are gone in a fraction of
+a second of fast scrolling), so crossing into it never waits on a load and
+never reloads the page. A separator at each boundary shows the chapter
 that was finished and the one that follows (title, position in the comic, page
 count). The chapter at the viewport centre drives the top bar, page bar, marks
 and progress; moving into the next chapter marks the previous one read and
