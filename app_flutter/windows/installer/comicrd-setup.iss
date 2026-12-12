@@ -1,6 +1,11 @@
 #define MyAppName "ComicRD"
+; VersionInfoVersion takes numbers only (at most four), so it comes from the
+; built exe, whose file version Flutter writes as major.minor.patch.build.
+; AppVersion is the release's own spelling (e.g. 2.11.0-rc.1) for the name
+; and file name; CI passes it with /DAppVersion=...
+#define NumericVersion GetVersionNumbersString("..\..\build\windows\x64\runner\Release\ComicRD.exe")
 #ifndef AppVersion
-  #define AppVersion GetVersionNumbersString("..\..\build\windows\x64\runner\Release\ComicRD.exe")
+  #define AppVersion NumericVersion
 #endif
 #define MyAppPublisher "andrizan"
 #define MyAppURL "https://github.com/andrizan/comicRD"
@@ -25,7 +30,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 UninstallDisplayIcon={app}\{#MyAppExeName}
-VersionInfoVersion={#AppVersion}.0
+VersionInfoVersion={#NumericVersion}
+VersionInfoTextVersion={#AppVersion}
 VersionInfoDescription={#MyAppName}
 VersionInfoProductName={#MyAppName}
 

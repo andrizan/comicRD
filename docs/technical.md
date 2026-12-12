@@ -174,6 +174,9 @@ ISCC.exe /D"AppVersion=2.8.3" app_flutter\windows\installer\comicrd-setup.iss
 ```
 
 - The Windows installer requires [Inno Setup](https://jrsoftware.org/isinfo.php).
+  Its numeric file version comes from the built `ComicRD.exe`
+  (major.minor.patch.build); `AppVersion` only names the installer and its
+  file, so prerelease and manual versions (`2.11.0-rc.1`, `manual-N`) build too.
   Output: `dist/comicrd-{version}-windows-x86_64-setup.exe`. Windows AVIF support
   is native and requires the dav1d setup above.
 - The Linux tarball is used by GitHub Releases and AUR. Output:
@@ -210,7 +213,7 @@ The repeated steps live in composite actions under `.github/actions/`:
 | --- | --- |
 | `setup-toolchain` | Flutter + Rust toolchains with caches and the native dependencies of the runner OS (`flutter: "false"` for Rust-only jobs, `desktop: "true"` adds GTK/X11/CMake/Ninja for the Linux bundle, `rust-cache: "false"` for the tag-only release builds, whose cache could never be restored). The Flutter SDK cache is used on Linux only: no Windows or macOS job runs on `master`, so their cache could never be read back |
 | `dav1d-windows` | Restore-or-build a static dav1d 1.5.5 and export `PKG_CONFIG_PATH` |
-| `release-version` | Tag validation, `version`/`prerelease` outputs and the pubspec bump (skipped when the pubspec already has that version), in one bash implementation for all platforms; the release job uses the same bump for the commit back to `master` |
+| `release-version` | Tag validation, `version`/`prerelease` outputs and the pubspec bump (written as semver, e.g. `v2.10.12a` → `2.10.12-a`, manual runs `0.0.0-manual.N`, because Flutter builds any other version as 1.0.0; skipped when the pubspec already has it), in one bash implementation for all platforms; the release job uses the same bump for the commit back to `master` |
 
 Workflow permissions are read-only by default; only the release job has
 `contents: write`. `codeql.yml` scans the Rust workspace (CodeQL has no Dart

@@ -51,13 +51,26 @@ runs:
         echo "Resolved version $VERSION (prerelease: $PRERELEASE)"
 
         if [[ "$BUMP" == "true" ]]; then
+          # pubspec needs semver (X.Y.Z[-pre]); Flutter ignores anything else
+          # and builds as 1.0.0, which the update checker then always finds
+          # outdated. File and release names keep the tag's own spelling.
+          if [[ "$VERSION" == manual-* ]]; then
+            PUB_VERSION="0.0.0-manual.${GITHUB_RUN_NUMBER}"
+          elif [[ "$VERSION" =~ $stable_re ]]; then
+            PUB_VERSION="$VERSION"
+          else
+            BASE="${VERSION%%[!0-9.]*}"
+            SUFFIX="${VERSION#"$BASE"}"
+            SUFFIX="${SUFFIX#[-_]}"
+            PUB_VERSION="${BASE}-${SUFFIX//_/-}"
+          fi
           CURRENT="$(sed -n 's/^version: \([^+]*\).*/\1/p' app_flutter/pubspec.yaml)"
-          if [[ "$CURRENT" == "$VERSION" ]]; then
-            echo "pubspec already has $VERSION; build number kept."
+          if [[ "$CURRENT" == "$PUB_VERSION" ]]; then
+            echo "pubspec already has $PUB_VERSION; build number kept."
           else
             BUILD="$(sed -n 's/^version: .*+\([0-9]*\).*/\1/p' app_flutter/pubspec.yaml)"
             NEW_BUILD=$((${BUILD:-0} + 1))
-            perl -pi -e "s/^version: .*/version: ${VERSION}+${NEW_BUILD}/" app_flutter/pubspec.yaml
+            perl -pi -e "s/^version: .*/version: ${PUB_VERSION}+${NEW_BUILD}/" app_flutter/pubspec.yaml
           fi
           grep '^version:' app_flutter/pubspec.yaml
         fi
