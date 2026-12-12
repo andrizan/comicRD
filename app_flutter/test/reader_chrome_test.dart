@@ -59,18 +59,82 @@ void main() {
     await _settle(tester);
     expect(find.text('Page 1 of 12'), findsOneWidget);
 
+    await tester.tap(find.text('Add Bookmark'));
+    await _settle(tester);
+    expect(api.addBookmarkCalls, ['$fakeFeaturedPath/Chapter 27']);
+
     await tester.tap(find.text('Add Page Bookmark'));
     await _settle(tester);
     expect(api.addedPageBookmarks, [0]);
     expect(find.text('Remove Page Bookmark'), findsOneWidget);
 
-    await tester.tap(find.text('Add Bookmark'));
-    await _settle(tester);
-    expect(api.addBookmarkCalls, ['$fakeFeaturedPath/Chapter 27']);
-
     await tester.tap(find.text('Remove Favorite'));
     await _settle(tester);
     expect(api.removeFavoriteCalls, [fakeFeaturedPath]);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('bookmarking a page bookmarks its chapter too', (tester) async {
+    final api = FakeComicRdApi(pageBookmarks: {});
+    await _pump(tester, api);
+
+    await tester.tap(find.text('Mark'));
+    await _settle(tester);
+    expect(find.text('Add Bookmark'), findsOneWidget);
+
+    await tester.tap(find.text('Add Page Bookmark'));
+    await _settle(tester);
+
+    expect(find.text('Remove Page Bookmark'), findsOneWidget);
+    expect(find.text('Remove Bookmark'), findsOneWidget);
+    expect(api.chapterBookmarks, contains('$fakeFeaturedPath/Chapter 27'));
+    // One call: the page bookmark carries the chapter bookmark with it.
+    expect(api.addBookmarkCalls, isEmpty);
+
+    // Removing the page bookmark keeps the chapter bookmarked.
+    await tester.tap(find.text('Remove Page Bookmark'));
+    await _settle(tester);
+    expect(find.text('Add Page Bookmark'), findsOneWidget);
+    expect(find.text('Remove Bookmark'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('the Mark button keeps a dot for some marks and turns solid '
+      'once all are on', (tester) async {
+    const amber = Color(0xFFFFC15A);
+    const dot = ValueKey('reader-mark-dot');
+    Color? markButtonColor() {
+      final body = tester.widget<AnimatedContainer>(
+        find
+            .ancestor(
+              of: find.text('Mark').first,
+              matching: find.byType(AnimatedContainer),
+            )
+            .first,
+      );
+      return (body.decoration as BoxDecoration?)?.color;
+    }
+
+    final api = FakeComicRdApi(pageBookmarks: {});
+    await _pump(tester, api);
+
+    // The comic is a favorite: one of the three marks is on.
+    expect(find.byKey(dot), findsOneWidget);
+    expect(markButtonColor(), isNot(amber));
+
+    // The page bookmark brings the chapter bookmark with it: all three on.
+    await tester.tap(find.text('Mark'));
+    await _settle(tester);
+    await tester.tap(find.text('Add Page Bookmark'));
+    await _settle(tester);
+    expect(find.byKey(dot), findsNothing);
+    expect(markButtonColor(), amber);
+
+    // One of them off again: back to the dot.
+    await tester.tap(find.text('Remove Favorite'));
+    await _settle(tester);
+    expect(find.byKey(dot), findsOneWidget);
+    expect(markButtonColor(), isNot(amber));
     await tester.pump(const Duration(seconds: 1));
   });
 

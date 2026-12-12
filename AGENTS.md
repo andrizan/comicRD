@@ -56,6 +56,8 @@ The SQLite database stores:
 
 The DB is **NOT** used to enumerate comics for the library listing. The filesystem is the source of truth for "what comics exist."
 
+Bookmarking a page also bookmarks its chapter: `ComicRdCore::add_page_bookmark` writes both in one transaction, and the reader refreshes `chapterBookmarksProvider` afterwards. Removing a page bookmark leaves the chapter bookmark alone. Test fakes (`FakeComicRdApi.addPageBookmark`) mirror this rule. The reader's Mark button shows an amber dot while some of its three toggles (page bookmark, chapter bookmark, favorite) are on and turns solid amber, without the dot, once all three are.
+
 ### Scan vs Listing
 
 - **Listing** (tab Pustaka): shallow FS walk + DB progress lookup. Fast, no subfolder traversal.

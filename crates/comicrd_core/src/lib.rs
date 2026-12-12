@@ -996,12 +996,22 @@ impl ComicRdCore {
         }
     }
 
+    /// Bookmarks a page and, in the same transaction, its chapter: a marked
+    /// page should also show up in the comic's chapter bookmarks. Removing
+    /// the page bookmark leaves the chapter bookmark alone.
     pub fn add_page_bookmark(&self, payload: SavePageBookmarkPayload) -> Result<i64, String> {
         let conn = self
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        let id = add_page_bookmark_conn(&conn, payload)?;
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| format!("failed starting bookmark transaction: {e}"))?;
+        let chapter_id = payload.chapter_id;
+        let id = add_page_bookmark_conn(&tx, payload)?;
+        bookmark_chapter_by_id_conn(&tx, chapter_id)?;
+        tx.commit()
+            .map_err(|e| format!("failed saving bookmark: {e}"))?;
         Ok(id)
     }
 

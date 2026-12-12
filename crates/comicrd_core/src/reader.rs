@@ -200,6 +200,23 @@ pub(crate) fn add_bookmark_conn(
     Ok(conn.last_insert_rowid())
 }
 
+/// Bookmarks the chapter with this id (a no-op when it already is, or when
+/// the chapter is unknown).
+pub(crate) fn bookmark_chapter_by_id_conn(
+    conn: &Connection,
+    chapter_id: i64,
+) -> Result<(), String> {
+    conn.execute(
+        "INSERT OR IGNORE INTO bookmarks (chapter_source_path, comic_source_path, created_at)
+         SELECT ch.source_path, c.source_path, ?2
+         FROM chapters ch JOIN comics c ON c.id = ch.comic_id
+         WHERE ch.id = ?1",
+        params![chapter_id, now_ts()],
+    )
+    .map_err(|e| format!("failed bookmarking chapter: {e}"))?;
+    Ok(())
+}
+
 pub(crate) fn remove_bookmark_conn(
     conn: &Connection,
     chapter_source_path: &str,

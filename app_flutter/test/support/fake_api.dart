@@ -468,6 +468,9 @@ class FakeComicRdApi extends ComicRdApi {
   Future<int> addPageBookmark(bridge.SavePageBookmarkPayload payload) async {
     addedPageBookmarks.add(payload.page.toInt());
     pageBookmarks.add(payload.page.toInt());
+    // Like the core: bookmarking a page bookmarks its chapter (every chapter
+    // id here is chapter 27, see getChapterContext).
+    chapterBookmarks.add('$fakeFeaturedPath/Chapter 27');
     return payload.page.toInt() + 1;
   }
 

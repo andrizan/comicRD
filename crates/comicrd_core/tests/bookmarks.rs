@@ -45,6 +45,66 @@ fn page_bookmarks_round_trip() {
 }
 
 #[test]
+fn bookmarking_a_page_also_bookmarks_its_chapter() {
+    let temp = tempdir().expect("tempdir");
+    let app_data = temp.path().join("app-data");
+    let library = temp.path().join("library");
+    let comic = library.join("Comic A");
+    let chapter = comic.join("Chapter 1");
+    fs::create_dir_all(&chapter).expect("chapter");
+    fs::write(chapter.join("001.png"), b"").expect("page");
+    fs::write(chapter.join("002.png"), b"").expect("page");
+
+    let core = ComicRdCore::open(&app_data).expect("open core");
+    core.set_setting(
+        "library_source_input",
+        &serde_json::to_string(&library).unwrap(),
+    )
+    .expect("set library source");
+    let comic_path = comic.to_string_lossy().to_string();
+    let chapter_path = chapter.to_string_lossy().to_string();
+    let chapter_id = core
+        .open_chapter_for_reading(OpenChapterPayload {
+            comic_source_path: comic_path.clone(),
+            chapter_source_path: chapter_path.clone(),
+        })
+        .expect("open chapter");
+    assert!(core.list_bookmarks(&comic_path).expect("list").is_empty());
+
+    let first = core
+        .add_page_bookmark(SavePageBookmarkPayload {
+            chapter_id,
+            page: 0,
+            note: None,
+        })
+        .expect("add page bookmark");
+    assert_eq!(
+        core.list_bookmarks(&comic_path).expect("list"),
+        vec![chapter_path.clone()]
+    );
+
+    // A second page of the same chapter leaves the one chapter bookmark.
+    core.add_page_bookmark(SavePageBookmarkPayload {
+        chapter_id,
+        page: 1,
+        note: None,
+    })
+    .expect("add second page bookmark");
+    assert_eq!(
+        core.list_bookmarks(&comic_path).expect("list"),
+        vec![chapter_path.clone()]
+    );
+
+    // Removing a page bookmark is not removing the chapter's.
+    core.remove_page_bookmark(first)
+        .expect("remove page bookmark");
+    assert_eq!(
+        core.list_bookmarks(&comic_path).expect("list"),
+        vec![chapter_path]
+    );
+}
+
+#[test]
 fn favorites_round_trip() {
     let temp = tempdir().expect("tempdir");
     let app_data = temp.path().join("app-data");

@@ -534,10 +534,11 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
                                       data: activeData,
                                       fullscreen: _fullscreen,
                                       openPanel: _openPanel,
-                                      hasMarks:
-                                          isBookmarked ||
-                                          isFavorited ||
-                                          _activeMarks.contains(_currentPage),
+                                      marks: _markLevel([
+                                        _activeMarks.contains(_currentPage),
+                                        isBookmarked,
+                                        isFavorited,
+                                      ]),
                                       onClose: () => _close(activeData),
                                       onTogglePanel: _togglePanel,
                                       onToggleFullscreen: _toggleFullscreen,
@@ -2000,6 +2001,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
         _refreshOverlay();
       }
     } else {
+      var added = false;
       try {
         await _api.addPageBookmark(
           bridge.SavePageBookmarkPayload(
@@ -2008,9 +2010,16 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
             note: '',
           ),
         );
+        added = true;
       } catch (_) {}
       if (mounted) {
         marks.add(pageIndex);
+        // The core bookmarks the chapter along with the page: refresh the
+        // chapter bookmarks so the Mark panel and the comic page show it.
+        final comicPath = active.data.context?.comicSourcePath ?? '';
+        if (added && comicPath.isNotEmpty) {
+          ref.invalidate(chapterBookmarksProvider(comicPath));
+        }
         _refreshOverlay();
       }
     }
@@ -2494,6 +2503,16 @@ class _PagePlaceholder extends StatelessWidget {
 
 enum _ReaderPanel { none, display, mark }
 
+/// How many of the Mark panel's toggles (page bookmark, chapter bookmark,
+/// favorite) are on.
+enum _MarkLevel { none, some, all }
+
+_MarkLevel _markLevel(List<bool> toggles) {
+  final on = toggles.where((toggle) => toggle).length;
+  if (on == 0) return _MarkLevel.none;
+  return on == toggles.length ? _MarkLevel.all : _MarkLevel.some;
+}
+
 const Color _chromeText = Color(0xFFF2EFFA);
 const Color _chromeMuted = Color(0xFFB4AFC6);
 const Color _chromeAccent = Color(0xFFA294FF);
@@ -2650,7 +2669,7 @@ class _ReaderTextButton extends StatefulWidget {
     required this.active,
     required this.onPressed,
     this.showLabel = true,
-    this.dot = false,
+    this.marks = _MarkLevel.none,
   });
 
   final String label;
@@ -2659,8 +2678,9 @@ class _ReaderTextButton extends StatefulWidget {
   final VoidCallback onPressed;
   final bool showLabel;
 
-  /// Amber dot on the icon: something on this page is already marked.
-  final bool dot;
+  /// How much of the Mark panel is on for this page: an amber dot on the
+  /// icon when some of it is, a solid amber button (no dot) when all of it is.
+  final _MarkLevel marks;
 
   @override
   State<_ReaderTextButton> createState() => _ReaderTextButtonState();
@@ -2672,13 +2692,19 @@ class _ReaderTextButtonState extends State<_ReaderTextButton> {
 
   @override
   Widget build(BuildContext context) {
-    final fg = widget.active ? _chromeAccentInk : _chromeText;
+    final solid = widget.marks == _MarkLevel.all;
+    final fg = solid
+        ? _chromeAmberInk
+        : widget.active
+        ? _chromeAccentInk
+        : _chromeText;
     final icon = Stack(
       clipBehavior: Clip.none,
       children: [
         Icon(widget.icon, size: 18, color: fg),
-        if (widget.dot)
+        if (widget.marks == _MarkLevel.some)
           Positioned(
+            key: const ValueKey('reader-mark-dot'),
             top: -3,
             right: -4,
             child: Container(
@@ -2699,7 +2725,9 @@ class _ReaderTextButtonState extends State<_ReaderTextButton> {
       height: 44,
       padding: EdgeInsets.symmetric(horizontal: widget.showLabel ? 16 : 13),
       decoration: BoxDecoration(
-        color: widget.active
+        color: solid
+            ? _chromeAmber
+            : widget.active
             ? _chromeAccentSoft
             : _hovered
             ? _chromeFill
@@ -2764,7 +2792,7 @@ class _ReaderTopBar extends StatelessWidget {
     required this.data,
     required this.fullscreen,
     required this.openPanel,
-    required this.hasMarks,
+    required this.marks,
     required this.onClose,
     required this.onTogglePanel,
     required this.onToggleFullscreen,
@@ -2774,7 +2802,9 @@ class _ReaderTopBar extends StatelessWidget {
   final ReaderData data;
   final bool fullscreen;
   final _ReaderPanel openPanel;
-  final bool hasMarks;
+
+  /// Page bookmark, chapter bookmark and favorite of the page in view.
+  final _MarkLevel marks;
   final VoidCallback onClose;
   final ValueChanged<_ReaderPanel> onTogglePanel;
   final VoidCallback onToggleFullscreen;
@@ -2878,7 +2908,7 @@ class _ReaderTopBar extends StatelessWidget {
                       icon: AppIcons.bookmark,
                       active: openPanel == _ReaderPanel.mark,
                       showLabel: showLabels,
-                      dot: hasMarks,
+                      marks: marks,
                       onPressed: () => onTogglePanel(_ReaderPanel.mark),
                     ),
                     const SizedBox(width: 4),
