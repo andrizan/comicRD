@@ -557,6 +557,7 @@ fn core() -> Result<Arc<core::ComicRdCore>, String> {
 }
 
 pub fn init_app(app_data_dir: String) -> Result<(), String> {
+    crate::malloc::return_large_buffers_to_system();
     let core = core::ComicRdCore::open(PathBuf::from(app_data_dir))?;
     *CORE.write().map_err(|_| "core lock poisoned".to_string())? = Some(Arc::new(core));
     Ok(())

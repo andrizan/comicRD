@@ -14,3 +14,6 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [dependencies]
 comicrd_core = { path = "../comicrd_core" }
 flutter_rust_bridge = "=2.13.0"
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2.192"

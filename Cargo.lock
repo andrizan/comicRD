@@ -342,6 +342,7 @@ version = "1.6.1"
 dependencies = [
  "comicrd_core",
  "flutter_rust_bridge",
+ "libc",
 ]
 
 [[package]]

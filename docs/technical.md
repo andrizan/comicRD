@@ -506,6 +506,9 @@ Memory is bounded around the viewport:
 - Rust caches up to 16 raw tile byte entries (each tile decodes to at most
   2048x2048x4 = 16MB; GIFs and fitting pages pass through byte-identical)
 - cached page bytes use `Arc<Vec<u8>>` so cache hits inside Rust avoid deep copies
+- on Linux, `init_app` pins glibc's mmap threshold (`comicrd_bridge/src/malloc.rs`),
+  or freed decode buffers pile up in one malloc heap per bridge thread: about 1 GB
+  resident after four chapters on 24 cores, with 2 MB in use
 
 ## Tests
 
