@@ -11,7 +11,7 @@ use crate::chapter::{
     archive_image_bytes, archive_image_entries, extract_images_in_one_pass, image_entries_in_dir,
     is_rar_archive, natural_compare,
 };
-use crate::{RenderPageTilePayload, RenderedPage};
+use crate::{RenderPageTilePayload, RenderedPage, TilePixels};
 
 const PAGE_SOURCE_CACHE_CAP: usize = 2;
 // Tiles are small (<=2048x2048 decoded); the cap counts tile entries.
@@ -946,6 +946,66 @@ pub(crate) fn render_page_tile_conn(
         mime: mime.to_string(),
         width,
         height,
+    })
+}
+
+/// One tile as display-ready pixels: decoded once, scaled down to at most
+/// `max_width` x `max_height` and never encoded again. For a UI that uploads
+/// pixels itself instead of handing encoded bytes to its own decoder.
+///
+/// The decode is shared with every other request for the page that is in
+/// flight; nothing is cached here, the caller keeps what it shows. An
+/// animated GIF yields its first frame.
+pub(crate) fn render_page_tile_pixels_conn(
+    cache: &PageCache,
+    source_path: &str,
+    source_type: &str,
+    payload: &RenderPageTilePayload,
+    max_width: u32,
+    max_height: u32,
+) -> Result<TilePixels, String> {
+    let (chapter_id, page_index) = (payload.chapter_id, payload.page_index);
+    let work = cache.page_work((chapter_id, page_index), || {
+        let source = get_or_load_page_source(cache, chapter_id, source_path, source_type)?;
+        let (bytes, mime) = read_page_bytes(&source, page_index)?;
+        let plan = plan_page_tiles(&bytes, mime);
+        Ok(PageWork { bytes, mime, plan })
+    })?;
+    let Some(&tile_height) = work.plan.tiles.get(payload.tile_index) else {
+        return Err("tile index out of range".to_string());
+    };
+    let whole;
+    let page = match &work.plan.body {
+        PageBody::Decoded(image) => image,
+        PageBody::Raw => {
+            whole = image::load_from_memory(&work.bytes)
+                .map_err(|e| format!("failed decoding page: {e}"))?;
+            &whole
+        }
+    };
+    let crop;
+    let tile = if work.plan.tiles.len() > 1 {
+        let y = payload.tile_index as u32 * TILE_MAX_HEIGHT;
+        crop = page.crop_imm(0, y, work.plan.fitted_width, tile_height);
+        &crop
+    } else {
+        page
+    };
+    let (max_width, max_height) = (max_width.max(1), max_height.max(1));
+    let mut pixels = if max_width < tile.width() && max_height < tile.height() {
+        fir_resize(tile, max_width, max_height)
+            .unwrap_or_else(|| tile.resize_exact(max_width, max_height, FilterType::CatmullRom))
+            .into_rgba8()
+    } else {
+        tile.to_rgba8()
+    };
+    for pixel in pixels.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    Ok(TilePixels {
+        width: pixels.width(),
+        height: pixels.height(),
+        bgra: pixels.into_raw(),
     })
 }
 

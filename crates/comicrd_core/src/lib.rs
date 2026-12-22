@@ -258,6 +258,15 @@ pub struct RenderedPage {
     pub height: u32,
 }
 
+/// Pixels of one page tile, ready to upload: BGRA, 8 bits per channel,
+/// straight alpha, rows tightly packed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TilePixels {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Vec<u8>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LibrarySourceStatus {
     pub configured: bool,
@@ -1068,6 +1077,35 @@ impl ComicRdCore {
             chapter_source(&conn, payload.chapter_id)?
         };
         render_page_tile_conn(&self.page_cache, &source_path, &source_type, payload)
+    }
+
+    /// [`Self::render_page_tile`] as pixels scaled down to at most
+    /// `max_width` x `max_height` (the size on screen), without encoding them
+    /// again. The caller owns the result; nothing is cached.
+    pub fn render_page_tile_pixels(
+        &self,
+        payload: RenderPageTilePayload,
+        max_width: u32,
+        max_height: u32,
+    ) -> Result<TilePixels, String> {
+        if !self.page_cache.is_chapter_open(payload.chapter_id) {
+            return Err("chapter is no longer open in the reader".to_string());
+        }
+        let (source_path, source_type) = {
+            let conn = self
+                .conn
+                .lock()
+                .map_err(|_| "db lock poisoned".to_string())?;
+            chapter_source(&conn, payload.chapter_id)?
+        };
+        render_page_tile_pixels_conn(
+            &self.page_cache,
+            &source_path,
+            &source_type,
+            &payload,
+            max_width,
+            max_height,
+        )
     }
 
     pub fn prefetch_tiles(&self, payload: PrefetchTilesPayload) -> Result<(), String> {
