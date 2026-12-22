@@ -58,7 +58,7 @@ Option B — meson (build from source):
 
 ```powershell
 scoop install meson nasm
-git clone --depth 1 --branch 1.5.4 https://code.videolan.org/videolan/dav1d.git C:\Users\<you>\dav1d-build
+git clone --depth 1 --branch 1.5.5 https://code.videolan.org/videolan/dav1d.git C:\Users\<you>\dav1d-build
 meson setup build --prefix=C:/Users/<you>/dav1d-install --default-library=static -Denable_tools=false -Denable_tests=false -Denable_docs=false
 meson compile -C build
 meson install -C build
@@ -68,7 +68,7 @@ setx PKG_CONFIG_PATH "C:\Users\<you>\dav1d-install\lib\pkgconfig"
 After `setx`, open a new terminal so the variable takes effect. In the current
 terminal, use `$env:PKG_CONFIG_PATH = "..."` instead.
 
-Scripted equivalent: `scripts/setup-dav1d.ps1` (builds + installs dav1d 1.5.4 to
+Scripted equivalent: `scripts/setup-dav1d.ps1` (builds + installs dav1d 1.5.5 to
 `%LOCALAPPDATA%\dav1d`, sets `PKG_CONFIG_PATH` in the user environment).
 
 Persistent alternative via a local `.cargo/config.toml` (Windows-only):

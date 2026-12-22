@@ -56,7 +56,7 @@ $prefix = (Join-Path $env:LOCALAPPDATA "dav1d") -replace '\\', '/'
 
 Remove-Item $temp -Recurse -Force -ErrorAction Ignore
 
-git clone --depth 1 --branch 1.5.4 https://code.videolan.org/videolan/dav1d.git $temp
+git clone --depth 1 --branch 1.5.5 https://code.videolan.org/videolan/dav1d.git $temp
 
 Push-Location $temp
 
