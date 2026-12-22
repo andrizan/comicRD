@@ -166,7 +166,19 @@ fn prepare(options: &Options) -> Result<(Arc<ComicRdCore>, Option<i64>), String>
     Ok((core, chapter))
 }
 
+/// The app's allocator setting (`comicrd_bridge::malloc`, which explains it):
+/// page-sized buffers go back to the system when freed. Without it, scrolling
+/// kept about 170 MB more resident.
+fn return_large_buffers_to_system() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: mallopt only sets a malloc parameter and may be called any time.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
+    }
+}
+
 fn main() {
+    return_large_buffers_to_system();
     env_logger::init();
     let options = parse_options().unwrap_or_else(|error| {
         eprintln!("{error}\n\n{USAGE}");

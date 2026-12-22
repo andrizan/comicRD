@@ -9,6 +9,8 @@ nothing in the app depends on it.
 - It uses `comicrd_core` directly, without a bridge, but keeps its own data
   folder (`comicrd-gpui-prototype`). It never opens the app's database.
 
+Results are in [BENCHMARK.md](BENCHMARK.md) (Indonesian).
+
 ## Run
 
 ```bash
