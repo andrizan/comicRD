@@ -48,6 +48,20 @@ void main() {
     expect(find.text('reader:7'), findsOneWidget);
   });
 
+  // Pages deleted since the last scan leave a stale page count behind, so the
+  // warm-up asks for pages that are gone.
+  testWidgets('a chapter still opens when warming its pages fails', (
+    tester,
+  ) async {
+    final api = FakeComicRdApi()..prefetchError = 'page index out of range';
+    await _pump(tester, api);
+
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('reader:7'), findsOneWidget);
+  });
+
   testWidgets(
     'continues from the chapter last read, not an old half-read one',
     (tester) async {

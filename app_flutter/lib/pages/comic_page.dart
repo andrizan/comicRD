@@ -618,9 +618,14 @@ class _ComicPageState extends ConsumerState<ComicPage> {
         bridge.PageTile(pageIndex: index, tileIndex: 0),
     ];
     if (tiles.isNotEmpty) {
-      await api.prefetchTiles(
-        bridge.PrefetchTilesPayload(chapterId: chapterId, tiles: tiles),
-      );
+      try {
+        await api.prefetchTiles(
+          bridge.PrefetchTilesPayload(chapterId: chapterId, tiles: tiles),
+        );
+      } catch (_) {
+        // Only a warm-up. The page count here is from the last scan, so pages
+        // deleted since then fail; the reader lists the real ones itself.
+      }
     }
 
     if (mounted) context.go('/reader/$chapterId');

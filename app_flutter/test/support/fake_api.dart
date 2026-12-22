@@ -576,7 +576,13 @@ class FakeComicRdApi extends ComicRdApi {
   }
 
   @override
-  Future<void> prefetchTiles(bridge.PrefetchTilesPayload payload) async {}
+  Future<void> prefetchTiles(bridge.PrefetchTilesPayload payload) async {
+    final error = prefetchError;
+    if (error != null) throw error;
+  }
+
+  /// Makes every prefetch fail with this, as Rust does for a missing page.
+  Object? prefetchError;
 
   /// Every set of open chapters the reader announced, in order.
   final readerChapterCalls = <List<int>>[];
