@@ -1,7 +1,25 @@
 use comicrd_core::ComicRdCore;
 use std::fs;
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 use tempfile::tempdir;
+
+fn set_dir_modified(dir: &Path, time: SystemTime) {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Windows opens a folder only with backup semantics, and changes its
+        // times only through a writable handle.
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        options.write(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+    }
+    options
+        .open(dir)
+        .and_then(|dir| dir.set_modified(time))
+        .expect("set folder modified time");
+}
 
 #[test]
 fn list_comic_chapters_raw_discovers_folder_root_images_child_folders_and_archives() {
@@ -57,10 +75,7 @@ fn list_comic_chapters_raw_sees_chapters_added_or_removed_since_the_last_listing
     fs::write(comic.join("Chapter 1.cbz"), b"").expect("chapter 1");
     fs::write(comic.join("Chapter 2.cbz"), b"").expect("chapter 2");
     // A comic folder last changed long ago, so its first listing is cached.
-    fs::File::open(&comic)
-        .expect("open comic folder")
-        .set_modified(SystemTime::now() - Duration::from_secs(3600))
-        .expect("age comic folder");
+    set_dir_modified(&comic, SystemTime::now() - Duration::from_secs(3600));
 
     let core = ComicRdCore::open(&app_data).expect("open core");
     core.set_setting(

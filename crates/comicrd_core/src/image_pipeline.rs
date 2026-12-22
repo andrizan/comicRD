@@ -283,10 +283,9 @@ pub(crate) fn mime_for_path(path: &Path) -> &'static str {
 /// preserves list order under natural sort; the original extension is kept
 /// so mime probing agrees with the archive entry.
 fn session_file_name(index: usize, entry: &str) -> String {
-    let base = Path::new(entry)
-        .file_name()
-        .and_then(|v| v.to_str())
-        .unwrap_or("");
+    // Split by hand: entries are archive names, not paths of this system, and
+    // on Windows `Path` would drop a leading "a:" as a drive.
+    let base = entry.rsplit(['/', '\\']).next().unwrap_or("");
     let base = if base.is_empty() {
         "page".to_string()
     } else {
@@ -1204,6 +1203,7 @@ mod tests {
         // are neutralized.
         assert_eq!(session_file_name(0, "2.png"), "00000-2.png");
         assert_eq!(session_file_name(12, "sub/dir/10.JPG"), "00012-10.JPG");
+        assert_eq!(session_file_name(12, r"sub\dir\10.JPG"), "00012-10.JPG");
         assert_eq!(session_file_name(3, "a:b*c?.png"), "00003-a_b_c_.png");
         assert_eq!(session_file_name(0, ""), "00000-page");
     }
