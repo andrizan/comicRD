@@ -8,6 +8,7 @@ import 'package:comicrd_flutter/pages/library_page.dart';
 import 'package:comicrd_flutter/pages/settings_page.dart';
 import 'package:comicrd_flutter/state/api_state.dart';
 import 'package:comicrd_flutter/utils/forui_theme.dart';
+import 'package:comicrd_flutter/widgets/soft_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -102,12 +103,8 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  // Skipped on Flutter 3.47.x: the framework's semantics traversal rework
-  // (flutter/flutter#186118) leaves an assert (semantics.dart:5053,
-  // 'node.parent?._dirty != true') that fires whenever the settings page
-  // triggers a semantics update (scroll or FSwitch toggle) while an FSelect
-  // (Forui FPortal traversal child) is present. Debug/test builds only;
-  // release builds are unaffected. Re-enable once a 3.47.x patch lands.
+  // Scrolling and toggling here also updates semantics under the whole shell,
+  // which tripped a framework assert on Flutter 3.47 (flutter/flutter#186118).
   testWidgets('settings page exposes unlimited scroll switches', (
     tester,
   ) async {
@@ -136,11 +133,11 @@ void main() {
 
     expect(find.text('Unlimited Scroll'), findsOneWidget);
 
-    await tester.tap(find.byType(FSwitch).first);
+    await tester.tap(find.byType(SoftSwitch).first);
     await tester.pumpAndSettle(const Duration(seconds: 1));
 
     expect(api.savedSettings['unlimited_scroll'], 'true');
-  }, skip: true);
+  });
 
   testWidgets('library back-to-top button returns the active list to top', (
     tester,
