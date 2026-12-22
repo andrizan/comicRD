@@ -206,9 +206,13 @@ sudo pacman -U dist/arch/comicrd-bin-2.8.3-1-x86_64.pkg.tar.zst
 - `build-linux`, `build-windows` and `build-macos` run on tags (`v*`) or manual
   dispatch, bump `app_flutter/pubspec.yaml` to the tag version, and upload the
   tarball, zip, installer and macOS bundle as artifacts.
-- `release` collects the artifacts into a GitHub Release (prerelease when the
-  tag carries a suffix) and commits the version bump to `master`; `publish-aur`
-  updates the `comicrd-bin` AUR package from the published tarball checksum.
+- `release` collects the Linux and Windows artifacts into a GitHub Release
+  (prerelease when the tag carries a suffix) and commits the version bump to
+  `master`; `publish-aur` updates the `comicrd-bin` AUR package from the published
+  tarball checksum.
+- macOS is optional: `release` does not wait for `build-macos`, and `release-macos`
+  adds its bundle to the release whenever that build succeeds. If GitHub had no
+  macOS runner, re-run only the `Build macOS Bundle` job later.
 - `cache-dav1d` warms the Windows dav1d cache on pushes to `master` so tag builds
   skip the meson build; the Windows job also builds it itself on a cold cache.
 
@@ -224,7 +228,7 @@ The repeated steps live in composite actions under `.github/actions/`:
 | `dav1d-windows` | Restore-or-build a static dav1d 1.5.5 and export `PKG_CONFIG_PATH` |
 | `release-version` | Tag validation, `version`/`prerelease` outputs and the pubspec bump (written as semver, e.g. `v2.10.12a` → `2.10.12-a`, manual runs `0.0.0-manual.N`, because Flutter builds any other version as 1.0.0; skipped when the pubspec already has it), in one bash implementation for all platforms; the release job uses the same bump for the commit back to `master` |
 
-Workflow permissions are read-only by default; only the release job has
+Workflow permissions are read-only by default; only the release jobs have
 `contents: write`. `codeql.yml` scans the Rust workspace (CodeQL has no Dart
 support).
 
