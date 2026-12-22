@@ -322,7 +322,9 @@ UI/page/widget/state code calls the facade in
 ## Rendering, UI Framework And Design System
 
 - Use Flutter's default renderer as-is. Since Flutter 3.47, Impeller is the
-  default on macOS, Windows, and Linux (Metal on macOS, Vulkan on Windows/Linux).
+  default on macOS, Windows, and Linux. It draws with Metal on macOS, OpenGL ES on
+  Windows (ANGLE translates it to Direct3D 11) and OpenGL on Linux; the desktop
+  embedders have no Vulkan path as of 3.50. The app logs the backend on startup.
   Do not force Skia or disable Impeller without a written reason.
 - Material symbols are imported from the standalone `material_ui` /
   `cupertino_ui` packages, not from the copies bundled in the Flutter SDK
