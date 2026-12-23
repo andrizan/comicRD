@@ -9,10 +9,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Prototype files written before the layers existed. Each is replaced by a
-/// task in `docs/gpui/tasks.md`; this list only ever shrinks.
-const LEGACY: [&str; 5] = ["main.rs", "bench.rs", "picker.rs", "reader.rs", "strip.rs"];
-
 /// One broken rule: where and what.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Violation {
@@ -24,15 +20,15 @@ pub struct Violation {
 /// Checks one source file of `comicrd_app`. `file` is relative to its `src`,
 /// with `/` separators.
 pub fn check_app_source(file: &str, source: &str) -> Vec<Violation> {
-    if LEGACY.contains(&file) {
-        return Vec::new();
-    }
     let feature = file
         .strip_prefix("features/")
         .and_then(|rest| rest.split('/').next())
         .map(|name| name.trim_end_matches(".rs"));
-    let may_name_core =
-        file.starts_with("services/") || file.starts_with("bench/") || file == "bootstrap.rs";
+    // The tests run the app on the real core.
+    let may_name_core = ["services/", "bench/", "tests/"]
+        .iter()
+        .any(|folder| file.starts_with(folder))
+        || file == "bootstrap.rs";
     let may_name_os = file.starts_with("platform/");
 
     let mut found = Vec::new();
@@ -46,7 +42,7 @@ pub fn check_app_source(file: &str, source: &str) -> Vec<Violation> {
                 rule,
             });
         };
-        if !may_name_core && code.contains("comicrd_core") {
+        if !may_name_core && names_the_core(code) {
             report("only services/ talks to comicrd_core");
         }
         if !may_name_os && names_an_os(code) {
@@ -59,6 +55,11 @@ pub fn check_app_source(file: &str, source: &str) -> Vec<Violation> {
         }
     }
     found
+}
+
+/// Whether a line uses the crate. Its name alone, as in a log filter, is fine.
+fn names_the_core(code: &str) -> bool {
+    code.contains("comicrd_core::") || code.contains("use comicrd_core")
 }
 
 fn names_an_os(code: &str) -> bool {
@@ -182,7 +183,15 @@ mod tests {
 
     #[test]
     fn only_services_name_the_core() {
-        assert!(rules("services/backend.rs", "use comicrd_core::ComicRdCore;").is_empty());
+        for file in ["services/backend.rs", "tests/support.rs", "bootstrap.rs"] {
+            assert!(
+                rules(file, "use comicrd_core::ComicRdCore;").is_empty(),
+                "{file}"
+            );
+        }
+        assert_eq!(rules("main.rs", "use comicrd_core::ComicRdCore;").len(), 1);
+        assert_eq!(rules("main.rs", "use comicrd_core as core;").len(), 1);
+        assert!(rules("platform/log.rs", "\"warn,comicrd_core=info\"").is_empty());
         assert_eq!(
             rules(
                 "features/comic/store.rs",
@@ -213,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn comments_and_legacy_files_are_left_alone() {
+    fn comments_are_left_alone() {
         assert!(
             rules(
                 "features/comic/view.rs",
@@ -221,7 +230,6 @@ mod tests {
             )
             .is_empty()
         );
-        assert!(rules("reader.rs", "use comicrd_core::ComicRdCore;").is_empty());
     }
 
     #[test]

@@ -6,27 +6,25 @@ use std::time::{Duration, Instant};
 use gpui_kit::*;
 use serde_json::{Value, json};
 
-use crate::Bench;
-use crate::reader::{Probe, Reader};
+use crate::{
+    cli::Bench,
+    features::reader::session::{Probe, ReaderSession},
+    platform::process,
+    prefs::Prefs,
+};
 
 const TICK: Duration = Duration::from_millis(16);
 /// Time to settle after the first picture, before scrolling.
 const SETTLE: Duration = Duration::from_secs(3);
 
-/// Milliseconds since this process was started, from the kernel's records.
-#[cfg(target_os = "linux")]
-fn since_process_start() -> Option<f64> {
-    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
-    // Field 22, counted after the parenthesised name; in 1/100 s since boot.
-    let started: f64 = stat.rsplit_once(") ")?.1.split(' ').nth(19)?.parse().ok()?;
-    let uptime = std::fs::read_to_string("/proc/uptime").ok()?;
-    let now: f64 = uptime.split(' ').next()?.parse().ok()?;
-    Some(now * 1000. - started * 10.)
-}
+/// What the budgets were measured with: the window, and how pages are shown.
+pub const WINDOW: (f32, f32) = (1280., 720.);
 
-#[cfg(not(target_os = "linux"))]
-fn since_process_start() -> Option<f64> {
-    None
+pub fn set_prefs(prefs: &mut Prefs) {
+    prefs.zoom = 0.7;
+    prefs.page_gap = 0.;
+    prefs.force_portrait = false;
+    prefs.unlimited_scroll = true;
 }
 
 fn micros(duration: Duration) -> u64 {
@@ -58,22 +56,21 @@ fn tick_json(probe: Probe, at: Instant, epoch: Instant) -> Value {
         "max": probe.strip - probe.viewport,
         "viewport": probe.viewport,
         "covered": probe.covered,
-        "renders": probe.renders,
         "chapters": probe.chapters,
         "tiles": probe.tiles,
     })
 }
 
-/// Runs the benchmark on `reader` and quits.
-pub fn run(bench: Bench, reader: Entity<Reader>, window: &mut Window, cx: &mut App) {
+/// Runs the benchmark on an open reader and quits.
+pub fn run(bench: Bench, session: Entity<ReaderSession>, window: &mut Window, cx: &mut App) {
     window
         .spawn(cx, async move |cx| {
             // First picture on screen: what "open the app at a chapter" costs.
             let mut first_picture = None;
             for _ in 0..3000 {
-                let probe = reader.read_with(cx, |reader, _| reader.probe);
+                let probe = session.read_with(cx, |session, _| session.probe());
                 if probe.covered > 0. {
-                    first_picture = since_process_start();
+                    first_picture = process::since_start();
                     break;
                 }
                 cx.background_executor()
@@ -100,7 +97,7 @@ pub fn run(bench: Bench, reader: Entity<Reader>, window: &mut Window, cx: &mut A
                             ..Default::default()
                         };
                         window.dispatch_event(event.to_platform_input(), cx);
-                        reader.read(cx).probe
+                        session.read(cx).probe()
                     })
                     .unwrap_or_default();
                 ticks.push(tick_json(probe, Instant::now(), epoch));

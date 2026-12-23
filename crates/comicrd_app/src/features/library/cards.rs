@@ -1,0 +1,419 @@
+//! A comic as a card: a cover in the grid, or a line in the list.
+
+use comicrd_ui::{
+    AppIcon, BadgeTone, Cover, HoverCard, MenuItem, MenuState, PaletteExt as _, Pressable,
+    SoftBadge, SoftIconButton, SoftMenu, SoftProgressBar, TypeStyle, TypeStyled as _, motion,
+    shadow, tokens::radius,
+};
+use gpui_kit::{base::TestSupportExt as _, prelude::*, *};
+
+use super::model::Card;
+use crate::{
+    format,
+    nav::{Navigate as _, Route},
+    platform::open::show_in_file_manager,
+    services::ServicesExt as _,
+};
+
+/// Below the cover: two lines of title, a gap and the chapter count.
+pub const CAPTION_HEIGHT: f32 = 12. + 40. + 2. + 18.;
+/// Height of a card in the list.
+pub const ROW_HEIGHT: f32 = 147.;
+
+const LIFT: f32 = 2.;
+
+/// The picture on a comic's cover, for a box `width` logical pixels wide.
+pub fn cover_image(
+    path: &str,
+    width: f32,
+    window: &Window,
+    cx: &mut App,
+) -> Option<std::sync::Arc<RenderImage>> {
+    let covers = cx.services().covers.clone();
+    let wanted = width * window.scale_factor();
+    covers.update(cx, |covers, cx| covers.get(path, wanted, cx))
+}
+
+fn toggle_favorite(card: &Card) -> impl Fn(&mut Window, &mut App) + 'static {
+    let (path, on) = (card.path.clone(), !card.favorite);
+    move |_, cx| {
+        cx.backend().set_favorite(path.clone(), on, cx).detach();
+        cx.stop_propagation();
+    }
+}
+
+fn menu_items(card: &Card) -> impl FnOnce(&mut Window, &mut App) -> Vec<MenuItem> + 'static {
+    let (title, path) = (card.title.clone(), card.path.clone());
+    move |_, cx| {
+        let text = cx.strings();
+        let copied = path.clone();
+        vec![
+            MenuItem::new(text.copy_title, move |_, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(title.clone()));
+            })
+            .icon(AppIcon::CopyTitle),
+            MenuItem::new(text.copy_path, move |_, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+            })
+            .icon(AppIcon::CopyPath),
+            MenuItem::new(text.open_folder, move |_, cx| {
+                show_in_file_manager(&path, cx);
+            })
+            .icon(AppIcon::FolderOpen),
+        ]
+    }
+}
+
+/// Keeps a press on a control inside a card from opening the card.
+fn shield(id: &'static str, child: impl IntoElement) -> impl IntoElement {
+    div()
+        .id(id)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .child(child)
+}
+
+/// A round button on a cover: a dark disc, 32 pixels wide in a 44 pixel target.
+fn cover_button(
+    id: &'static str,
+    icon: AppIcon,
+    label: &'static str,
+    color: Hsla,
+    cx: &App,
+) -> Pressable {
+    Pressable::new(id)
+        .label(label)
+        .tooltip(label)
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(44.))
+        .rounded_full()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(32.))
+                .rounded_full()
+                .bg(cx.palette().on_cover.scrim)
+                .child(icon.draw(px(16.), color)),
+        )
+}
+
+/// A cover with the title under it.
+#[derive(IntoElement)]
+pub struct GridCard {
+    card: Card,
+    width: f32,
+}
+
+impl GridCard {
+    pub fn new(card: Card, width: f32) -> Self {
+        Self { card, width }
+    }
+}
+
+impl RenderOnce for GridCard {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self { card, width } = self;
+        let id = ElementId::from(SharedString::from(format!("comic:{}", card.path)));
+        let hovered = window.use_keyed_state((id.clone(), "hovered"), cx, |_, _| false);
+        let menu = window.use_keyed_state((id.clone(), "menu"), cx, |_, cx| MenuState::new(cx));
+        let focus = window
+            .use_keyed_state((id.clone(), "focus"), cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        let focused = focus.is_focused(window) && window.last_input_was_keyboard();
+        let active = *hovered.read(cx) || focused || menu.read(cx).is_open();
+        let lift = motion::progress((id.clone(), "lift"), active, motion::FAST, window, cx);
+        let image = cover_image(&card.path, width, window, cx);
+        let (text, palette) = (cx.strings(), *cx.palette());
+        let inner = radius::MEDIUM - px(1.5);
+
+        let star = (active || card.favorite).then(|| {
+            let (label, color) = if card.favorite {
+                (text.remove_favorite, palette.on_cover.star)
+            } else {
+                (text.add_favorite, white())
+            };
+            div().absolute().top_1().right_1().child(shield(
+                "favorite",
+                cover_button("star", AppIcon::Star, label, color, cx)
+                    .toggled(card.favorite)
+                    .on_press(toggle_favorite(&card)),
+            ))
+        });
+        let more = active.then(|| {
+            let toggled = menu.clone();
+            let trigger = cover_button("more", AppIcon::More, text.menu, white(), cx).on_press(
+                move |window, cx| {
+                    toggled.update(cx, |menu, cx| menu.toggle(window, cx));
+                    cx.stop_propagation();
+                },
+            );
+            div()
+                .absolute()
+                .right_1()
+                .bottom(px(if card.has_progress() { 22. } else { 4. }))
+                .child(shield(
+                    "actions",
+                    SoftMenu::new("card-menu", trigger)
+                        .state(&menu)
+                        .anchor(Anchor::TopRight)
+                        .items(menu_items(&card)),
+                ))
+        });
+        let progress = card.has_progress().then(|| {
+            div()
+                .absolute()
+                .left(px(14.))
+                .right(px(14.))
+                .bottom(px(14.))
+                .child(
+                    SoftProgressBar::new(card.progress())
+                        .height(px(5.))
+                        .color(palette.on_cover.progress)
+                        .track_color(palette.on_cover.progress_track),
+                )
+        });
+        let badge = card.is_new.then(|| {
+            div()
+                .absolute()
+                .top_3()
+                .left_3()
+                .child(SoftBadge::new(text.new_badge).tone(BadgeTone::Amber))
+        });
+
+        let opened = card.path.clone();
+        div()
+            .id(id)
+            .test_support()
+            .track_focus(&focus.tab_stop(true))
+            .role(Role::Button)
+            .aria_label(card.title.clone())
+            .w(px(width))
+            .cursor_pointer()
+            .on_hover(move |entered, _, cx| {
+                let entered = *entered;
+                hovered.update(cx, |hovered, cx| {
+                    if *hovered != entered {
+                        *hovered = entered;
+                        cx.notify();
+                    }
+                });
+            })
+            .on_mouse_down(MouseButton::Right, move |_, window, cx| {
+                menu.update(cx, |menu, cx| menu.open(window, cx));
+            })
+            .on_click(move |_, _, cx| cx.go(Route::Comic(opened.clone())))
+            .child(
+                div()
+                    .relative()
+                    .top(px(-LIFT * lift))
+                    .w_full()
+                    .h(px(width * 1.5))
+                    .rounded(radius::MEDIUM)
+                    .border(px(1.5))
+                    .border_color(palette.primary.opacity(lift))
+                    .shadow(shadow::card(&palette))
+                    .child(Cover::new().image(image).radius(inner).size_full())
+                    .children(badge)
+                    .children(star)
+                    .children(more)
+                    .children(progress),
+            )
+            .child(
+                div()
+                    .mt_3()
+                    .h(px(40.))
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .type_style(TypeStyle::new(14., 20., FontWeight::BOLD))
+                    .text_color(palette.foreground)
+                    .child(card.title.clone()),
+            )
+            .child(
+                div()
+                    .mt(px(2.))
+                    .truncate()
+                    .type_style(TypeStyle::SMALL)
+                    .text_color(palette.muted_foreground)
+                    .child(card.summary(text)),
+            )
+    }
+}
+
+/// A comic as one line: cover, facts, progress and actions.
+#[derive(IntoElement)]
+pub struct RowCard {
+    card: Card,
+    /// Room for the progress beside the title instead of under it.
+    wide: bool,
+}
+
+impl RowCard {
+    pub fn new(card: Card, width: f32) -> Self {
+        Self {
+            card,
+            wide: width >= 784.,
+        }
+    }
+}
+
+/// Where the progress of a row goes, and how it is drawn there.
+pub fn beside_or_under(
+    wide: bool,
+    width: f32,
+    facts: Div,
+    progress: impl IntoElement,
+) -> (Div, Option<Div>) {
+    if wide {
+        let beside = div().flex_none().ml_3().w(px(width)).child(progress);
+        (facts, Some(beside))
+    } else {
+        (facts.child(div().mt_3().child(progress)), None)
+    }
+}
+
+/// The small cover at the start of a row.
+pub fn row_cover(path: &str, window: &Window, cx: &mut App) -> impl IntoElement + use<> {
+    let image = cover_image(path, 80., window, cx);
+    div()
+        .flex_none()
+        .w(px(80.))
+        .h(px(120.))
+        .rounded(radius::CONTROL)
+        .shadow(shadow::control(cx.palette()))
+        .child(
+            Cover::new()
+                .image(image)
+                .radius(radius::CONTROL)
+                .size_full(),
+        )
+}
+
+impl RenderOnce for RowCard {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self { card, wide } = self;
+        let cover = row_cover(&card.path, window, cx);
+        let (text, palette) = (cx.strings(), *cx.palette());
+        let share = if card.has_progress() {
+            div()
+                .type_style(TypeStyle::new(14., 20., FontWeight::EXTRA_BOLD))
+                .text_color(palette.secondary_foreground)
+                .child(format!("{}%", card.percent()))
+        } else {
+            div()
+                .type_style(TypeStyle::CAPTION.weight(FontWeight::SEMIBOLD))
+                .text_color(palette.muted_foreground)
+                .child(text.unread)
+        };
+        let progress = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .justify_between()
+                    .child(share)
+                    .when(card.has_progress(), |this| {
+                        this.child(
+                            div()
+                                .type_style(TypeStyle::SMALL)
+                                .text_color(palette.muted_foreground)
+                                .child(card.summary(text)),
+                        )
+                    }),
+            )
+            .child(SoftProgressBar::new(card.progress()));
+        let fact = |fact: String| {
+            div()
+                .type_style(TypeStyle::CAPTION)
+                .text_color(palette.muted_foreground)
+                .child(fact)
+        };
+        let count = if card.chapters > 0 {
+            (text.chapters_count_template)(card.chapters)
+        } else {
+            text.unread.to_string()
+        };
+        let facts = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .type_style(TypeStyle::new(16., 24., FontWeight::BOLD))
+                            .text_color(palette.foreground)
+                            .child(card.title.clone()),
+                    )
+                    .when(card.is_new, |this| {
+                        this.child(SoftBadge::new(text.new_badge).tone(BadgeTone::Amber))
+                    }),
+            )
+            .child(
+                div()
+                    .mt_2()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x_4()
+                    .child(fact(count))
+                    .when(card.modified > 0, |this| {
+                        this.child(fact(format::date(card.modified)))
+                    })
+                    .when(card.size > 0, |this| {
+                        this.child(fact(format::bytes(card.size)))
+                    }),
+            );
+        let (facts, beside) = beside_or_under(wide, 280., facts, progress);
+        let (label, color) = if card.favorite {
+            (text.remove_favorite, palette.star)
+        } else {
+            (text.add_favorite, palette.muted_foreground)
+        };
+        let opened = card.path.clone();
+        HoverCard::new(SharedString::from(format!("comic:{}", card.path)))
+            .label(card.title.clone())
+            .on_press(move |_, cx| cx.go(Route::Comic(opened.clone())))
+            .p_3()
+            .flex()
+            .items_center()
+            .gap_4()
+            .child(cover)
+            .child(facts)
+            .children(beside)
+            .child(shield(
+                "favorite",
+                SoftIconButton::new("star", AppIcon::Star, label)
+                    .ghost()
+                    .round()
+                    .icon_size(px(20.))
+                    .color(color)
+                    .toggled(card.favorite)
+                    .on_press(toggle_favorite(&card)),
+            ))
+            .child(shield(
+                "actions",
+                SoftMenu::new(
+                    "card-menu",
+                    SoftIconButton::new("more", AppIcon::More, text.menu)
+                        .ghost()
+                        .round()
+                        .icon_size(px(20.)),
+                )
+                .anchor(Anchor::TopRight)
+                .items(menu_items(&card)),
+            ))
+    }
+}
