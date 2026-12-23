@@ -4,6 +4,9 @@
 //! entries and CPU time from `stat`. Elsewhere nothing is sampled and the
 //! memory and CPU budgets are reported as not measured.
 
+// The readings are parsed by plain functions that the tests cover everywhere.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 use std::path::Path;
 
 /// One reading of a process.
