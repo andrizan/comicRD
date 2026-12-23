@@ -25,10 +25,12 @@ Setiap tugas baru selesai bila:
 
 ## Posisi sekarang (24 Desember 2026)
 
-Selesai dan terverifikasi: 54 dari 72 tugas. Semua layar dan fitur 2.11 sudah
+Selesai dan terverifikasi: 58 dari 73 tugas. Semua layar dan fitur 2.11 sudah
 ada di app Rust, berjalan di atas core asli.
 
-- **Tes:** `xtask check` bersih.
+- **Tes:** `xtask check` bersih; di CI, tes Linux dan Windows lulus.
+- **Kinerja:** semua batas `xtask bench` lolos dengan app lengkap
+  (`benchmark.md`). Sisa ruang waktu buka tipis: 340 dari 350 ms.
 - **Identitas komik:** migrasinya dicoba pada salinan sebuah database sungguhan
   dengan puluhan ribu bab: tidak ada yang hilang atau tergabung, di bawah satu
   detik.
@@ -38,11 +40,9 @@ ada di app Rust, berjalan di atas core asli.
 
 Yang tersisa sebelum bisa dicoba di Windows (G3):
 
-1. CI hijau di ketiga OS (T0.4). Jalan pertamanya merah di Linux (pustaka
-   fontconfig belum dipasang) dan Windows (fungsi yang hanya dipakai di Linux);
-   keduanya sudah diperbaiki, tetapi baru terbukti setelah di-push.
-2. Batas kinerja dengan app lengkap (T3.12).
-3. Persetujuan desain (T2.9, gerbang G1).
+- Tes macOS di CI (T0.4). Paket untuk ketiga OS sudah jadi dan tes Linux dan
+  Windows lulus; tes macOS belum sempat berjalan karena GitHub kehabisan mesin
+  macOS. Uji di Windows tidak perlu menunggunya.
 
 Catatan kerja untuk sesi berikutnya:
 
@@ -68,7 +68,7 @@ agen tidak pernah menyunting file yang sama, pembagiannya per crate:
 | --- | --- | --- |
 | A | `comicrd_app`, `comicrd_ui`, `xtask`, dokumen | Fase 0, 1, 2, 5, 6, 7, dan tampilan di Fase 3 dan 4 |
 | B | `comicrd_reader` | T3.1–T3.6 |
-| C | `comicrd_core` | T3.7, T3.8, T4.1, TC.1–TC.3 |
+| C | `comicrd_core` | T3.7, T3.8, T4.1, TC.1–TC.4 |
 
 - Di dalam satu jalur, tugas tetap berurutan. Di jalur A, bagian yang foldernya
   terpisah (misalnya `i18n/`, `prefs/`, `comicrd_ui`) boleh dibagi lagi.
@@ -87,7 +87,7 @@ agen tidak pernah menyunting file yang sama, pembagiannya per crate:
 
 | Gerbang | Setelah | Pertanyaan |
 | --- | --- | --- |
-| G1 | T2.9 | Apakah desainnya bisa dipertahankan? |
+| G1 | T2.9 | Apakah desainnya bisa dipertahankan? **Ya** (24 Desember 2026). |
 | G2 | Fase 6 | Fitur setara, tes lulus, batas kinerja terpenuhi di Linux? |
 | G3 | T7.5 | Apakah berjalan baik di Windows (dan macOS)? |
 | G4 | T7.7 | Beta aman dijadikan 3.0.0? |
@@ -194,10 +194,11 @@ Butuh: Fase 1.
 - [ ] **T2.8 (S, opsional) Daftar terakhir untuk mulai cepat.** Simpan daftar
   pustaka terakhir dan tampilkan sebelum disk selesai dibaca. Dikerjakan hanya
   bila terukur lebih cepat saat HDD dingin.
-- [ ] **T2.9 (S) Perbandingan desain.** Tangkapan layar Pustaka berdampingan
+- [x] **T2.9 (S) Perbandingan desain.** Tangkapan layar Pustaka berdampingan
   dengan tangkapan layar versi Flutter yang sudah ada di `docs/screenshots`, tema
-  terang dan gelap, ditambah daftar perbedaannya.
-  *Selesai jika:* G1 diputuskan.
+  terang dan gelap, ditambah daftar perbedaannya
+  ([`notes/design-comparison.md`](notes/design-comparison.md)).
+  *Selesai jika:* G1 diputuskan. Disetujui 24 Desember 2026.
 
 ## Fase 3: mesin reader dan pipa gambar
 
@@ -239,8 +240,10 @@ Butuh: T0.1 dan T0.2. Tugas T3.1 sampai T3.6 hanya menyentuh `comicrd_reader`
 - [x] **T3.11 (S) Animasi scroll di luar `render`.** Sekaligus menyelidiki frame
   terakhir yang kadang tidak tergambar setelah Page Down. *Selesai jika:* sebab
   pastinya tercatat dan 50 kali tekan berturut-turut selalu tergambar.
-- [ ] **T3.12 (S) Lolos batas kinerja.** *Selesai jika:* `xtask bench` lolos dan
-  `benchmark.md` mendapat baris baru.
+- [x] **T3.12 (S) Lolos batas kinerja.** *Selesai jika:* `xtask bench` lolos dan
+  `benchmark.md` mendapat baris baru. Pengukuran pertama menemukan pengawas
+  folder pustaka yang menahan jendela saat app dibuka; sudah dipindahkan ke
+  latar.
 
 Dua perilaku Flutter dibawa apa adanya ke mesin dan dibiarkan begitu: bab yang
 dimasuki tepat di halaman yang sudah tersimpan tidak langsung ditulis ulang
@@ -253,15 +256,25 @@ tidak lebih baik dibuang:
 
 - [ ] **T3.S1 (S) Elemen daftar.** `v_virtual_list`, `list` + `ListState`, atau
   elemen khusus, dibandingkan dengan bench.
-- [ ] **T3.S2 (S) JPEG langsung dan SIMD.** Keluaran BGRA dan decode berskala
+- [x] **T3.S2 (S) JPEG langsung dan SIMD.** Keluaran BGRA dan decode berskala
   dari zune-jpeg, dipakai bila satu kerja halaman minimal 15% lebih cepat.
-  Sekaligus memastikan jalur AVX2 benar-benar terpakai saat berjalan dan mencari
-  titik panas yang belum tercakup; AVX tulisan sendiri hanya untuk titik panas
-  yang terukur, selalu dengan jalur cadangan.
+  Hasil: halaman yang tampil di ukuran aslinya 25–27% lebih cepat dan pikselnya
+  sama, jadi dipakai; halaman yang diperkecil hampir tidak berubah, jadi tetap
+  lewat jalur umum. Decode berskala ditolak: warnanya meleset sampai 30 dari 255
+  tingkat. AVX2 terpakai di kedua pustaka. Satu titik panas yang tersisa
+  (mengubah RGB menjadi BGRA) hanya naik 10–13% dengan AVX2, jadi tidak ada AVX
+  tulisan sendiri.
 - [ ] **T3.S3 (S) Tekstur dinamis.** Tanpa salinan CPU dan unggah bertahap.
-  Dipakai hanya bila tersedia di ketiga OS.
-- [ ] **T3.S4 (S) Ketajaman dan sambungan.** Bandingkan dengan halaman yang
-  di-resize utuh; periksa batas tile di layar.
+  Dipakai hanya bila tersedia di ketiga OS. Dari kode sumbernya (belum diukur):
+  GPUI Fast 0.1.24 punya backend Vulkan, Direct3D 11, dan Metal. Harganya: tanpa
+  salinan CPU, gambar hilang saat GPU di-reset (di Windows wajar terjadi) dan
+  halamannya harus di-decode ulang, dan tekstur harus dilepas sendiri.
+  Dikerjakan hanya bila RAM di Windows melewati batas (T7.5).
+- [x] **T3.S4 (S) Ketajaman dan sambungan.** Bandingkan dengan halaman yang
+  di-resize utuh; periksa batas tile di layar. Hasil: halaman 1600x7000 berpola
+  halus yang tampil selebar 1000 piksel berbeda paling banyak 2 dari 255 tingkat
+  per warna dari hasil resize utuh ImageMagick, dan paling banyak 1 di batas
+  tile.
 
 ## Fase 4: halaman komik
 
@@ -301,6 +314,12 @@ API publiknya tetap memakai path lengkap, jadi app tidak perlu berubah.
   dengan komik yang foldernya hilang lewat nama dan ukuran file bab; bila cocok
   kuat, datanya dipindahkan. *Selesai jika:* tes ganti nama memindahkan progres,
   bookmark, dan favorit; komik berbeda dengan nama bab serupa tidak tertukar.
+- [ ] **TC.4 (S) Core: pengawas pustaka tidak menahan jalur tulis.** Di Linux,
+  menyalakan pengawas berarti menelusuri semua folder komik. Saat app dibuka itu
+  sudah berjalan di latar, tetapi mengganti folder pustaka atau mengimpor backup
+  masih menunggunya di jalur tulis: daftar baru muncul terlambat, dan progres
+  yang disimpan saat itu ikut antre. *Selesai jika:* `set_setting` dan impor
+  kembali sebelum penelusuran selesai, dan tes pengawas tetap lulus.
 
 ## Fase 5: reader lengkap
 
@@ -355,7 +374,8 @@ Butuh: G2.
   (`AppId` sama, file Flutter lama dihapus, `/RELAUNCH=1` tetap jalan), bundle
   macOS, ikon dan manifest.
 - [ ] **T7.3 (M) Alur rilis CI.** Build dan unggah artefak dengan nama yang sama
-  seperti sekarang.
+  seperti sekarang. Sudah ditulis (`rust-app.yml`); baru terbukti pada tag
+  pra-rilis pertama (T7.7).
 - [ ] **T7.4 (S) Ukuran app.** Ukur dengan profil `release`; kurangi fitur Kit
   yang tidak dipakai.
 - [ ] **T7.5 (S) Uji di Windows dan macOS.** Butuh PC Windows sungguhan. Pasang

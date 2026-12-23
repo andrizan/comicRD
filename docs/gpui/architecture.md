@@ -477,15 +477,15 @@ bila hasil ukurnya tidak lebih baik, pilihan itu dibuang.
 | 7 | Urutan kerja saat scroll cepat | terdekat searah scroll, dipilih saat worker kosong | O(k), k ≤ ±12 | baru |
 | 8 | Seberapa jauh memuat di depan | `max(1,5 layar, kecepatan × 0,2 detik)`, dibatasi byte | — | baru; perlu diukur |
 | 9 | Daftar halaman sebuah bab | cache di DB, divalidasi dengan waktu ubah dan ukuran; dipanaskan saat senggang | arsip: 1 `stat` + 1 baca DB; folder: 1 `stat` per halaman | sudah ada di core (T3.8) |
-| 10 | Decode JPEG | zune-jpeg langsung: keluaran BGRA, decode berskala bila tampil ≤ setengah ukuran asli | — | perlu diukur |
+| 10 | Decode JPEG | halaman yang tampil di ukuran aslinya: zune-jpeg langsung sebagai BGRA ke dalam tile; selebihnya lewat pustaka `image` | 1 lintasan, tanpa salinan RGB | terukur: 25–27% lebih cepat, piksel sama (T3.S2) |
 | 11 | Biaya unggah tekstur per frame | tile ≤ 1.024 baris; overdraw daftar mengunggah sebelum terlihat | — | perlu diukur |
-| 12 | Salinan gambar ganda (CPU + GPU) | tekstur dinamis GPUI Fast, tanpa salinan CPU | setengah memori tile | perlu diukur; backend baru terlihat di Linux |
+| 12 | Salinan gambar ganda (CPU + GPU) | tekstur dinamis GPUI Fast, tanpa salinan CPU | setengah memori tile | ada di ketiga OS; ditunda, lihat T3.S3 |
 | 13 | Pencarian pustaka | judul huruf kecil dihitung sekali, saring sinkron tiap ketikan | O(total byte judul), ±50 KB | baru |
 | 14 | Kisi sampul | baris seragam tervirtualisasi; sampul diminta saat terlihat, LRU berbatas byte | O(yang terlihat) | pola bawaan GPUI |
 | 15 | Menyimpan progres | digabung di jalur tulis, dikosongkan saat tutup | 1 tulis kecil | terbukti sebagian |
 | 16 | Perubahan di disk | pengawas di core -> event -> muat ulang, data lama tetap tampil | — | sudah ada di core |
 | 17 | Mulai cepat | jendela dulu, data menyusul; opsional: simpan daftar terakhir | — | opsional |
-| 18 | SIMD (AVX2, SSE4.1, NEON) | dipilih saat berjalan oleh pustaka decode dan resize; tidak ada AVX wajib saat kompilasi | — | sudah aktif, diperiksa di kode pustakanya |
+| 18 | SIMD (AVX2, SSE4.1, NEON) | dipilih saat berjalan oleh pustaka decode dan resize; tidak ada AVX wajib saat kompilasi | — | terukur aktif: tanpa SIMD decode 1,6 kali dan resize 3 kali lebih lama |
 
 Catatan untuk nomor 9: sekarang `get_chapter_pages` membuka arsip dan membaca
 kepala tiap gambar setiap kali bab dibuka. Di HDD itu puluhan seek. Perubahan ini
@@ -588,8 +588,13 @@ utuh (buka, baca lintas bab, tutup) dan memeriksa apa yang benar-benar tertulis.
   diminta maksimal, jadi app memaksimalkannya setelah frame pertama; dan di
   Wayland dengan skala pecahan ukuran layar dilaporkan terlalu kecil, jadi
   ukuran layar tidak dipakai untuk mengecilkan jendela.
-- CI mendapat job baru untuk app Rust di tiga OS. Sampai peralihan, job itu tidak
-  menghalangi rilis Flutter.
+- CI di branch ini hanya untuk app Rust: `rust-app.yml` memeriksa dan memaketkan
+  di tiga OS lewat `rust-app-system.yml`. Alur rilis Flutter sudah dihapus di
+  sini, supaya satu tag tidak merilis dua app; di `master` ia tetap ada.
+- Rilis dipicu tag. Versinya ditulis di `crates/comicrd_app/Cargo.toml`; tag yang
+  tidak sama dengan versi itu ditolak sebelum ada yang dibangun. Tag dengan
+  akhiran (`v3.0.0-beta.1`) menjadi pra-rilis dan tidak masuk AUR. Rilis tidak
+  menunggu macOS; bundelnya menyusul.
 - Paket tetap sama dari sisi pengguna: tarball Linux, zip portabel dan installer
   Inno untuk Windows, bundle macOS. `AppId` installer dan pengenal aplikasi
   (`com.andrizan.comicrd`) dipertahankan supaya installer baru menimpa yang lama.

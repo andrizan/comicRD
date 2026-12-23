@@ -137,3 +137,33 @@ Dua hal berubah dari cara ukur laporan di atas:
 - Tepat setelah build panjang (mesin masih panas), biner yang sama memakai CPU
   46–48% dan kehilangan 1–2 frame per 12 detik. Angka di tabel diambil setelah
   mesin didiamkan dua menit.
+
+## Aplikasi lengkap (24 Desember 2026)
+
+Diukur dengan `cargo run -p xtask -- bench` pada PC, komik, dan bab yang sama.
+Semua layar sudah ada, dan JPEG di ukuran aslinya di-decode langsung ke tile
+(T3.S2). Semua batas lolos.
+
+| Skenario | Hasil |
+| --- | --- |
+| Buka sampai gambar pertama (median 5 kali) | 0,34 detik (0,32–0,35) |
+| 12.000 px/detik, cache hangat | 60,1 fps; 2 jeda di atas 20 ms, 1 di antaranya di atas 33 ms; layar kosong 0,12%; CPU 38% |
+| 12.000 px/detik, cache dingin | 59,5 fps; 8 jeda di atas 20 ms, 6 di antaranya di atas 33 ms; gambar pertama 0,39 detik |
+| 25.000 px/detik | 59,2 fps; 9 jeda di atas 20 ms, 7 di antaranya di atas 33 ms; layar kosong 0,22%; CPU 98% |
+| Memori milik app saat scroll | 182 MB (puncak 190 MB); 193 MB saat diam di reader |
+| Memori termasuk pustaka bersama | ±315 MB |
+| Grafik | Vulkan (Radeon Vega 8, RADV) |
+
+Dibanding prototipe, memori saat scroll dan CPU pada kecepatan biasa turun. Yang
+naik: waktu buka (0,28 -> 0,34 detik), memori saat diam (116 -> 193 MB), jeda
+pada cache dingin (tidak ada -> 6 di atas 33 ms), serta jeda dan CPU pada 25.000
+px/detik (73% -> 98%). Tidak satu pun melewati batas dan tidak ada macet di atas
+50 ms, tetapi sisa ruang waktu buka hanya 10 ms.
+
+Pengukuran pertama hari itu gagal: gambar pertama baru muncul setelah 0,99
+detik. Sebabnya pengawas folder pustaka: ia menelusuri semua folder komik
+sebelum siap (±0,7 detik), dan itu berjalan di thread UI sebelum jendela dibuka.
+Sekarang ia berjalan di latar. Satu dari lima pembukaan waktu itu memakan 48
+detik, yaitu yang paling pertama; dugaannya penelusuran yang sama dari HDD yang
+belum masuk cache, dan itu belum dibuktikan karena mengosongkan cache folder
+butuh akses root.
