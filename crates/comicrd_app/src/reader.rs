@@ -66,6 +66,7 @@ struct ScrollAnimation {
 
 /// What the benchmark reads after every frame.
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(not(feature = "bench"), allow(dead_code))]
 pub struct Probe {
     /// Position of the viewport's top in the strip.
     pub top: f32,
@@ -336,7 +337,11 @@ impl Reader {
     }
 
     fn bar_height(&self, window: &Window) -> f32 {
-        if window.is_fullscreen() { 0. } else { BAR_HEIGHT }
+        if window.is_fullscreen() {
+            0.
+        } else {
+            BAR_HEIGHT
+        }
     }
 
     fn set_layout(&mut self, layout: Layout, view: View) {
@@ -407,7 +412,10 @@ impl Reader {
 
     fn scroll_by(&mut self, by: f32, window: &Window, cx: &mut Context<Self>) {
         // A key held down keeps adding to the running animation's target.
-        let from = self.animation.as_ref().map_or(self.top(), |running| running.to);
+        let from = self
+            .animation
+            .as_ref()
+            .map_or(self.top(), |running| running.to);
         self.scroll_to(from + by, window, cx);
     }
 
@@ -851,7 +859,9 @@ impl Render for Reader {
             .flex_col()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .when(!window.is_fullscreen(), |this| this.child(self.draw_bar(cx)))
+            .when(!window.is_fullscreen(), |this| {
+                this.child(self.draw_bar(cx))
+            })
             .child(div().flex_1().min_h_0().w_full().child(body))
     }
 }

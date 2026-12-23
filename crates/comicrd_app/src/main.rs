@@ -3,22 +3,27 @@
 //! Uses the same Rust core as the Flutter app but its own data folder, so it
 //! never touches the app's database.
 
+#[cfg(feature = "bench")]
 mod bench;
+// The texts are ported ahead of the screens that show them.
+#[allow(dead_code)]
+mod i18n;
 mod picker;
+mod platform;
 mod reader;
 mod strip;
 
 use std::{path::PathBuf, process::exit, sync::Arc};
 
-use bench::Bench;
 use comicrd_core::{ComicRdCore, OpenChapterPayload};
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{prelude::*, *};
 use picker::{Picker, PickerEvent};
+use platform::window_state::{self, WindowState};
 use reader::{Reader, ReaderEvent};
 
 const USAGE: &str = "\
-comicrd-gpui [options]
+comicrd [options]
 
   --library DIR   library folder (remembered)
   --comic DIR     open this comic...
@@ -28,6 +33,15 @@ comicrd-gpui [options]
   --bench FILE    scroll the opened chapter, write frame times to FILE, quit
   --seconds N     how long to scroll (default 30)
   --speed N       pixels per second (default 12000)";
+
+/// What `--bench` was asked to do.
+#[derive(Clone, Debug)]
+pub struct Bench {
+    pub out: PathBuf,
+    pub seconds: u64,
+    /// Pixels per second.
+    pub speed: f32,
+}
 
 struct Options {
     library: Option<PathBuf>,
@@ -91,6 +105,9 @@ fn parse_options() -> Result<Options, String> {
         seconds,
         speed,
     });
+    if options.bench.is_some() && !cfg!(feature = "bench") {
+        return Err("--bench needs a build with `--features bench`".to_string());
+    }
     if options.bench.is_some() && options.chapter.is_none() {
         return Err("--bench needs --comic and --chapter".to_string());
     }
@@ -104,12 +121,27 @@ fn parse_options() -> Result<Options, String> {
 struct Shell {
     core: Arc<ComicRdCore>,
     zoom: f32,
+    /// Where the window last sat as a plain window, for the state saved on
+    /// close (see `WindowState::of`).
+    windowed: Option<Bounds<Pixels>>,
     picker: Entity<Picker>,
     reader: Option<Entity<Reader>>,
 }
 
 impl Shell {
-    fn new(core: Arc<ComicRdCore>, zoom: f32, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        core: Arc<ComicRdCore>,
+        zoom: f32,
+        windowed: Option<Bounds<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe_window_bounds(window, |this, window, _| {
+            if let WindowBounds::Windowed(rect) = window.window_bounds() {
+                this.windowed = Some(rect);
+            }
+        })
+        .detach();
         let picker = cx.new(|cx| Picker::new(core.clone(), window, cx));
         cx.subscribe_in(&picker, window, |this, _, event, window, cx| {
             let PickerEvent::Open(chapter) = event;
@@ -119,12 +151,18 @@ impl Shell {
         Self {
             core,
             zoom,
+            windowed,
             picker,
             reader: None,
         }
     }
 
-    fn read(&mut self, chapter: i64, window: &mut Window, cx: &mut Context<Self>) -> Entity<Reader> {
+    fn read(
+        &mut self,
+        chapter: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<Reader> {
         let (core, zoom) = (self.core.clone(), self.zoom);
         let reader = cx.new(|cx| Reader::new(core, chapter, zoom, cx));
         cx.subscribe(&reader, |this, _, ReaderEvent::Close, cx| {
@@ -157,10 +195,12 @@ fn prepare(options: &Options) -> Result<(Arc<ComicRdCore>, Option<i64>), String>
         core.set_setting("library_source_input", &value)?;
     }
     let chapter = match (&options.comic, &options.chapter) {
-        (Some(comic), Some(chapter)) => Some(core.open_chapter_for_reading(OpenChapterPayload {
-            comic_source_path: comic.to_string_lossy().into_owned(),
-            chapter_source_path: chapter.to_string_lossy().into_owned(),
-        })?),
+        (Some(comic), Some(chapter)) => {
+            Some(core.open_chapter_for_reading(OpenChapterPayload {
+                comic_source_path: comic.to_string_lossy().into_owned(),
+                chapter_source_path: chapter.to_string_lossy().into_owned(),
+            })?)
+        }
         _ => None,
     };
     Ok((core, chapter))
@@ -175,6 +215,21 @@ fn return_large_buffers_to_system() {
     unsafe {
         libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
     }
+}
+
+/// How the window was left by the last run, if that was stored.
+fn stored_window_state(core: &ComicRdCore) -> Option<WindowState> {
+    WindowState::from_json(&core.get_setting(window_state::SETTING).ok().flatten()?)
+}
+
+/// The displays there are now, the main one first: a window whose display is
+/// gone opens there.
+fn displays(cx: &App) -> Vec<Bounds<Pixels>> {
+    cx.primary_display()
+        .into_iter()
+        .chain(cx.displays())
+        .map(|display| display.bounds())
+        .collect()
 }
 
 fn main() {
@@ -209,9 +264,28 @@ fn main() {
             })
             .detach();
 
-            let bounds = Bounds::centered(None, size(px(1280.), px(720.)), cx);
+            // The benchmark always measures the same window; otherwise the
+            // window opens the way it was left.
+            let remember_window = options.bench.is_none();
+            let stored = remember_window
+                .then(|| stored_window_state(&core))
+                .flatten();
+            let bounds = stored
+                .and_then(|state| state.window_bounds(&displays(cx)))
+                .unwrap_or_else(|| {
+                    let (width, height) = if remember_window {
+                        window_state::DEFAULT_SIZE
+                    } else {
+                        (1280., 720.)
+                    };
+                    WindowBounds::Windowed(Bounds::centered(None, size(px(width), px(height)), cx))
+                });
             let window = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(bounds),
+                window_min_size: Some(size(
+                    px(window_state::MIN_SIZE.0),
+                    px(window_state::MIN_SIZE.1),
+                )),
                 titlebar: Some(TitlebarOptions {
                     title: Some("ComicRD (GPUI prototype)".into()),
                     ..Default::default()
@@ -220,11 +294,62 @@ fn main() {
                 ..Default::default()
             };
             gpui_kit::open_window(window, cx, move |window, cx| {
-                let shell = cx.new(|cx| Shell::new(core, options.zoom, window, cx));
+                let windowed = stored.map(WindowState::windowed);
+                let shell =
+                    cx.new(|cx| Shell::new(core.clone(), options.zoom, windowed, window, cx));
+                if stored.is_some_and(|state| state.maximized) {
+                    // Linux opens the window plain whatever it is asked for;
+                    // where the system already maximised it, nothing is done.
+                    // After the first frame, because a window that is not on
+                    // screen yet cannot be maximised everywhere.
+                    window.on_next_frame(|window, _| {
+                        if !window.is_maximized() {
+                            window.zoom_window();
+                        }
+                    });
+                }
+                // For bug reports: how the window really came up.
+                window
+                    .spawn(cx, async move |cx| {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_secs(1))
+                            .await;
+                        cx.update(|window, _| {
+                            let size = window.bounds().size;
+                            log::info!(
+                                "window {}x{}, maximized: {}",
+                                size.width.as_f32(),
+                                size.height.as_f32(),
+                                window.is_maximized()
+                            );
+                        })
+                        .ok();
+                    })
+                    .detach();
+                if remember_window {
+                    let shell = shell.downgrade();
+                    window.on_window_should_close(cx, move |window, cx| {
+                        let windowed = shell
+                            .read_with(cx, |shell, _| shell.windowed)
+                            .ok()
+                            .flatten();
+                        // One small write, before the window is gone.
+                        let state = WindowState::of(window.window_bounds(), windowed);
+                        if let Err(error) =
+                            core.set_setting(window_state::SETTING, &state.to_json())
+                        {
+                            log::warn!("saving the window state: {error}");
+                        }
+                        true
+                    });
+                }
                 if let Some(chapter) = chapter {
                     let reader = shell.update(cx, |shell, cx| shell.read(chapter, window, cx));
                     if let Some(bench) = options.bench {
+                        #[cfg(feature = "bench")]
                         bench::run(bench, reader, window, cx);
+                        #[cfg(not(feature = "bench"))]
+                        let _ = (bench, reader);
                     }
                 }
                 shell

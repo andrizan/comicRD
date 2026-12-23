@@ -1,27 +1,17 @@
 //! `--bench`: scrolls the reader the way the Flutter harness does (one wheel
 //! event every 16 ms) and writes what every frame cost.
 
-use std::{
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use serde_json::{Value, json};
 
+use crate::Bench;
 use crate::reader::{Probe, Reader};
 
 const TICK: Duration = Duration::from_millis(16);
 /// Time to settle after the first picture, before scrolling.
 const SETTLE: Duration = Duration::from_secs(3);
-
-#[derive(Clone, Debug)]
-pub struct Bench {
-    pub out: PathBuf,
-    pub seconds: u64,
-    /// Pixels per second.
-    pub speed: f32,
-}
 
 /// Milliseconds since this process was started, from the kernel's records.
 #[cfg(target_os = "linux")]
@@ -86,7 +76,9 @@ pub fn run(bench: Bench, reader: Entity<Reader>, window: &mut Window, cx: &mut A
                     first_picture = since_process_start();
                     break;
                 }
-                cx.background_executor().timer(Duration::from_millis(5)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(5))
+                    .await;
             }
             eprintln!("BENCH first_picture_ms {first_picture:?}");
             cx.background_executor().timer(SETTLE).await;
@@ -112,12 +104,22 @@ pub fn run(bench: Bench, reader: Entity<Reader>, window: &mut Window, cx: &mut A
                     })
                     .unwrap_or_default();
                 ticks.push(tick_json(probe, Instant::now(), epoch));
-                frames.extend(collector.collect_unseen().into_iter().map(|event| frame_json(event, epoch)));
+                frames.extend(
+                    collector
+                        .collect_unseen()
+                        .into_iter()
+                        .map(|event| frame_json(event, epoch)),
+                );
                 cx.background_executor().timer(TICK).await;
             }
             eprintln!("BENCH scroll_end");
             cx.background_executor().timer(Duration::from_secs(1)).await;
-            frames.extend(collector.collect_unseen().into_iter().map(|event| frame_json(event, epoch)));
+            frames.extend(
+                collector
+                    .collect_unseen()
+                    .into_iter()
+                    .map(|event| frame_json(event, epoch)),
+            );
             let result = json!({
                 "first_picture_ms": first_picture,
                 "frames": frames,

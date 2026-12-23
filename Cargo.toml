@@ -1,16 +1,41 @@
 [workspace]
 members = [
-  "crates/comicrd_bridge",
+  "crates/comicrd_app",
   "crates/comicrd_core",
+  "crates/comicrd_reader",
+  "crates/comicrd_ui",
+  "xtask",
+]
+# The Flutter app's bridge. On this branch it is reference material for the
+# port, like `app_flutter/`: not built, not tested (docs/gpui/architecture.md,
+# decision D12).
+exclude = ["crates/comicrd_bridge"]
+# What a bare `cargo build` or `cargo test` covers. The Rust app and its UI
+# crate pull in GPUI (about 800 crates), so they are built by name:
+# `cargo run -p comicrd_app`, `cargo run -p xtask -- check`.
+default-members = [
+  "crates/comicrd_core",
+  "crates/comicrd_reader",
 ]
 resolver = "2"
+
+[workspace.dependencies]
+# GPUI Kit re-exports GPUI itself, and a Kit minor release may change GPUI's
+# API. The version is exact, so an upgrade is a deliberate change with a bench
+# run, never a side effect of `cargo update`.
+gpui-kit = { version = "=1.1.0", default-features = false, features = [
+  "gpui-fast",
+  "component",
+  "assets",
+  "x11",
+] }
 
 [workspace.lints.rust]
 deprecated = "deny"
 
 [workspace.package]
 edition = "2021"
-rust-version = "1.98"
+rust-version = "1.100"
 license = "MIT"
 
 # Debug builds (`flutter run` calls `cargo build` without `--release`) would
@@ -32,3 +57,13 @@ opt-level = 2
 lto = "fat"
 codegen-units = 1
 strip = true
+
+# The build `xtask bench` measures (`--profile perf`): optimised like a
+# release, but with thin LTO and parallel codegen, so it links in about three
+# minutes where `release` (fat LTO, one codegen unit) takes far longer. Thin
+# LTO is what the first reference numbers were measured with. For day-to-day
+# work use the dev profile, whose dependencies are optimised above.
+[profile.perf]
+inherits = "release"
+lto = "thin"
+codegen-units = 16

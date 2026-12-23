@@ -1,0 +1,30 @@
+[package]
+name = "comicrd_app"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "The ComicRD desktop app on GPUI Kit and GPUI Fast."
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "comicrd"
+path = "src/main.rs"
+
+[features]
+# Frame timings and the `--bench` harness. Not in shipped builds.
+bench = ["gpui-kit/profiler"]
+
+[dependencies]
+comicrd_core = { path = "../comicrd_core" }
+gpui-kit = { workspace = true }
+env_logger = { version = "0.11", default-features = false }
+image = { version = "0.25.10", default-features = false }
+log = "0.4"
+serde_json = "1.0"
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"

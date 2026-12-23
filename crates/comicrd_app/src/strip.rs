@@ -154,7 +154,9 @@ impl Layout {
     pub fn chapter_span(&self, slot: usize) -> (f32, f32) {
         let range = self.chapters.get(slot).cloned().unwrap_or_default();
         match (self.items.get(range.start), range.end.checked_sub(1)) {
-            (Some(first), Some(last)) if !range.is_empty() => (first.top, self.items[last].bottom()),
+            (Some(first), Some(last)) if !range.is_empty() => {
+                (first.top, self.items[last].bottom())
+            }
             _ => (0., 0.),
         }
     }
@@ -268,7 +270,10 @@ mod tests {
     #[test]
     fn tiles_stack_without_gaps_and_the_header_opens_later_chapters() {
         let strip = [
-            chapter(1, vec![page(800, 3000, &[2048, 952]), page(800, 1000, &[1000])]),
+            chapter(
+                1,
+                vec![page(800, 3000, &[2048, 952]), page(800, 1000, &[1000])],
+            ),
             chapter(2, vec![page(800, 1000, &[1000])]),
         ];
         let layout = Layout::new(&strip, VIEW);
@@ -285,7 +290,10 @@ mod tests {
 
     #[test]
     fn visible_and_item_at_agree_at_the_edges() {
-        let strip = [chapter(1, vec![page(800, 1000, &[1000]), page(800, 1000, &[1000])])];
+        let strip = [chapter(
+            1,
+            vec![page(800, 1000, &[1000]), page(800, 1000, &[1000])],
+        )];
         let layout = Layout::new(&strip, VIEW);
         assert_eq!(layout.visible(0., 875.), 0..1);
         assert_eq!(layout.visible(874., 876.), 0..2);
@@ -297,7 +305,10 @@ mod tests {
 
     #[test]
     fn every_size_is_a_whole_device_pixel() {
-        let strip = [chapter(1, vec![page(801, 1237, &[1237]), page(1115, 1600, &[1600])])];
+        let strip = [chapter(
+            1,
+            vec![page(801, 1237, &[1237]), page(1115, 1600, &[1600])],
+        )];
         let view = View {
             scale: 1.25,
             ..VIEW
@@ -321,10 +332,16 @@ mod tests {
             scale: 1.,
         };
         assert_eq!(page_width(&spread, Some(&portrait), wide), LANDSCAPE_WIDTH);
-        assert_eq!(page_width(&slightly_wide, Some(&portrait), wide), PORTRAIT_WIDTH);
+        assert_eq!(
+            page_width(&slightly_wide, Some(&portrait), wide),
+            PORTRAIT_WIDTH
+        );
         // Never wider than the window.
         assert_eq!(page_width(&spread, None, VIEW), 1050.);
-        let narrow = View { width: 500., ..VIEW };
+        let narrow = View {
+            width: 500.,
+            ..VIEW
+        };
         assert_eq!(page_width(&portrait, None, narrow), 476.);
     }
 }
