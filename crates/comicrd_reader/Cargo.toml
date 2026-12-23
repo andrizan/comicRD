@@ -1,0 +1,11 @@
+[package]
+name = "comicrd_reader"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license.workspace = true
+publish = false
+description = "The ComicRD reader's rules as plain logic: no UI toolkit, no IO, no dependencies."
+
+[lints]
+workspace = true
