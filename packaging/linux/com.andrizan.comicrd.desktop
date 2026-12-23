@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ComicRD
+Comment=Desktop comic reader
+Exec=comicrd
+Icon=comicrd
+Terminal=false
+Categories=Graphics;Viewer;
+StartupWMClass=com.andrizan.comicrd
