@@ -135,7 +135,13 @@ fn parse(value: &Value) -> Report {
     report.blank = blank.iter().sum::<f64>() / blank.len() as f64;
     report.blank_over_tenth =
         blank.iter().filter(|share| **share > 0.1).count() as f64 / blank.len() as f64;
-    report.speed = (number(last, "px") - number(first, "px")) / report.seconds;
+    // The position starts over when a chapter above is let go, so only the way
+    // forward counts.
+    report.speed = ticks
+        .windows(2)
+        .map(|pair| (number(&pair[1], "px") - number(&pair[0], "px")).max(0.))
+        .sum::<f64>()
+        / report.seconds;
     report.chapters = last["chapters"].as_u64().unwrap_or_default();
     report.tiles = ticks
         .iter()
@@ -170,7 +176,7 @@ mod tests {
         let draw = |t: u64| json!({"kind": "draw", "t": t, "draw": 1500});
         let report = parse(&json!({
             "first_picture_ms": 300.0,
-            "ticks": [tick(0, 0., 100.), tick(1_000_000, 6000., 50.), tick(2_000_000, 12000., 100.)],
+            "ticks": [tick(0, 6000., 100.), tick(1_000_000, 12000., 50.), tick(1_500_000, 1000., 100.), tick(2_000_000, 7000., 100.)],
             "frames": [
                 draw(0), draw(16_000), draw(60_000), draw(2_000_000),
                 // After the scroll: not a gap of the scroll.
@@ -193,8 +199,8 @@ mod tests {
         );
         assert_eq!(report.draw.max, 1.5);
         assert_eq!(report.present.p50, 0.9);
-        assert!((report.blank - 0.5 / 3.).abs() < 1e-9);
-        assert!((report.blank_over_tenth - 1. / 3.).abs() < 1e-9);
+        assert!((report.blank - 0.5 / 4.).abs() < 1e-9);
+        assert!((report.blank_over_tenth - 1. / 4.).abs() < 1e-9);
         assert_eq!(report.speed, 6000.);
         assert_eq!((report.chapters, report.tiles), (2, 2000));
     }
