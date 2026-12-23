@@ -168,6 +168,9 @@ With unlimited scroll on, neighbouring chapters are chained into one scroll view
 - RAR/CBR, 7Z/CB7 and TAR/CBT pages: first page access extracts image entries once into a bounded session dir (`<app-data>/rar-sessions/chapter-<id>`, at most 2 live sessions following the page-source LRU); subsequent reads and dimension probes serve from disk. 7z and tar stream every page to disk in one pass (`extract_images_in_one_pass`: solid 7z blocks and tar only read front to back). Do not switch to loading all archive entries into memory.
 - Extracted session dirs (RAR/CBR, 7Z/CB7, TAR/CBT) are deleted on `evictChapterPages(chapter_id, [])` (reader close/switch), when the page-source LRU evicts the chapter, and swept wholesale on startup (crash orphans re-extract on demand).
 
+- The page list of a chapter is stored in the database (`chapter_pages`). `get_chapter_pages` serves it while the source still looks the same, an archive by modified time and size (one `stat`), a folder by a fingerprint of every page's path, size and modified time (one `stat` per page), and then opens no archive and starts no extraction. A modified time less than 1 s old, or in the future, is never trusted or stored. Only names and sizes are stored; the tile layout is worked out again on the way out.
+- A chapter is extracted by one request at a time (`ensure_rar_session`): two requests used to extract into the same session dir, and the one that finished second deleted it. Removing a chapter's session dir goes through `PageCache::remove_session_dir`, which waits for a running extraction of that chapter and leaves the dir alone when a session was registered meanwhile.
+
 ### Cache And Prefetch Policy
 
 The reader image pipeline must keep raw image/page data bounded around the current viewport:
@@ -202,6 +205,8 @@ Do not expand reader raw-image cache, Flutter provider retention, or prefetch wi
 - Marking chapters read or unread from the chapter list (`set_chapters_read`: row ⋯ menu, right-click, selection mode, "Mark All as Read") never changes what "Continue" and History follow. A chapter without progress gets a row with `updated_at = 0`, which `list_reading_history` and `resumeChapter` skip; a chapter with progress keeps its time. Marking unread removes `updated_at = 0` rows and rewinds read ones to page 1 without touching their time. Only "Reset Progress" (`reset_comic_progress`, after a confirmation) removes a comic's progress and its history entry.
 - `list_reading_history` returns exactly one row per comic, picked by `updated_at DESC, chapter_index DESC`. `updated_at` has second resolution and the reader writes two chapters at once when it scrolls from one into the next, so never rely on timestamps alone to order chapters.
 
+- The same rule exists in the core as `resume_chapter` (`crates/comicrd_core/src/resume.rs`, tests in `tests/resume.rs`) for the Rust app. Until the Flutter app is gone, change both together.
+
 ### Search Debounce
 
 Always debounce search input with a 300ms timer. Do not call `setQuery()` on every keystroke.
@@ -235,6 +240,8 @@ crates/comicrd_core/tests/
   history.rs            — reading history, comics-with-progress
   migrations.rs         — DB creation, default settings, legacy migration
   backup.rs             — export/import database backup
+  resume.rs             — which chapter "Continue" goes to
+  page_list_cache.rs    — page lists stored in the database
 ```
 
 Unit tests are inline in source files:
@@ -291,6 +298,35 @@ Run Rust tests for core/bridge changes. Run Flutter analyzer and tests for Dart,
 
 - Never write a version number, file name or release link into the page. `main.js` reads the latest release from the GitHub API on every visit; the static fallback links point at `/releases/latest`.
 - Every visible string exists in English (`index.html`) and Indonesian (the `ID` table in `main.js`); change both together.
+
+## Rust App (GPUI Kit + GPUI Fast)
+
+The app is being rewritten in Rust on GPUI Kit with the GPUI Fast engine. The plan, its progress and the measurements are in `docs/gpui/` (`architecture.md`, `tasks.md`, `benchmark.md`; written in Indonesian).
+
+This branch is for the Rust app only. The Flutter app keeps shipping from `master`, which is not touched, so here `app_flutter/` and `crates/comicrd_bridge/` are reference material for porting: outside the workspace, never built, never tested. Do not spend time keeping them working, and do not hold the core back for them; the sections above describe the Flutter app as it is on `master` and remain the reference for behaviour to carry over.
+
+```text
+crates/comicrd_reader/    # the reader's rules: plain logic, no dependencies, no IO
+crates/comicrd_ui/        # design system on GPUI Kit: tokens, theme, components
+crates/comicrd_app/       # the app: shell, features, services, platform (binary `comicrd`)
+xtask/                    # cargo run -p xtask -- check | bench
+```
+
+- A bare `cargo build` or `cargo test` covers core and reader (`default-members`). The app and its UI crate pull in GPUI (about 800 crates) and are built by name: `cargo run -p comicrd_app --profile perf -- --library <dir>`. `release` keeps its fat LTO for shipping; `perf` is the optimised profile for running and measuring while developing.
+- Layers: `comicrd_app` uses `comicrd_ui`, `comicrd_reader` and `comicrd_core`; none of those uses another. `comicrd_reader` has no dependencies at all, dev-dependencies included. `comicrd_ui` knows nothing about comics or the app's state.
+- Inside the app there is one folder per feature (`store.rs` holds state and intents, `view.rs` renders). Features never import each other, only `services/` names `comicrd_core`, and OS-specific code lives in `platform/` only. `cargo run -p xtask -- check` enforces this together with formatting, clippy (`-D warnings`) and the tests; run it before calling a task done.
+- Never call the core on the UI thread. Work goes through `services/`: a metadata lane, one ordered write lane, and a bounded decode lane with its own dispatcher. Nothing the user waits for may queue behind decodes.
+- Never change the scroll position inside `render`.
+- The window remembers its size and whether it was maximised (`platform/window_state.rs`, saved on close through `on_window_should_close`). Two things GPUI Fast does on Linux that the code works around: a window asked to open maximised opens plain, so it is maximised after its first frame unless the system already did it; and under Wayland with a fractional scale a display reports itself at the next whole scale (960x540 for a 1536x864 one), so a display's size must never be used to cut a window down. `--bench` always opens the 1280x720 window the budgets were measured with.
+- The reader's rules (layout, anchor, chaining, keep window, progress) belong in `comicrd_reader` as pure functions with tests, not in views.
+- Memory: the Rust reader follows the byte budget of `docs/gpui/architecture.md` section 9 (approved 2026-12-23). The tile-count policy further up is the Flutter reader's.
+- A change to the reader or the image pipeline has to pass `cargo run -p xtask -- bench --comic <dir> --chapter <file>` on an idle machine; the budgets are in `xtask/src/bench/budgets.rs`. Never measure while anything else builds or runs tests.
+- A fix for one OS must not change behaviour on another: keep it inside `platform/`, and it has to pass the tests and the bench on Linux. Windows and macOS are tried by hand only once the code is complete, so CI (`.github/workflows/rust-app.yml`) is what guards them until then.
+- Graphics: the app draws through the system's native API, Vulkan on Linux, Direct3D 11 on Windows, Metal on macOS, never OpenGL by choice. GPUI Fast falls back to OpenGL by itself on a Linux machine without Vulkan; the app logs the GPU it got and warns when that happens, and the bench refuses to measure anything but Vulkan.
+- SIMD: the decode and resize libraries pick AVX2, SSE4.1 or NEON at run time. Do not compile with mandatory target features, and hand-write SIMD only for a measured hot spot the libraries do not cover, always with a fallback.
+- Rust: edition 2024 for the new crates, the workspace `rust-version` follows the current stable, and deprecated APIs are denied by the workspace lint. Prefer what current std and GPUI offer over older workarounds. `gpui-kit` is pinned to an exact version; upgrading it is a change of its own, with a bench run.
+- Comic identity: the database is moving from absolute paths to paths relative to the library folder (`docs/gpui/architecture.md` section 17, working notes in `docs/gpui/notes/`), so a library can change drive, PC or OS and backups stay useful.
+- Parallel work: tasks that do not depend on each other go to subagents, one track per crate so that no two agents edit the same files. Extra tracks build in their own `CARGO_TARGET_DIR` (`target/track-<name>`) with limited jobs; the main one belongs to the app track. Do not duplicate heavy builds, and check a subagent's result (rerun its tests, read the code) before counting its task done.
 
 ## Git
 
