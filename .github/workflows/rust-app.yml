@@ -1,0 +1,88 @@
+name: Rust App
+
+# The Rust (GPUI) app: formatting, lints, tests and the layering rules, on the
+# three desktop systems. Kept apart from Desktop Build so it can never hold up
+# a Flutter release. The app is only tried on a real Windows or macOS machine
+# once it is complete, so until then this is what catches breakage there.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["master", "prototype/**"]
+    paths:
+      - "crates/**"
+      - "xtask/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/rust-app.yml"
+      - ".github/actions/setup-toolchain/**"
+      - ".github/actions/dav1d-windows/**"
+  pull_request:
+    paths:
+      - "crates/**"
+      - "xtask/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/rust-app.yml"
+      - ".github/actions/setup-toolchain/**"
+      - ".github/actions/dav1d-windows/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          flutter: "false"
+          rust-cache: "false"
+
+      - name: Add rustfmt and clippy
+        shell: bash
+        run: rustup component add rustfmt clippy
+
+      # A cache of its own: the shared one only saves on master, and GPUI is
+      # about 800 crates to compile from nothing.
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: rust-app
+
+      # What the app links against on Linux besides dav1d. Wayland and Vulkan
+      # are loaded at run time and are not needed to build or to run the tests.
+      - name: Install GPUI build dependencies (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get -o Acquire::Retries=3 install -y \
+            libxcb-xkb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+
+      - name: Restore or build dav1d (Windows)
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/dav1d-windows
+
+      - name: Check
+        shell: bash
+        run: cargo run -p xtask -- check
