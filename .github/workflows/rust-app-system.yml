@@ -1,0 +1,74 @@
+name: Rust App (one system)
+
+# The two jobs Rust App runs on each desktop system. A workflow of its own so
+# that a release can wait for Linux and Windows without waiting for macOS.
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: The runner to use.
+        required: true
+        type: string
+      package:
+        description: Also build what a release offers for this system.
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup
+        uses: ./.github/actions/setup-rust-app
+
+      - name: Add rustfmt and clippy
+        shell: bash
+        run: rustup component add rustfmt clippy
+
+      - name: Check
+        shell: bash
+        run: cargo run -p xtask -- check
+
+  # A tarball, a portable zip and an installer, or an application bundle, to
+  # try by hand or to release. The installer replaces an installed 2.x, the
+  # portable zip touches nothing.
+  package:
+    name: Package
+    if: inputs.package
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup
+        uses: ./.github/actions/setup-rust-app
+
+      - name: Install Inno Setup (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: choco install innosetup -y --no-progress
+
+      - name: Package
+        shell: bash
+        run: cargo run -p xtask -- package
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: comicrd-rust-${{ runner.os }}
+          path: |
+            dist/comicrd-*.tar.gz
+            dist/comicrd-*.zip
+            dist/comicrd-*.exe
+          if-no-files-found: error

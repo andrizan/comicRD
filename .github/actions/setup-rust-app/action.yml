@@ -1,0 +1,38 @@
+name: Setup Rust app
+description: >-
+  Everything the Rust (GPUI) app needs to build on the runner's OS: the
+  toolchain, a build cache of its own and the native libraries.
+
+runs:
+  using: composite
+  steps:
+    - name: Setup toolchain
+      uses: ./.github/actions/setup-toolchain
+      with:
+        flutter: "false"
+        rust-cache: "false"
+
+    # A cache of its own: the shared one only saves on master, and GPUI is
+    # about 800 crates to compile from nothing. A tag's cache is out of reach
+    # for every later run, so saving it would only cost time.
+    - name: Cache Rust build
+      uses: Swatinem/rust-cache@v2
+      with:
+        prefix-key: rust-app
+        save-if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+    # What the app needs to build on Linux besides dav1d: the libraries it
+    # links (xcb, xkbcommon) and fontconfig, which is loaded at run time but
+    # looked up with pkg-config while building. Wayland and Vulkan are only
+    # loaded at run time.
+    - name: Install GPUI build dependencies (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get -o Acquire::Retries=3 install -y \
+          libfontconfig-dev libfreetype-dev \
+          libxcb-xkb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+
+    - name: Restore or build dav1d (Windows)
+      if: runner.os == 'Windows'
+      uses: ./.github/actions/dav1d-windows

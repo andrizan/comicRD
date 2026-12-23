@@ -1,5 +1,5 @@
 # git-cliff configuration: generates the GitHub release notes in
-# .github/workflows/desktop-build.yml from Conventional Commits.
+# .github/workflows/rust-app.yml from Conventional Commits.
 # Preview locally with: git cliff --latest --strip header
 
 [changelog]

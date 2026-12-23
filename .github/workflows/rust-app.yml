@@ -1,32 +1,28 @@
 name: Rust App
 
-# The Rust (GPUI) app: formatting, lints, tests and the layering rules, on the
-# three desktop systems. Kept apart from Desktop Build so it can never hold up
-# a Flutter release. The app is only tried on a real Windows or macOS machine
-# once it is complete, so until then this is what catches breakage there.
+# The Rust (GPUI) app on the three desktop systems: formatting, lints, tests and
+# the layering rules, and what a release offers, built and kept as artifacts to
+# try by hand. A tag vX.Y.Z or vX.Y.Z-suffix also publishes them as a release;
+# one with a suffix is a pre-release and stays out of the AUR.
+#
+# The version is the one in crates/comicrd_app/Cargo.toml. To release, set it
+# there, commit, and tag that commit with the same version.
 on:
   workflow_dispatch:
   push:
     branches: ["master", "prototype/**"]
-    paths:
+    tags: ["v*"]
+    # Not looked at for tags.
+    paths: &paths
       - "crates/**"
       - "packaging/**"
       - "xtask/**"
       - "Cargo.toml"
       - "Cargo.lock"
-      - ".github/workflows/rust-app.yml"
-      - ".github/actions/setup-toolchain/**"
-      - ".github/actions/dav1d-windows/**"
+      - ".github/workflows/rust-app*.yml"
+      - ".github/actions/**"
   pull_request:
-    paths:
-      - "crates/**"
-      - "packaging/**"
-      - "xtask/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/rust-app.yml"
-      - ".github/actions/setup-toolchain/**"
-      - ".github/actions/dav1d-windows/**"
+    paths: *paths
 
 permissions:
   contents: read
@@ -36,123 +32,256 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Check (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Linux
-            os: ubuntu-24.04
-          - name: Windows
-            os: windows-latest
-          - name: macOS
-            os: macos-latest
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      prerelease: ${{ steps.read.outputs.prerelease }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup toolchain
-        uses: ./.github/actions/setup-toolchain
-        with:
-          flutter: "false"
-          rust-cache: "false"
-
-      - name: Add rustfmt and clippy
-        shell: bash
-        run: rustup component add rustfmt clippy
-
-      # A cache of its own: the shared one only saves on master, and GPUI is
-      # about 800 crates to compile from nothing.
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
-        with:
-          prefix-key: rust-app
-
-      # What the app needs to build on Linux besides dav1d: the libraries it
-      # links (xcb, xkbcommon) and fontconfig, which is loaded at run time but
-      # looked up with pkg-config while building. Wayland and Vulkan are only
-      # loaded at run time.
-      - name: Install GPUI build dependencies (Linux)
-        if: runner.os == 'Linux'
-        shell: bash
+      # Before anything is built: a tag on the wrong commit would publish an
+      # app that calls itself something else, and whose users are then told
+      # about the version they already have.
+      - name: Read the version and compare it with the tag
+        id: read
         run: |
-          sudo apt-get -o Acquire::Retries=3 install -y \
-            libfontconfig-dev libfreetype-dev \
-            libxcb-xkb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+          set -euo pipefail
+          VERSION="$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' crates/comicrd_app/Cargo.toml)"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::No usable version in crates/comicrd_app/Cargo.toml: '$VERSION'"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but the app's version is $VERSION"
+            exit 1
+          fi
+          if [[ "$VERSION" == *-* ]]; then PRERELEASE=true; else PRERELEASE=false; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "Version $VERSION (pre-release: $PRERELEASE)"
 
-      - name: Restore or build dav1d (Windows)
-        if: runner.os == 'Windows'
-        uses: ./.github/actions/dav1d-windows
+  linux:
+    name: Linux
+    needs: version
+    uses: ./.github/workflows/rust-app-system.yml
+    with:
+      os: ubuntu-24.04
+      package: ${{ github.event_name != 'pull_request' }}
 
-      - name: Check
-        shell: bash
-        run: cargo run -p xtask -- check
+  windows:
+    name: Windows
+    needs: version
+    uses: ./.github/workflows/rust-app-system.yml
+    with:
+      os: windows-latest
+      package: ${{ github.event_name != 'pull_request' }}
 
-  # The app as it would be released, to try by hand: a tarball, a portable zip
-  # and an installer, an application bundle. Nothing is published. The
-  # installer replaces an installed 2.x, the portable zip touches nothing.
-  package:
-    name: Package (${{ matrix.name }})
-    if: github.event_name != 'pull_request'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Linux
-            os: ubuntu-24.04
-          - name: Windows
-            os: windows-latest
-          - name: macOS
-            os: macos-latest
+  macos:
+    name: macOS
+    needs: version
+    uses: ./.github/workflows/rust-app-system.yml
+    with:
+      os: macos-latest
+      package: ${{ github.event_name != 'pull_request' }}
+
+  # Without macOS: its runners can take hours to become free, and few people
+  # wait for that bundle. release-macos adds it once it is there.
+  release:
+    name: Create GitHub Release
+    needs: [version, linux, windows]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-
-      - name: Setup toolchain
-        uses: ./.github/actions/setup-toolchain
         with:
-          flutter: "false"
-          rust-cache: "false"
+          fetch-depth: 0
 
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+      - name: Download Linux package
+        uses: actions/download-artifact@v8
         with:
-          prefix-key: rust-app
+          name: comicrd-rust-Linux
+          path: release-upload
 
-      - name: Install GPUI build dependencies (Linux)
-        if: runner.os == 'Linux'
-        shell: bash
+      - name: Download Windows packages
+        uses: actions/download-artifact@v8
+        with:
+          name: comicrd-rust-Windows
+          path: release-upload
+
+      # The in-app updater, the website and the AUR package look for these.
+      - name: Check the files
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          sudo apt-get -o Acquire::Retries=3 install -y \
-            libfontconfig-dev libfreetype-dev \
-            libxcb-xkb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+          set -euo pipefail
+          ls -la release-upload
+          for file in linux-x86_64.tar.gz windows-x86_64.zip windows-x86_64-setup.exe; do
+            test -s "release-upload/comicrd-${VERSION}-${file}"
+          done
 
-      - name: Restore or build dav1d (Windows)
-        if: runner.os == 'Windows'
-        uses: ./.github/actions/dav1d-windows
-
-      - name: Install Inno Setup (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: choco install innosetup -y --no-progress
-
-      - name: Package
-        shell: bash
-        run: cargo run -p xtask -- package
-
-      - name: Upload
-        uses: actions/upload-artifact@v7
+      - name: Generate release notes
+        uses: orhun/git-cliff-action@v4
+        env:
+          OUTPUT: RELEASE_NOTES.md
         with:
-          name: comicrd-rust-${{ matrix.name }}
-          path: |
-            dist/comicrd-*.tar.gz
-            dist/comicrd-*.zip
-            dist/comicrd-*.exe
-          if-no-files-found: error
+          config: cliff.toml
+          args: --latest --strip header
+
+      - name: Create release and upload assets
+        uses: softprops/action-gh-release@v3
+        with:
+          name: ComicRD ${{ github.ref_name }}
+          files: release-upload/*
+          fail_on_unmatched_files: true
+          body_path: RELEASE_NOTES.md
+          prerelease: ${{ needs.version.outputs.prerelease }}
+
+  release-macos:
+    name: Add macOS Bundle to Release
+    needs: [release, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download macOS bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: comicrd-rust-macOS
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$GITHUB_REF_NAME" comicrd-*-macos.zip --clobber
+
+  publish-aur:
+    name: Publish to AUR
+    needs: [version, release]
+    if: startsWith(github.ref, 'refs/tags/') && needs.version.outputs.prerelease == 'false'
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Download Linux tarball checksum
+        id: checksum
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/comicrd-${VERSION}-linux-x86_64.tar.gz"
+          curl -fsSL "$URL" -o comicrd-linux.tar.gz
+          SHA256="$(sha256sum comicrd-linux.tar.gz | awk '{print $1}')"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+
+      # The key goes in through the environment, never into the script text.
+      - name: Install SSH key
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+          cat > ~/.ssh/config <<'EOF'
+          Host aur.archlinux.org
+            HostName aur.archlinux.org
+            User aur
+            IdentityFile ~/.ssh/aur
+            IdentitiesOnly yes
+            StrictHostKeyChecking accept-new
+          EOF
+
+      - name: Clone AUR repository
+        run: |
+          set -euo pipefail
+          git clone ssh://aur@aur.archlinux.org/comicrd-bin.git aur-repo
+
+      - name: Generate PKGBUILD
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          SHA256: ${{ steps.checksum.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cd aur-repo
+          cat > PKGBUILD <<PKGEOF
+          # Maintainer: Riski Andriyanto <putra7a@gmail.com>
+
+          pkgname=comicrd-bin
+          _pkgname=comicrd
+          pkgver=${VERSION}
+          pkgrel=1
+          pkgdesc="ComicRD desktop comic reader built with Rust"
+          arch=('x86_64')
+          url="https://github.com/${GITHUB_REPOSITORY}"
+          license=('MIT')
+          depends=(
+            'dav1d'
+            'fontconfig'
+            'gcc-libs'
+            'glibc'
+            'hicolor-icon-theme'
+            'libxcb'
+            'libxkbcommon'
+            'libxkbcommon-x11'
+            'vulkan-icd-loader'
+            'wayland'
+          )
+          optdepends=('xdg-desktop-portal: choosing folders and files')
+          provides=('comicrd')
+          conflicts=('comicrd')
+          source=("\${_pkgname}-\${pkgver}-linux-x86_64.tar.gz::https://github.com/${GITHUB_REPOSITORY}/releases/download/v\${pkgver}/comicrd-\${pkgver}-linux-x86_64.tar.gz")
+          sha256sums=('${SHA256}')
+
+          package() {
+            cp -R --no-preserve=ownership "\${srcdir}/comicrd-\${pkgver}-linux-x86_64/opt" "\${pkgdir}/"
+            install -dm755 "\${pkgdir}/usr/bin"
+            ln -sf /opt/comicrd/ComicRD "\${pkgdir}/usr/bin/comicrd"
+            install -Dm644 "\${srcdir}/comicrd-\${pkgver}-linux-x86_64/usr/share/applications/com.andrizan.comicrd.desktop" "\${pkgdir}/usr/share/applications/com.andrizan.comicrd.desktop"
+            install -Dm644 "\${srcdir}/comicrd-\${pkgver}-linux-x86_64/usr/share/icons/hicolor/512x512/apps/comicrd.png" "\${pkgdir}/usr/share/icons/hicolor/512x512/apps/comicrd.png"
+
+            if [ -f "\${srcdir}/comicrd-\${pkgver}-linux-x86_64/usr/share/licenses/comicrd-bin/LICENSE" ]; then
+              install -Dm644 "\${srcdir}/comicrd-\${pkgver}-linux-x86_64/usr/share/licenses/comicrd-bin/LICENSE" "\${pkgdir}/usr/share/licenses/comicrd-bin/LICENSE"
+            fi
+          }
+          PKGEOF
+
+      - name: Generate .SRCINFO
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD/aur-repo:/aur-src:ro" \
+            archlinux:latest \
+            bash -lc "
+              pacman -Syu --noconfirm base-devel >/dev/null &&
+              useradd -m builder &&
+              install -d -o builder -g builder /pkg &&
+              install -m 644 /aur-src/PKGBUILD /pkg/PKGBUILD &&
+              chown builder:builder /pkg/PKGBUILD &&
+              su builder -c 'cd /pkg && makepkg --printsrcinfo'
+            " > aur-repo/.SRCINFO
+          cat aur-repo/.SRCINFO
+
+      - name: Push to AUR
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd aur-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then
+            echo "No AUR changes"
+            exit 0
+          fi
+          git commit -m "Update to ${VERSION}"
+          git push origin master
