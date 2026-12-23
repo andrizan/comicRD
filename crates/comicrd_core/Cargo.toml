@@ -35,6 +35,9 @@ image = { version = "0.25.10", default-features = false, features = [
   "bmp",
 ] }
 fast_image_resize = { version = "6.2.0", features = ["image"] }
+# The decoder `image` reads JPEG with, called directly where it can write a
+# page as BGRA straight into its tiles. Keep it on the version `image` uses.
+zune-jpeg = "0.5.17"
 
 [dev-dependencies]
 image = { version = "0.25.10", default-features = false, features = ["avif"] }

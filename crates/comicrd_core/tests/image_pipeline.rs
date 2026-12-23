@@ -575,6 +575,47 @@ fn render_page_pixels_are_bgra_and_untouched_at_the_pages_own_size() {
     assert_eq!(at(1, 799, 951), expected(799, 2999));
 }
 
+/// Colour JPEGs at their own size are decoded straight into their tiles, all
+/// other pages take the general path: the pixels are those of the decoded
+/// picture either way, and only size and cut depend on what was asked for.
+#[test]
+fn render_page_pixels_of_every_kind_of_jpeg_are_those_of_the_picture() {
+    let picture = |x: u32, y: u32| (x * 4 + y) as u8;
+    let mut gray = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut gray)
+        .encode_image(&ImageBuffer::from_fn(61, 83, |x, y| image::Luma([picture(x, y)])))
+        .expect("encode gray");
+    let colour = include_bytes!("fixtures/page_420_restart.jpg");
+    // The decoder fills up what is missing of a file that ends early.
+    let cut_short = &colour[..colour.len() * 3 / 4];
+
+    for (what, bytes) in [
+        ("4:2:0", &colour[..]),
+        ("progressive", include_bytes!("fixtures/page_progressive.jpg")),
+        ("cmyk", include_bytes!("fixtures/page_cmyk.jpg")),
+        ("gray", &gray),
+        ("cut short", cut_short),
+    ] {
+        let mut expected = image::load_from_memory(bytes).expect(what).to_rgba8().into_raw();
+        expected.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
+
+        let (_temp, core, chapter_id) =
+            open_single_page("jpg", |path| fs::write(path, bytes).expect("write page"));
+        let page = render_pixels(&core, page_request(chapter_id, 61, 83, &[40, 43]));
+        assert_eq!((page.width, page.height), (61, 83), "{what}");
+        assert_eq!(
+            page.tiles.iter().map(|tile| (tile.width, tile.height)).collect::<Vec<_>>(),
+            [(61, 40), (61, 43)],
+            "{what}"
+        );
+        let joined: Vec<u8> = page.tiles.iter().flat_map(|tile| tile.bgra.clone()).collect();
+        assert!(joined == expected, "{what}: other pixels than the picture's");
+
+        let smaller = render_pixels(&core, page_request(chapter_id, 30, 41, &[20, 21]));
+        assert_eq!((smaller.width, smaller.height), (30, 41), "{what}");
+    }
+}
+
 #[test]
 fn render_page_pixels_stops_when_cancelled() {
     let (_temp, core, chapter_id) = open_single_page("png", |path| create_png(path, 800, 400));
