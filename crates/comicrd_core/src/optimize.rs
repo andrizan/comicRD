@@ -134,6 +134,13 @@ pub(crate) fn optimize_database_conn(
         )
         .map_err(|e| format!("failed purging orphan page bookmarks: {e}"))?
         as i64;
+    // Stored page lists leave with their chapter (ON DELETE CASCADE); this
+    // only catches rows orphaned by a tool that edited the file directly.
+    tx.execute(
+        "DELETE FROM chapter_pages WHERE chapter_id NOT IN (SELECT id FROM chapters)",
+        [],
+    )
+    .map_err(|e| format!("failed purging orphan page lists: {e}"))?;
 
     // 4. Chapter bookmarks whose comic or chapter is gone.
     let removed_chapter_bookmarks = tx

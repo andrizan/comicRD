@@ -2,6 +2,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use image::codecs::jpeg::JpegEncoder;
@@ -11,7 +12,7 @@ use crate::chapter::{
     archive_image_bytes, archive_image_entries, extract_images_in_one_pass, image_entries_in_dir,
     is_rar_archive, natural_compare,
 };
-use crate::{RenderPageTilePayload, RenderedPage, TilePixels};
+use crate::{PagePixels, PagePixelsRequest, RenderPageTilePayload, RenderedPage, TilePixels};
 
 const PAGE_SOURCE_CACHE_CAP: usize = 2;
 // Tiles are small (<=2048x2048 decoded); the cap counts tile entries.
@@ -46,6 +47,10 @@ pub struct CacheStats {
     pub page_bytes_loads: usize,
     pub page_source_cache_hits: usize,
     pub page_bytes_cache_hits: usize,
+    /// Page lists read from the chapter's source (archive or folder).
+    pub page_list_loads: usize,
+    /// Page lists served from the database instead.
+    pub page_list_cache_hits: usize,
 }
 
 #[derive(Default)]
@@ -58,6 +63,9 @@ pub(crate) struct PageCache {
     /// Chapters the reader has open, once it has said so (`None` until then).
     /// Tile work for any other chapter is dropped (see `is_chapter_open`).
     open_chapters: Mutex<Option<std::collections::HashSet<i64>>>,
+    /// Chapters being extracted into a session dir right now, so a chapter
+    /// is only ever extracted by one request (see `ensure_rar_session`).
+    session_setup: Mutex<HashMap<i64, Arc<Mutex<()>>>>,
 }
 
 /// One page's raw bytes and the tile plan derived from them, shared by every
@@ -104,7 +112,7 @@ impl PageCacheState {
         self.bytes_order.push_back(key);
     }
 
-    fn remember_source(&mut self, chapter_id: i64, source: PageSource) -> Vec<PathBuf> {
+    fn remember_source(&mut self, chapter_id: i64, source: PageSource) -> Vec<(i64, PathBuf)> {
         self.sources.insert(chapter_id, source);
         self.touch_source(chapter_id);
         let mut evicted_sessions = Vec::new();
@@ -117,7 +125,7 @@ impl PageCacheState {
             // PAGE_SOURCE_CACHE_CAP live session dirs. The caller deletes
             // the dirs after dropping this lock (no IO under the mutex).
             if let Some(session) = self.rar_sessions.remove(&old_key) {
-                evicted_sessions.push(session.dir.clone());
+                evicted_sessions.push((old_key, session.dir.clone()));
             }
         }
         evicted_sessions
@@ -142,7 +150,53 @@ impl PageCache {
             rar_session_base: base,
             inflight: Mutex::new(HashMap::new()),
             open_chapters: Mutex::new(None),
+            session_setup: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// The extracted session of a chapter, if it has one.
+    fn live_session(&self, chapter_id: i64) -> Result<Option<Arc<RarSession>>, String> {
+        Ok(self.lock_state()?.rar_sessions.get(&chapter_id).cloned())
+    }
+
+    /// The lock that keeps extracting a chapter and removing its extracted
+    /// pages apart, and the extraction itself to one request.
+    fn session_setup(&self, chapter_id: i64) -> Result<Arc<Mutex<()>>, String> {
+        let mut setups = self
+            .session_setup
+            .lock()
+            .map_err(|_| "session setup lock poisoned".to_string())?;
+        Ok(Arc::clone(setups.entry(chapter_id).or_default()))
+    }
+
+    /// Forgets a chapter's setup lock once nobody else is using it.
+    fn release_session_setup(&self, chapter_id: i64, setup: &Arc<Mutex<()>>) {
+        if let Ok(mut setups) = self.session_setup.lock() {
+            // Only the table and the caller hold it: nobody is waiting.
+            if Arc::strong_count(setup) <= 2 {
+                setups.remove(&chapter_id);
+            }
+        }
+    }
+
+    /// Deletes the extracted pages of a session that was just dropped from
+    /// the cache, unless the chapter has a session again by now.
+    ///
+    /// The session leaves the cache under the cache lock but its dir is
+    /// deleted afterwards (no IO under that lock), and a chapter trimmed from
+    /// the reader's strip may be chained back in right then. This waits for
+    /// such an extraction instead of deleting under it, and leaves the fresh
+    /// pages alone: the extraction cleared the dir before it wrote them.
+    fn remove_session_dir(&self, chapter_id: i64, dir: &Path) {
+        let Ok(setup) = self.session_setup(chapter_id) else {
+            return;
+        };
+        if let Ok(_removing) = setup.lock() {
+            if matches!(self.live_session(chapter_id), Ok(None)) {
+                let _ = fs::remove_dir_all(dir);
+            }
+        }
+        self.release_session_setup(chapter_id, &setup);
     }
 
     /// Replaces the set of chapters the reader has open.
@@ -222,6 +276,18 @@ impl PageCache {
             .unwrap_or_default()
     }
 
+    /// Counts one page listing: served from the database, or read from the
+    /// chapter's source.
+    pub(crate) fn count_page_list(&self, from_database: bool) {
+        if let Ok(mut state) = self.state.lock() {
+            if from_database {
+                state.stats.page_list_cache_hits += 1;
+            } else {
+                state.stats.page_list_loads += 1;
+            }
+        }
+    }
+
     /// Drop cached raw bytes for all pages except `keep_pages`.
     /// The key is (chapter, page, tile); every tile of an evicted page goes.
     /// An empty keep list also drops the page source and its rar session
@@ -252,7 +318,7 @@ impl PageCache {
             None
         };
         if let Some(dir) = session_dir {
-            let _ = fs::remove_dir_all(dir);
+            self.remove_session_dir(chapter_id, &dir);
         }
     }
 }
@@ -358,19 +424,43 @@ fn extract_session_in_one_pass(
 
 /// Session for one rar/cbr, 7z/cb7 or tar/cbt chapter, extracted once and
 /// served from disk.
-/// Slow work (listing, decompress, file writes) runs lock-free; the cache
-/// lock only guards the map check/insert. Never call under the DB mutex.
+/// Slow work (listing, decompress, file writes) runs outside the cache lock,
+/// which only guards the map check/insert; a lock of the chapter's own keeps
+/// the extraction to one request. Never call under the DB mutex.
 pub(crate) fn ensure_rar_session(
     cache: &PageCache,
     chapter_id: i64,
     source_path: &str,
 ) -> Result<Arc<RarSession>, String> {
-    {
-        let state = cache.lock_state()?;
-        if let Some(session) = state.rar_sessions.get(&chapter_id) {
-            return Ok(Arc::clone(session));
-        }
+    if let Some(session) = cache.live_session(chapter_id)? {
+        return Ok(session);
     }
+    // One extraction per chapter at a time. Requests for two pages of a
+    // chapter without a session (its page list came from the database, or
+    // the LRU dropped its session) used to extract side by side into the same
+    // dir, and the one that finished second deleted it, the first one's
+    // files included.
+    let setup = cache.session_setup(chapter_id)?;
+    let session = match setup.lock() {
+        Ok(_extracting) => match cache.live_session(chapter_id) {
+            // Whoever held the lock before us left the session behind.
+            Ok(Some(session)) => Ok(session),
+            Ok(None) => extract_session(cache, chapter_id, source_path),
+            Err(error) => Err(error),
+        },
+        Err(_) => Err("session setup lock poisoned".to_string()),
+    };
+    cache.release_session_setup(chapter_id, &setup);
+    session
+}
+
+/// Extracts a chapter into its session dir and registers the session. Only
+/// called with the chapter's setup lock held (see `ensure_rar_session`).
+fn extract_session(
+    cache: &PageCache,
+    chapter_id: i64,
+    source_path: &str,
+) -> Result<Arc<RarSession>, String> {
     let base = cache.rar_session_base.clone();
     let _ = fs::create_dir_all(&base);
     let dir = base.join(format!("chapter-{chapter_id}"));
@@ -388,23 +478,16 @@ pub(crate) fn ensure_rar_session(
     } else {
         extract_session_in_one_pass(Path::new(source_path), &dir)?
     };
-    {
-        let mut state = cache.lock_state()?;
-        if let Some(existing) = state.rar_sessions.get(&chapter_id) {
-            // Lost a race: keep the winner, drop the dir we just made.
-            let existing = Arc::clone(existing);
-            drop(state);
-            let _ = fs::remove_dir_all(&dir);
-            return Ok(existing);
-        }
-        let session = Arc::new(RarSession {
-            dir,
-            entries: Arc::new(entries),
-            files: Arc::new(files),
-        });
-        state.rar_sessions.insert(chapter_id, Arc::clone(&session));
-        Ok(session)
-    }
+    let session = Arc::new(RarSession {
+        dir,
+        entries: Arc::new(entries),
+        files: Arc::new(files),
+    });
+    cache
+        .lock_state()?
+        .rar_sessions
+        .insert(chapter_id, Arc::clone(&session));
+    Ok(session)
 }
 
 fn compute_page_source(
@@ -462,8 +545,8 @@ fn get_or_load_page_source(
     let evicted_sessions = state.remember_source(chapter_id, source.clone());
     drop(state);
     // Session dirs die outside the cache lock (plain IO, best effort).
-    for dir in evicted_sessions {
-        let _ = fs::remove_dir_all(dir);
+    for (evicted, dir) in evicted_sessions {
+        cache.remove_session_dir(evicted, &dir);
     }
     Ok(source)
 }
@@ -1009,6 +1092,204 @@ pub(crate) fn render_page_tile_pixels_conn(
     })
 }
 
+/// Most pixels one page may be asked for (1 GiB as BGRA): a request far off
+/// fails here, not in the allocator.
+const MAX_PAGE_PIXELS: u64 = 1 << 28;
+
+/// One page as pixels for its size on screen, cut into tiles: read once,
+/// decoded once, resized at most once.
+///
+/// A picture larger than asked for (on both sides) is scaled down to exactly
+/// that size, before it is cut: tiles cut from one resized page meet without
+/// a seam, while tiles resized one by one each end at their own edge. A
+/// picture that is not larger goes out as it is and the GPU scales it:
+/// scaling up here costs about as much as the decode and gains nothing.
+/// Nothing is cached, the caller keeps what it shows. `Ok(None)` when
+/// `cancel` was set before the work was done. An animated GIF yields its
+/// first frame.
+pub(crate) fn render_page_pixels_conn(
+    cache: &PageCache,
+    source_path: &str,
+    source_type: &str,
+    request: &PagePixelsRequest,
+    cancel: &AtomicBool,
+) -> Result<Option<PagePixels>, String> {
+    check_page_pixels_request(request)?;
+    let cancelled = || cancel.load(Ordering::Relaxed);
+    if cancelled() {
+        return Ok(None);
+    }
+    let source = get_or_load_page_source(cache, request.chapter_id, source_path, source_type)?;
+    let (bytes, _mime) = read_page_bytes(&source, request.page_index)?;
+    if cancelled() {
+        return Ok(None);
+    }
+    let page = {
+        let decoded =
+            image::load_from_memory(&bytes).map_err(|e| format!("failed decoding page: {e}"))?;
+        drop(bytes);
+        let own = (decoded.width(), decoded.height());
+        if own.0 == 0 || own.1 == 0 {
+            return Err("page has no pixels".to_string());
+        }
+        if cancelled() {
+            return Ok(None);
+        }
+        let (width, height) = if request.contain {
+            contained_size(own.0, own.1, request.width, request.height)
+        } else if request.width < own.0 && request.height < own.1 {
+            (request.width, request.height)
+        } else {
+            own
+        };
+        // SIMD (AVX2 or SSE4.1, picked at run time) for 8-bit pages; the
+        // image crate for the rest. The decoded page is freed with this block.
+        if (width, height) == own {
+            decoded
+        } else {
+            fir_resize(&decoded, width, height)
+                .unwrap_or_else(|| decoded.resize_exact(width, height, FilterType::CatmullRom))
+        }
+    };
+    if cancelled() {
+        return Ok(None);
+    }
+    let (width, height) = (page.width(), page.height());
+    // The tiles asked for are rows on screen; what is cut are rows of the
+    // page as it goes out.
+    let tile_heights = if request.contain {
+        vec![height]
+    } else {
+        rows_for_tiles(&request.tile_heights, height)?
+    };
+    Ok(Some(PagePixels {
+        width,
+        height,
+        tiles: cut_bgra_tiles(&page, &tile_heights),
+    }))
+}
+
+/// Spreads `rows` over tiles in the proportions of `tile_heights`: each cut
+/// lands on the nearest row, every tile keeps at least one row and together
+/// they are exactly `rows`. Heights that already add up to `rows` come back
+/// as they are.
+fn rows_for_tiles(tile_heights: &[u32], rows: u32) -> Result<Vec<u32>, String> {
+    let asked: u64 = tile_heights.iter().copied().map(u64::from).sum();
+    if asked == u64::from(rows) {
+        return Ok(tile_heights.to_vec());
+    }
+    let tiles = tile_heights.len() as u64;
+    if u64::from(rows) < tiles {
+        return Err("page has fewer rows than tiles".to_string());
+    }
+    let mut cut = 0_u64;
+    let mut below = 0_u64;
+    let mut out = Vec::with_capacity(tile_heights.len());
+    for (index, &height) in tile_heights.iter().enumerate() {
+        below += u64::from(height);
+        let left = tiles - 1 - index as u64;
+        // Nearest row, after the previous cut and with a row left for every
+        // tile still to come; the last cut is the page's last row.
+        let nearest = (below * u64::from(rows) + asked / 2) / asked;
+        let next = nearest.clamp(cut + 1, u64::from(rows) - left);
+        out.push((next - cut) as u32);
+        cut = next;
+    }
+    Ok(out)
+}
+
+fn check_page_pixels_request(request: &PagePixelsRequest) -> Result<(), String> {
+    if request.width == 0 || request.height == 0 {
+        return Err("page size must not be empty".to_string());
+    }
+    if u64::from(request.width) * u64::from(request.height) > MAX_PAGE_PIXELS {
+        return Err("page is too large to render at this size".to_string());
+    }
+    let total: u64 = request.tile_heights.iter().copied().map(u64::from).sum();
+    if request.tile_heights.contains(&0) || total != u64::from(request.height) {
+        return Err("tile heights do not add up to the page height".to_string());
+    }
+    if request.contain && request.tile_heights.len() != 1 {
+        return Err("a contained page is a single tile".to_string());
+    }
+    Ok(())
+}
+
+/// The size of a `width` x `height` picture inside a box: its own shape, and
+/// never larger than it is. The side that binds is exact, the other rounded.
+fn contained_size(width: u32, height: u32, max_width: u32, max_height: u32) -> (u32, u32) {
+    if width <= max_width && height <= max_height {
+        return (width, height);
+    }
+    let (w, h) = (u64::from(width), u64::from(height));
+    let (max_w, max_h) = (u64::from(max_width), u64::from(max_height));
+    if w * max_h >= h * max_w {
+        (max_width, ((h * max_w + w / 2) / w).max(1) as u32)
+    } else {
+        (((w * max_h + h / 2) / h).max(1) as u32, max_height)
+    }
+}
+
+/// Cuts a page into tiles of the given heights (they add up to its height)
+/// as BGRA with straight alpha: one pass from the page's own pixel layout,
+/// with no RGBA copy of the whole page in between.
+fn cut_bgra_tiles(page: &image::DynamicImage, tile_heights: &[u32]) -> Vec<TilePixels> {
+    use image::DynamicImage::{ImageLuma8, ImageLumaA8, ImageRgb8, ImageRgba8};
+
+    let width = page.width();
+    // 8-bit pages are read as they are; 16-bit and float ones go through RGBA.
+    let converted;
+    let (samples, channels): (&[u8], usize) = match page {
+        ImageLuma8(image) => (image.as_raw(), 1),
+        ImageLumaA8(image) => (image.as_raw(), 2),
+        ImageRgb8(image) => (image.as_raw(), 3),
+        ImageRgba8(image) => (image.as_raw(), 4),
+        other => {
+            converted = other.to_rgba8();
+            (converted.as_raw(), 4)
+        }
+    };
+    let row = width as usize * channels;
+    let mut rest = samples;
+    tile_heights
+        .iter()
+        .map(|&height| {
+            // Rows are packed, so a tile is one run of samples.
+            let (tile, below) = rest.split_at(row * height as usize);
+            rest = below;
+            let mut bgra = vec![0_u8; tile.len() / channels * 4];
+            let (pixels, _) = bgra.as_chunks_mut::<4>();
+            match channels {
+                1 => {
+                    for (pixel, &l) in pixels.iter_mut().zip(tile) {
+                        *pixel = [l, l, l, 255];
+                    }
+                }
+                2 => {
+                    for (pixel, &[l, a]) in pixels.iter_mut().zip(tile.as_chunks::<2>().0) {
+                        *pixel = [l, l, l, a];
+                    }
+                }
+                3 => {
+                    for (pixel, &[r, g, b]) in pixels.iter_mut().zip(tile.as_chunks::<3>().0) {
+                        *pixel = [b, g, r, 255];
+                    }
+                }
+                _ => {
+                    for (pixel, &[r, g, b, a]) in pixels.iter_mut().zip(tile.as_chunks::<4>().0) {
+                        *pixel = [b, g, r, a];
+                    }
+                }
+            }
+            TilePixels {
+                width,
+                height,
+                bgra,
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1440,5 +1721,231 @@ mod tests {
             assert_eq!(out, expected, "tile {index}");
             assert_eq!(out_mime, expected_mime);
         }
+    }
+
+    /// A three-page cbt in `dir`, as the source path the cache is given.
+    fn cbt_chapter(dir: &Path) -> String {
+        let archive = dir.join("chapter.cbt");
+        let mut builder = tar::Builder::new(fs::File::create(&archive).expect("create tar"));
+        for name in ["1.png", "2.png", "3.png"] {
+            let bytes = png_bytes(64, 64);
+            let mut header = tar::Header::new_gnu();
+            header.set_size(bytes.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            builder
+                .append_data(&mut header, name, bytes.as_slice())
+                .expect("append tar entry");
+        }
+        builder.finish().expect("finish tar");
+        archive.to_string_lossy().to_string()
+    }
+
+    #[test]
+    fn a_chapter_is_extracted_once_however_many_requests_need_its_session() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let source = cbt_chapter(temp.path());
+        let cache = PageCache::with_rar_session_base(temp.path().join("sessions"));
+        // Everyone arrives while the chapter has no session yet.
+        let start = std::sync::Barrier::new(8);
+        let sessions = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        ensure_rar_session(&cache, 7, &source).expect("session")
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .map(|worker| worker.join().expect("join"))
+                .collect::<Vec<_>>()
+        });
+
+        for session in &sessions {
+            assert!(Arc::ptr_eq(session, &sessions[0]), "one session for all");
+        }
+        assert_eq!(sessions[0].files.len(), 3);
+        for file in sessions[0].files.iter() {
+            assert!(file.is_file(), "{} is gone", file.display());
+        }
+        assert!(cache.session_setup.lock().unwrap().is_empty());
+    }
+
+    /// The reader trims a chapter from its strip and chains it back in: the
+    /// removal of the old session's dir may arrive after the new session
+    /// extracted into the same dir.
+    #[test]
+    fn a_late_removal_leaves_a_re_extracted_session_alone() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let source = cbt_chapter(temp.path());
+        let cache = PageCache::with_rar_session_base(temp.path().join("sessions"));
+
+        let first = ensure_rar_session(&cache, 7, &source).expect("first session");
+        // The session leaves the cache (what an eviction does under the
+        // cache lock); deleting its dir is still to come.
+        let dropped = cache
+            .lock_state()
+            .unwrap()
+            .rar_sessions
+            .remove(&7)
+            .expect("live session");
+        assert!(Arc::ptr_eq(&dropped, &first));
+
+        let second = ensure_rar_session(&cache, 7, &source).expect("second session");
+        assert_eq!(second.dir, dropped.dir, "a chapter always extracts into its own dir");
+        cache.remove_session_dir(7, &dropped.dir);
+
+        for file in second.files.iter() {
+            assert!(file.is_file(), "{} is gone", file.display());
+        }
+
+        // With no session to protect, the same call does delete.
+        cache.lock_state().unwrap().rar_sessions.remove(&7);
+        cache.remove_session_dir(7, &dropped.dir);
+        assert!(!dropped.dir.exists());
+        assert!(cache.session_setup.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn removing_a_session_dir_waits_for_an_extraction_of_the_same_chapter() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let cache = PageCache::with_rar_session_base(temp.path().join("sessions"));
+        let dir = temp.path().join("sessions").join("chapter-7");
+        fs::create_dir_all(&dir).expect("session dir");
+        fs::write(dir.join("00000-1.png"), b"page").expect("page");
+
+        // What an extraction holds while it writes the chapter's pages.
+        let setup = cache.session_setup(7).expect("setup lock");
+        let extracting = setup.lock().expect("lock");
+        std::thread::scope(|scope| {
+            let removal = scope.spawn(|| cache.remove_session_dir(7, &dir));
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            assert!(dir.is_dir(), "removed under a running extraction");
+            assert!(!removal.is_finished());
+            drop(extracting);
+            removal.join().expect("join");
+        });
+        assert!(!dir.exists(), "removed once the extraction was done");
+    }
+
+    #[test]
+    fn rows_for_tiles_keeps_the_proportions_and_every_row() {
+        // Already in the page's own rows.
+        assert_eq!(rows_for_tiles(&[1024, 1976], 3000), Ok(vec![1024, 1976]));
+        // 3750 rows on screen, 3000 in the picture: cuts at the nearest row.
+        assert_eq!(
+            rows_for_tiles(&[1024, 1024, 1024, 678], 3000),
+            Ok(vec![819, 819, 820, 542])
+        );
+        // More rows in the picture than on screen.
+        assert_eq!(rows_for_tiles(&[100, 100], 301), Ok(vec![151, 150]));
+        // A sliver of a tile still gets a row, and nothing runs past the end.
+        assert_eq!(rows_for_tiles(&[1, 1000, 1], 4), Ok(vec![1, 2, 1]));
+        assert_eq!(rows_for_tiles(&[1, 1000, 1], 3), Ok(vec![1, 1, 1]));
+        assert_eq!(rows_for_tiles(&[1000, 1, 1], 3), Ok(vec![1, 1, 1]));
+        assert!(rows_for_tiles(&[1, 1000, 1], 2).is_err());
+    }
+
+    #[test]
+    fn contained_size_keeps_the_shape_and_never_grows() {
+        // Fits already: as it is, not scaled up to the box.
+        assert_eq!(contained_size(200, 100, 900, 1300), (200, 100));
+        assert_eq!(contained_size(900, 1300, 900, 1300), (900, 1300));
+        // The width binds, then the height.
+        assert_eq!(contained_size(2000, 1000, 900, 1300), (900, 450));
+        assert_eq!(contained_size(1000, 2600, 900, 1300), (500, 1300));
+        // Rounded to the nearest pixel, and never to nothing.
+        assert_eq!(contained_size(1001, 2000, 900, 1300), (651, 1300));
+        assert_eq!(contained_size(30000, 10, 900, 1300), (900, 1));
+    }
+
+    #[test]
+    fn page_pixel_requests_must_describe_their_tiles() {
+        let request = |width, height, tile_heights: &[u32], contain| PagePixelsRequest {
+            chapter_id: 1,
+            page_index: 0,
+            width,
+            height,
+            tile_heights: tile_heights.to_vec(),
+            contain,
+        };
+        assert!(check_page_pixels_request(&request(700, 2625, &[1024, 1024, 577], false)).is_ok());
+        assert!(check_page_pixels_request(&request(900, 1300, &[1300], true)).is_ok());
+
+        let refused = [
+            request(700, 2625, &[1024, 1024], false),
+            request(700, 2625, &[1024, 1024, 577, 1], false),
+            request(700, 2625, &[2625, 0], false),
+            request(700, 2625, &[], false),
+            request(0, 2625, &[2625], false),
+            request(700, 0, &[], false),
+            request(900, 1300, &[650, 650], true),
+            request(1 << 15, 1 << 14, &[1 << 14], false),
+        ];
+        for request in refused {
+            assert!(check_page_pixels_request(&request).is_err(), "{request:?}");
+        }
+    }
+
+    #[test]
+    fn cut_bgra_tiles_reads_every_pixel_layout() {
+        use image::{DynamicImage, ImageBuffer, Luma, LumaA, Rgb, Rgba};
+
+        // 2 pixels wide, 3 rows, cut as 1 + 2 rows: every sample is distinct.
+        let sample = |x: u32, y: u32, channel: u8| (y * 2 + x) as u8 * 10 + channel;
+        let pixel = |tiles: &[TilePixels], x: usize, y: usize| {
+            let (tile, y) = if y == 0 { (&tiles[0], 0) } else { (&tiles[1], y - 1) };
+            tile.bgra[(y * 2 + x) * 4..][..4].to_vec()
+        };
+        let check = |page: DynamicImage, expected: &dyn Fn(u32, u32) -> [u8; 4]| {
+            let tiles = cut_bgra_tiles(&page, &[1, 2]);
+            assert_eq!(
+                tiles.iter().map(|tile| (tile.width, tile.height)).collect::<Vec<_>>(),
+                [(2, 1), (2, 2)]
+            );
+            assert_eq!(tiles[0].bgra.len(), 2 * 4);
+            assert_eq!(tiles[1].bgra.len(), 2 * 2 * 4);
+            for y in 0..3 {
+                for x in 0..2 {
+                    assert_eq!(pixel(&tiles, x as usize, y as usize), expected(x, y), "{x},{y}");
+                }
+            }
+        };
+
+        check(
+            DynamicImage::ImageRgb8(ImageBuffer::from_fn(2, 3, |x, y| {
+                Rgb([sample(x, y, 1), sample(x, y, 2), sample(x, y, 3)])
+            })),
+            &|x, y| [sample(x, y, 3), sample(x, y, 2), sample(x, y, 1), 255],
+        );
+        check(
+            DynamicImage::ImageRgba8(ImageBuffer::from_fn(2, 3, |x, y| {
+                Rgba([sample(x, y, 1), sample(x, y, 2), sample(x, y, 3), sample(x, y, 4)])
+            })),
+            &|x, y| [sample(x, y, 3), sample(x, y, 2), sample(x, y, 1), sample(x, y, 4)],
+        );
+        check(
+            DynamicImage::ImageLuma8(ImageBuffer::from_fn(2, 3, |x, y| Luma([sample(x, y, 1)]))),
+            &|x, y| [sample(x, y, 1), sample(x, y, 1), sample(x, y, 1), 255],
+        );
+        check(
+            DynamicImage::ImageLumaA8(ImageBuffer::from_fn(2, 3, |x, y| {
+                LumaA([sample(x, y, 1), sample(x, y, 2)])
+            })),
+            &|x, y| [sample(x, y, 1), sample(x, y, 1), sample(x, y, 1), sample(x, y, 2)],
+        );
+        // 16 bit goes through RGBA: the high byte of every sample.
+        check(
+            DynamicImage::ImageRgb16(ImageBuffer::from_fn(2, 3, |x, y| {
+                Rgb([
+                    u16::from(sample(x, y, 1)) * 257,
+                    u16::from(sample(x, y, 2)) * 257,
+                    u16::from(sample(x, y, 3)) * 257,
+                ])
+            })),
+            &|x, y| [sample(x, y, 3), sample(x, y, 2), sample(x, y, 1), 255],
+        );
     }
 }

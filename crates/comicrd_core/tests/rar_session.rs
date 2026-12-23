@@ -2,6 +2,7 @@
 use comicrd_core::{ComicRdCore, OpenChapterPayload, RenderPageTilePayload};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 use tempfile::tempdir;
 
 // Minimal single-entry RAR (stored "VERSION" file, no image entries).
@@ -22,6 +23,15 @@ fn open_cbr_chapter() -> (tempfile::TempDir, ComicRdCore, i64, PathBuf) {
     fs::create_dir_all(&library).expect("library");
     let comic = library.join("Archive Comic.cbr");
     fs::write(&comic, VERSION_RAR).expect("write cbr");
+    // These tests follow the session through every listing. A page list is
+    // stored once its archive's modified time has settled, and a stored list
+    // is served without a session; a time that never settles keeps every
+    // listing on the archive, however slowly the test runs.
+    fs::File::options()
+        .write(true)
+        .open(&comic)
+        .and_then(|file| file.set_modified(SystemTime::now() + Duration::from_secs(3600)))
+        .expect("set modified time");
 
     let core = ComicRdCore::open(&app_data).expect("open core");
     core.set_setting(

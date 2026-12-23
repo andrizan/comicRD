@@ -1,7 +1,10 @@
-use comicrd_core::{ComicRdCore, OpenChapterPayload, RenderPageTilePayload};
+use comicrd_core::{
+    ComicRdCore, OpenChapterPayload, PagePixels, PagePixelsRequest, RenderPageTilePayload,
+};
 use image::{ImageBuffer, Rgba};
 use std::fs;
 use std::io::Write;
+use std::sync::atomic::AtomicBool;
 use tempfile::tempdir;
 
 #[test]
@@ -488,6 +491,204 @@ fn render_page_tile_pixels_matches_the_tile_grid() {
     assert!(core.render_page_tile_pixels(tile(2), 400, 1024).is_err());
     core.set_reader_chapters(Vec::new());
     assert!(core.render_page_tile_pixels(tile(0), 400, 1024).is_err());
+}
+
+/// A folder chapter holding the one page `write_page` puts at `001.<ext>`.
+fn open_single_page(
+    extension: &str,
+    write_page: impl FnOnce(&std::path::Path),
+) -> (tempfile::TempDir, ComicRdCore, i64) {
+    let temp = tempdir().expect("tempdir");
+    let app_data = temp.path().join("app-data");
+    let library = temp.path().join("library");
+    let comic = library.join("Comic A");
+    let chapter = comic.join("Chapter 1");
+    fs::create_dir_all(&chapter).expect("chapter");
+    write_page(&chapter.join(format!("001.{extension}")));
+
+    let core = ComicRdCore::open(&app_data).expect("open core");
+    core.set_setting(
+        "library_source_input",
+        &serde_json::to_string(&library).unwrap(),
+    )
+    .expect("set library source");
+    let chapter_id = open_chapter(&core, &comic, &chapter);
+    (temp, core, chapter_id)
+}
+
+fn page_request(
+    chapter_id: i64,
+    width: u32,
+    height: u32,
+    tile_heights: &[u32],
+) -> PagePixelsRequest {
+    PagePixelsRequest {
+        chapter_id,
+        page_index: 0,
+        width,
+        height,
+        tile_heights: tile_heights.to_vec(),
+        contain: false,
+    }
+}
+
+fn render_pixels(core: &ComicRdCore, request: PagePixelsRequest) -> PagePixels {
+    core.render_page_pixels(request, &AtomicBool::new(false))
+        .expect("render page pixels")
+        .expect("not cancelled")
+}
+
+/// The point of rendering a page in one go: its tiles are one picture cut in
+/// rows, with nothing lost or blended at the cuts, whether the page was
+/// scaled down or went out as it is.
+#[test]
+fn render_page_pixels_tiles_are_one_page_cut_in_rows() {
+    let (_temp, core, chapter_id) = open_single_page("png", |path| create_strip(path, 800, 3000));
+
+    // (size asked for, tiles on screen) -> (size returned, rows per tile)
+    let cases: [((u32, u32), Vec<u32>, (u32, u32), Vec<u32>); 4] = [
+        // Larger than asked for: scaled down to it and cut where asked.
+        ((700, 2625), vec![1024, 1024, 577], (700, 2625), vec![1024, 1024, 577]),
+        // Smaller than asked for: as it is (the GPU scales it up), cut in
+        // the same proportions.
+        ((1000, 3750), vec![1024, 1024, 1024, 678], (800, 3000), vec![819, 819, 820, 542]),
+        // Its own size.
+        ((800, 3000), vec![1024, 1976], (800, 3000), vec![1024, 1976]),
+        // Not larger on both sides: as it is, too.
+        ((700, 3000), vec![1024, 1976], (800, 3000), vec![1024, 1976]),
+    ];
+    for ((width, height), tile_heights, returned, rows) in cases {
+        let whole = render_pixels(&core, page_request(chapter_id, width, height, &[height]));
+        assert_eq!((whole.width, whole.height), returned, "asked for {width}x{height}");
+        assert_eq!(whole.tiles.len(), 1);
+        assert_eq!(whole.tiles[0].bgra.len(), (returned.0 * returned.1 * 4) as usize);
+
+        let cut = render_pixels(&core, page_request(chapter_id, width, height, &tile_heights));
+        assert_eq!((cut.width, cut.height), returned);
+        assert_eq!(
+            cut.tiles.iter().map(|tile| (tile.width, tile.height)).collect::<Vec<_>>(),
+            rows.iter().map(|&tile| (returned.0, tile)).collect::<Vec<_>>(),
+            "asked for {width}x{height}"
+        );
+        let joined = cut
+            .tiles
+            .iter()
+            .flat_map(|tile| tile.bgra.iter().copied())
+            .collect::<Vec<_>>();
+        assert!(joined == whole.tiles[0].bgra, "{width}x{height}: tiles differ from the page");
+    }
+
+    // What goes out as it is, is the picture itself.
+    let own = render_pixels(&core, page_request(chapter_id, 800, 3000, &[3000]));
+    let larger = render_pixels(&core, page_request(chapter_id, 1000, 3750, &[3750]));
+    assert!(larger.tiles[0].bgra == own.tiles[0].bgra);
+}
+
+#[test]
+fn render_page_pixels_are_bgra_and_untouched_at_the_pages_own_size() {
+    let (_temp, core, chapter_id) = open_single_page("png", |path| create_strip(path, 800, 3000));
+
+    let page = render_pixels(&core, page_request(chapter_id, 800, 3000, &[2048, 952]));
+    // create_strip at (x, y): R = x, G = y, B = x + y (all mod 256).
+    let expected = |x: usize, y: usize| {
+        vec![((x + y) % 256) as u8, (y % 256) as u8, (x % 256) as u8, 255]
+    };
+    let at = |tile: usize, x: usize, y: usize| {
+        let start = (y * 800 + x) * 4;
+        page.tiles[tile].bgra[start..start + 4].to_vec()
+    };
+    assert_eq!(at(0, 0, 0), expected(0, 0));
+    assert_eq!(at(0, 799, 2047), expected(799, 2047));
+    assert_eq!(at(1, 0, 0), expected(0, 2048));
+    assert_eq!(at(1, 799, 951), expected(799, 2999));
+}
+
+#[test]
+fn render_page_pixels_stops_when_cancelled() {
+    let (_temp, core, chapter_id) = open_single_page("png", |path| create_png(path, 800, 400));
+
+    let cancelled = core
+        .render_page_pixels(page_request(chapter_id, 400, 200, &[200]), &AtomicBool::new(true))
+        .expect("a cancelled render is not an error");
+    assert_eq!(cancelled, None);
+}
+
+#[test]
+fn render_page_pixels_contain_keeps_the_shape_and_never_scales_up() {
+    let contained = |width: u32, height: u32| {
+        let (_temp, core, chapter_id) =
+            open_single_page("png", |path| create_png(path, width, height));
+        let page = render_pixels(
+            &core,
+            PagePixelsRequest {
+                contain: true,
+                ..page_request(chapter_id, 900, 1300, &[1300])
+            },
+        );
+        assert_eq!(page.tiles.len(), 1);
+        assert_eq!((page.tiles[0].width, page.tiles[0].height), (page.width, page.height));
+        assert_eq!(page.tiles[0].bgra.len(), (page.width * page.height * 4) as usize);
+        (page.width, page.height)
+    };
+    // Smaller than the box: as it is.
+    assert_eq!(contained(200, 100), (200, 100));
+    // Too wide, then too tall: scaled down into the box.
+    assert_eq!(contained(2000, 1000), (900, 450));
+    assert_eq!(contained(1000, 2600), (500, 1300));
+}
+
+#[test]
+fn render_page_pixels_refuses_tiles_that_do_not_add_up() {
+    let (_temp, core, chapter_id) = open_single_page("png", |path| create_png(path, 800, 400));
+    let render = |request| core.render_page_pixels(request, &AtomicBool::new(false));
+
+    assert!(render(page_request(chapter_id, 400, 200, &[100, 99])).is_err());
+    assert!(render(page_request(chapter_id, 400, 200, &[200, 0])).is_err());
+    assert!(render(page_request(chapter_id, 400, 200, &[])).is_err());
+    assert!(render(page_request(chapter_id, 0, 200, &[200])).is_err());
+    assert!(render(PagePixelsRequest {
+        contain: true,
+        ..page_request(chapter_id, 400, 200, &[100, 100])
+    })
+    .is_err());
+    // A page that is not there.
+    assert!(render(PagePixelsRequest {
+        page_index: 1,
+        ..page_request(chapter_id, 400, 200, &[200])
+    })
+    .is_err());
+    assert!(render(page_request(chapter_id, 400, 200, &[100, 100])).is_ok());
+}
+
+#[test]
+fn render_page_pixels_fails_on_a_corrupt_page() {
+    let (_temp, core, chapter_id) = open_single_page("png", |path| {
+        fs::write(path, b"not an image at all").expect("write corrupt page")
+    });
+
+    let error = core
+        .render_page_pixels(page_request(chapter_id, 400, 200, &[200]), &AtomicBool::new(false))
+        .expect_err("a corrupt page cannot be rendered");
+    assert!(error.contains("failed decoding page"), "{error}");
+}
+
+#[test]
+fn render_page_pixels_of_an_animated_gif_is_its_first_frame() {
+    use image::codecs::gif::GifEncoder;
+    use image::Frame;
+
+    let (_temp, core, chapter_id) = open_single_page("gif", |path| {
+        let frame = |color: [u8; 4]| Frame::new(ImageBuffer::from_pixel(16, 8, Rgba(color)));
+        let mut encoder = GifEncoder::new(fs::File::create(path).expect("create gif"));
+        encoder
+            .encode_frames([frame([255, 0, 0, 255]), frame([0, 0, 255, 255])])
+            .expect("encode gif");
+    });
+
+    let page = render_pixels(&core, page_request(chapter_id, 16, 8, &[8]));
+    // Red, as BGRA; the palette may be a shade off.
+    let pixel = &page.tiles[0].bgra[..4];
+    assert!(pixel[2] > 200 && pixel[0] < 50 && pixel[1] < 50, "{pixel:?}");
 }
 
 /// Fixture entries: archive path and file bytes.

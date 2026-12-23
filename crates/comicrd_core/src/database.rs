@@ -295,6 +295,19 @@ pub(crate) fn run_migrations(conn: &Connection) -> Result<(), String> {
         year INTEGER
       );
 
+      -- The page list of a chapter (names and sizes, as JSON) with what its
+      -- source looked like when it was listed: an archive's modified time,
+      -- or a fingerprint of a folder's pages, and the size in bytes. The
+      -- list is served again while the source still looks the same, so
+      -- opening a chapter does not read its archive every time.
+      CREATE TABLE IF NOT EXISTS chapter_pages (
+        chapter_id INTEGER PRIMARY KEY,
+        source_stamp INTEGER NOT NULL,
+        source_size INTEGER NOT NULL,
+        pages TEXT NOT NULL,
+        FOREIGN KEY(chapter_id) REFERENCES chapters(id) ON DELETE CASCADE
+      );
+
       DROP TABLE IF EXISTS settings;
       "#,
     )

@@ -4,11 +4,14 @@ mod database;
 mod image_pipeline;
 mod library;
 mod optimize;
+mod page_list;
 mod reader;
+mod resume;
 mod thumbnail;
 mod watch;
 
 pub use comicinfo::{ComicInfo, ComicMeta};
+pub use resume::resume_chapter;
 pub use watch::{LibraryChange, LibraryChangeCallback};
 
 use std::collections::HashMap;
@@ -30,6 +33,7 @@ use crate::database::*;
 use crate::image_pipeline::*;
 use crate::library::*;
 use crate::optimize::*;
+use crate::page_list::*;
 use crate::reader::*;
 use crate::thumbnail::*;
 
@@ -265,6 +269,38 @@ pub struct TilePixels {
     pub width: u32,
     pub height: u32,
     pub bgra: Vec<u8>,
+}
+
+/// One page to render with [`ComicRdCore::render_page_pixels`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PagePixelsRequest {
+    pub chapter_id: i64,
+    pub page_index: usize,
+    /// Size on screen in device pixels. A picture larger than this on both
+    /// sides comes back scaled down to exactly this size; any other picture
+    /// comes back as it is, for the GPU to scale. Nothing is scaled up here.
+    pub width: u32,
+    pub height: u32,
+    /// Heights of the tiles on screen, top to bottom; they add up to
+    /// `height`. A page that comes back at another height is cut in the same
+    /// proportions.
+    pub tile_heights: Vec<u32>,
+    /// Keep the picture's own shape inside `width` x `height` instead of
+    /// filling it: for pages whose size was not known up front. One tile,
+    /// never scaled up.
+    pub contain: bool,
+}
+
+/// The pixels of a page, cut into tiles from top to bottom.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PagePixels {
+    /// The size of the pixels returned, which the tiles add up to: the size
+    /// asked for when the page was scaled down, else the picture's own
+    /// (with `contain`, its own shape fitted into the box).
+    pub width: u32,
+    pub height: u32,
+    /// As many as were asked for, each as tall as its share of `height`.
+    pub tiles: Vec<TilePixels>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -990,31 +1026,54 @@ impl ComicRdCore {
     }
 
     pub fn get_chapter_pages(&self, chapter_id: i64) -> Result<Vec<PageInfo>, String> {
-        // Short scoped lock for the DB row; the slow listing (archive scans,
-        // dimension probes, rar extraction) runs lock-free. Never hold the
-        // DB mutex across IO.
-        let (source_path, source_type) = {
+        // Short scoped lock for the DB row and the page list stored with it;
+        // the slow listing (archive scans, dimension probes, rar extraction)
+        // runs lock-free. Never hold the DB mutex across IO.
+        let row = {
             let conn = self
                 .conn
                 .lock()
                 .map_err(|_| "db lock poisoned".to_string())?;
-            chapter_source(&conn, chapter_id)?
+            chapter_pages_row(&conn, chapter_id)?
         };
+        let (source_path, source_type) = (row.source_path.as_str(), row.source_type.as_str());
+        // The list stored last time is good while the source still looks the
+        // same. Finding that out is one `stat` for an archive (a walk that
+        // stats every page for a folder); no archive is opened or extracted,
+        // which is what makes a neighbour chapter cheap to chain into the
+        // reader. The stamp is taken before the listing: a change while it
+        // runs leaves a newer one behind, so the next call lists again.
+        let stamp = SourceStamp::read(source_path, source_type);
+        if let Some(pages) = stamp.and_then(|stamp| row.pages_for(stamp)) {
+            self.page_cache.count_page_list(true);
+            if row.page_count != pages.len() as i64 {
+                let conn = self
+                    .conn
+                    .lock()
+                    .map_err(|_| "db lock poisoned".to_string())?;
+                update_chapter_page_count(&conn, chapter_id, source_path, pages.len() as i64);
+            }
+            return Ok(pages);
+        }
         // Rar/cbr, 7z/cb7 and tar/cbt cannot probe headers without full
         // extraction: the first listing extracts once into a session dir and
         // probes from disk. Zip/cbz keep the cheap leading-bytes probe path.
-        let pages = if uses_extract_session(&source_type) {
-            let session = ensure_rar_session(&self.page_cache, chapter_id, &source_path)?;
+        let pages = if uses_extract_session(source_type) {
+            let session = ensure_rar_session(&self.page_cache, chapter_id, source_path)?;
             build_rar_session_page_list(&session.entries, &session.files)
         } else {
-            build_page_list(&source_path, &source_type)?
+            build_page_list(source_path, source_type)?
         };
+        self.page_cache.count_page_list(false);
         {
             let conn = self
                 .conn
                 .lock()
                 .map_err(|_| "db lock poisoned".to_string())?;
-            update_chapter_page_count(&conn, chapter_id, &source_path, pages.len() as i64);
+            update_chapter_page_count(&conn, chapter_id, source_path, pages.len() as i64);
+            if let Some(stamp) = stamp {
+                store_chapter_pages(&conn, chapter_id, stamp, &pages);
+            }
         }
         Ok(pages)
     }
@@ -1105,6 +1164,35 @@ impl ComicRdCore {
             &payload,
             max_width,
             max_height,
+        )
+    }
+
+    /// One page as pixels for its size on screen, cut into the tiles asked
+    /// for: read once, decoded once and scaled down at most once, then cut,
+    /// so the tiles meet without a seam. A picture that is not larger than
+    /// asked for is returned as it is (see [`PagePixelsRequest`]). For a UI
+    /// that keeps the pictures itself: nothing is cached here and
+    /// [`Self::set_reader_chapters`] plays no part. `cancel` is checked
+    /// between the steps; `Ok(None)` when it was set.
+    pub fn render_page_pixels(
+        &self,
+        request: PagePixelsRequest,
+        cancel: &AtomicBool,
+    ) -> Result<Option<PagePixels>, String> {
+        // Short scoped lock for the DB row; IO, decode and resize run lock-free.
+        let (source_path, source_type) = {
+            let conn = self
+                .conn
+                .lock()
+                .map_err(|_| "db lock poisoned".to_string())?;
+            chapter_source(&conn, request.chapter_id)?
+        };
+        render_page_pixels_conn(
+            &self.page_cache,
+            &source_path,
+            &source_type,
+            &request,
+            cancel,
         )
     }
 
