@@ -6,6 +6,7 @@ use comicrd_ui::{
     TypeStyled as _, open_confirm, shadow,
 };
 use gpui_kit::{
+    base::TestSupportExt as _,
     component::{
         input::{InputEvent, InputState},
         scroll::ScrollableElement as _,
@@ -36,6 +37,8 @@ pub struct SettingsView {
     folder: Entity<InputState>,
     focus: FocusHandle,
     scroll: ScrollHandle,
+    /// The section picked in the navigation, until the page is touched.
+    picked: Option<usize>,
     width: Option<f32>,
     /// The version last offered to restart into.
     offered: Option<String>,
@@ -89,6 +92,7 @@ impl SettingsView {
             folder,
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
+            picked: None,
             width: None,
             offered: None,
         }
@@ -126,11 +130,19 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The section being looked at: the last one that begins in the upper
-    /// quarter of the page.
+    /// The section being looked at: the one picked, which may be too close to
+    /// the end to reach the top, or else the last one that begins above a line.
+    /// The line moves down the page as it is scrolled, from its top to its
+    /// bottom, so that every section gets its turn however tall the window is.
     fn active(&self) -> usize {
+        if let Some(picked) = self.picked {
+            return picked;
+        }
         let view = self.scroll.bounds();
-        let line = view.top() + view.size.height * 0.25;
+        let (scrolled, most) = (-self.scroll.offset().y, self.scroll.max_offset().y);
+        let share = if most > px(0.) { scrolled / most } else { 0. };
+        // The sections report where they would be if nothing was scrolled.
+        let line = view.top() + scrolled + view.size.height * share;
         (0..Section::ALL.len())
             .rev()
             .find(|&at| {
@@ -139,6 +151,12 @@ impl SettingsView {
                     .is_some_and(|section| section.top() <= line)
             })
             .unwrap_or_default()
+    }
+
+    fn unpick(&mut self, cx: &mut Context<Self>) {
+        if self.picked.take().is_some() {
+            cx.notify();
+        }
     }
 
     fn draw_nav(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -155,6 +173,7 @@ impl SettingsView {
                 let title = section.title(text);
                 Pressable::new(title)
                     .label(title)
+                    .toggled(on)
                     .w_full()
                     .h(px(44.))
                     .px_4()
@@ -175,6 +194,7 @@ impl SettingsView {
                     })
                     .on_press(cx.press(move |this, _, cx| {
                         this.scroll.scroll_to_top_of_item(at);
+                        this.picked = Some(at);
                         cx.notify();
                     }))
                     .child(
@@ -231,12 +251,16 @@ impl Render for SettingsView {
             .min_w_0()
             .h_full()
             .relative()
+            // The scrollbar too.
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.unpick(cx)))
             .child(
                 div()
                     .id("settings-list")
+                    .test_support()
                     .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
+                    .on_scroll(cx.listener(|this, _, _, cx| this.unpick(cx)))
                     .pl(px(BLEED))
                     .pb_8()
                     .children(sections),

@@ -9,6 +9,7 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Task};
 use super::{
     backend::Backend,
     events::{AppEvent, EventBus},
+    lanes,
 };
 
 /// How often a running scan is looked at.
@@ -19,15 +20,21 @@ const SCAN_POLL: Duration = Duration::from_millis(300);
 /// error: the Refresh button covers it.
 pub fn follow_library(backend: &Backend, events: &EventBus, cx: &mut App) {
     let (report, mut reports) = mpsc::unbounded();
-    let watched = backend.core().watch_library(Arc::new(move |change| {
-        // The receiver is gone once the app is closing.
-        let _ = report.unbounded_send(change);
-    }));
-    if let Err(error) = watched {
-        log::info!("the library folder is not watched: {error}");
-    }
+    let core = Arc::clone(backend.core());
+    // Off the UI thread: the watch walks every folder of the library before it
+    // is up, 0.7 s for a thousand comics and far longer from a cold disk, and
+    // the window would open only after that.
+    let watched = lanes::read(cx.background_executor(), move || {
+        core.watch_library(Arc::new(move |change| {
+            // The receiver is gone once the app is closing.
+            let _ = report.unbounded_send(change);
+        }))
+    });
     let events = events.clone();
     cx.spawn(async move |cx| {
+        if let Err(error) = watched.await {
+            log::info!("the library folder is not watched: {error}");
+        }
         while let Some(change) = reports.next().await {
             cx.update(|cx| {
                 events.emit(

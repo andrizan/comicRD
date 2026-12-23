@@ -133,7 +133,8 @@ impl ComicView {
             )
             .child(
                 SearchField::new("chapter-search", &self.search, text.close)
-                    // Gives way a little before the last button has to wrap.
+                    // Gives way a little before the last button has to wrap, which
+                    // the Indonesian labels do first.
                     .w(px((width - 570.).clamp(160., 220.)))
                     .on_change(cx.change(|this, query: SharedString, _, cx| {
                         this.store

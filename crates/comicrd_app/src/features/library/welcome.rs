@@ -46,7 +46,7 @@ impl RenderOnce for Welcome {
             .flex()
             .flex_col()
             .items_center()
-            .child(div().w_full().max_w(px(1120.)).my_auto().child(content))
+            .child(div().w_full().max_w(px(1120.)).child(content))
             .overflow_y_scrollbar()
     }
 }

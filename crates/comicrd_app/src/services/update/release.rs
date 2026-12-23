@@ -70,18 +70,23 @@ fn sha256_of(digest: &str) -> Option<String> {
     (hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(hex)
 }
 
-/// Compares versions number by number. What is missing or not a number counts
-/// as 0, so `2.9` is newer than `2.8.3` and `3.0.0-beta` the same as `3.0.0`.
+/// Compares versions number by number. What is missing counts as 0, so `2.9` is
+/// newer than `2.8.3`. A version with a suffix comes before the one without:
+/// whoever tries `3.0.0-beta.1` is told about `3.0.0`.
 fn is_newer(latest: &str, current: &str) -> bool {
-    let numbers = |version: &str| {
-        let mut numbers: Vec<u64> = version
+    let rank = |version: &str| {
+        let end = version
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .unwrap_or(version.len());
+        let (numbers, suffix) = version.split_at(end);
+        let mut numbers: Vec<u64> = numbers
             .split('.')
             .map(|part| part.parse().unwrap_or_default())
             .collect();
         numbers.resize(numbers.len().max(4), 0);
-        numbers
+        (numbers, suffix.is_empty())
     };
-    numbers(latest) > numbers(current)
+    rank(latest) > rank(current)
 }
 
 #[cfg(test)]
@@ -137,9 +142,20 @@ mod tests {
         assert!(is_newer("2.10.0", "2.9.9"));
         assert!(is_newer("2.9", "2.8.3"));
         assert!(is_newer("3.0.0.1", "3.0.0"));
-        assert!(!is_newer("3.0.0", "3.0.0-dev"));
+        assert!(!is_newer("3.0.0", "3.0.0"));
+        assert!(!is_newer("2.8.3-beta", "2.8.3"));
         assert!(!is_newer("2.11.1", "3.0.0-dev"));
         assert!(!is_newer("nonsense", "1.0"));
+    }
+
+    /// The numbers in a suffix are not part of the version: `3.0.0-beta.1` once
+    /// counted as 3.0.0.1, and its users were never told about 3.0.0.
+    #[test]
+    fn a_trial_version_comes_before_the_release_it_leads_to() {
+        assert!(is_newer("3.0.0", "3.0.0-beta.1"));
+        assert!(is_newer("3.0.0", "3.0.0-dev"));
+        assert!(is_newer("3.0.1", "3.0.0-beta.1"));
+        assert!(!is_newer("2.11.1", "3.0.0-beta.1"));
     }
 
     #[test]

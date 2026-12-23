@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use comicrd_core::ComicRdCore;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Bounds, ElementId, Entity, SharedString, TestAppContext,
-    WindowBounds, WindowOptions, point, px, size, test::TestWindowExt as _,
+    AnyWindowHandle, AppContext as _, Bounds, ElementId, Entity, ScrollDelta, SharedString,
+    TestAppContext, WindowBounds, WindowOptions, point, px, size, test::TestWindowExt as _,
 };
 
 use super::support::{Library, start, stored, wait};
@@ -31,6 +31,10 @@ fn open(library: &Library, cx: &mut TestAppContext) -> App {
 }
 
 fn open_with(core: Arc<ComicRdCore>, cx: &mut TestAppContext) -> App {
+    open_sized(core, (1280., 800.), cx)
+}
+
+fn open_sized(core: Arc<ComicRdCore>, (width, height): (f32, f32), cx: &mut TestAppContext) -> App {
     cx.update(|cx| {
         gpui_kit::init(cx);
         comicrd_ui::init(cx);
@@ -42,7 +46,7 @@ fn open_with(core: Arc<ComicRdCore>, cx: &mut TestAppContext) -> App {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds {
             origin: point(px(0.), px(0.)),
-            size: size(px(1280.), px(800.)),
+            size: size(px(width), px(height)),
         })),
         ..Default::default()
     };
@@ -294,6 +298,47 @@ fn settings_are_stored_as_they_are_changed(cx: &mut TestAppContext) {
     app.click("unlimited-scroll", cx);
     let stored = app.core.get_setting("unlimited_scroll").unwrap();
     assert_eq!(stored.as_deref(), Some("true"));
+}
+
+/// Next to the sections is a list of them that shows which one is on screen,
+/// also after a pick too close to the end to be scrolled to the top.
+#[gpui_kit::test]
+fn the_settings_navigation_follows_the_page(cx: &mut TestAppContext) {
+    let (library, _) = library();
+    let app = open_sized(library.core(), (1440., 700.), cx);
+    app.click("nav-settings", cx);
+    let text = cx.read(|cx| cx.strings());
+    let sections = [
+        text.library_section,
+        text.reader_section,
+        text.appearance_section,
+        text.data_section,
+        text.update_about_section,
+    ];
+    let shown = |cx: &mut TestAppContext| {
+        let on = |window: &gpui_kit::Window, name: &'static str| {
+            window.find(name).checked().expect("a section's state")
+        };
+        app.window
+            .update(cx, |_, window, _| sections.map(|name| on(window, name)))
+            .unwrap()
+    };
+    let only = |at: usize| std::array::from_fn(|ix| ix == at);
+    assert_eq!(shown(cx), only(0));
+    for at in [4, 3, 1] {
+        app.click(sections[at], cx);
+        assert_eq!(shown(cx), only(at));
+    }
+    for (step, at) in [(-5000., 4), (5000., 0)] {
+        app.window
+            .update(cx, |_, window, cx| {
+                let delta = ScrollDelta::Pixels(point(px(0.), px(step)));
+                window.scroll("settings-list", delta, cx);
+            })
+            .unwrap();
+        app.settle(cx);
+        assert_eq!(shown(cx), only(at));
+    }
 }
 
 /// The list keeps its place while a comic is looked at.
