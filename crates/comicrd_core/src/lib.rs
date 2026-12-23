@@ -2,15 +2,19 @@ mod chapter;
 mod comicinfo;
 mod database;
 mod image_pipeline;
+mod key_migration;
+mod keys;
 mod library;
 mod optimize;
 mod page_list;
 mod reader;
+mod relink;
 mod resume;
 mod thumbnail;
 mod watch;
 
 pub use comicinfo::{ComicInfo, ComicMeta};
+pub use key_migration::KeyMigrationReport;
 pub use resume::resume_chapter;
 pub use watch::{LibraryChange, LibraryChangeCallback};
 
@@ -22,8 +26,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use walkdir::WalkDir;
-
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -31,10 +33,13 @@ use crate::chapter::*;
 use crate::comicinfo::*;
 use crate::database::*;
 use crate::image_pipeline::*;
+use crate::key_migration::*;
+use crate::keys::*;
 use crate::library::*;
 use crate::optimize::*;
 use crate::page_list::*;
 use crate::reader::*;
+use crate::relink::*;
 use crate::thumbnail::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -368,6 +373,9 @@ pub struct ComicRdCore {
     /// watch is started again whenever the library folder changes.
     library_change_callback: Mutex<Option<LibraryChangeCallback>>,
     library_watch: Mutex<Option<watch::LibraryWatch>>,
+    /// What the change from absolute paths to keys did, when this opening of
+    /// the database was the one to make it.
+    key_migration: Option<KeyMigrationReport>,
 }
 
 impl ComicRdCore {
@@ -379,8 +387,9 @@ impl ComicRdCore {
         let thumbnail_dir = app_data_dir.join("thumbnails");
         let rar_session_base = app_data_dir.join("rar-sessions");
         copy_legacy_database_if_missing(app_data_dir, &db_path)?;
-        let conn = open_database_file(&db_path)?;
+        let mut conn = open_database_file(&db_path)?;
         run_migrations(&conn)?;
+        let key_migration = migrate_to_keys(&mut conn, Some(&db_path))?;
         fs::create_dir_all(&thumbnail_dir)
             .map_err(|e| format!("failed creating thumbnail dir: {e}"))?;
         // Best-effort sweep of orphaned rar sessions (crash leftovers).
@@ -402,6 +411,7 @@ impl ComicRdCore {
             cancel_token: AtomicBool::new(false),
             library_change_callback: Mutex::new(None),
             library_watch: Mutex::new(None),
+            key_migration,
         })
     }
 
@@ -481,8 +491,14 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
+        let library_before = get_library_source_setting(&conn).ok();
         set_setting_conn(&conn, key, value_json)?;
+        let library_changed = get_library_source_setting(&conn).ok() != library_before;
         drop(conn);
+        if library_changed {
+            // The chapters read so far are other files now.
+            self.page_cache.clear();
+        }
         if key == "library_source_input" {
             // A folder that cannot be watched (gone, a network share) is not
             // an error for the setting; Refresh still works there.
@@ -560,15 +576,16 @@ impl ComicRdCore {
         sort_by: SortBy,
         sort_dir: SortDir,
     ) -> Result<Vec<RawComic>, String> {
-        let library_path = {
+        let root = {
             let conn = self
                 .conn
                 .lock()
                 .map_err(|_| "db lock poisoned".to_string())?;
-            get_library_source_setting(&conn)?
+            library_root(&conn)?
         };
-        let base = Path::new(&library_path);
-        if library_path.is_empty() || !base.exists() || !base.is_dir() {
+        let library_path = root.as_str();
+        let base = Path::new(library_path);
+        if !base.exists() || !base.is_dir() {
             return Ok(Vec::new());
         }
 
@@ -585,17 +602,9 @@ impl ComicRdCore {
                 None => true,
             };
             if needs_refresh {
-                let mut entries = WalkDir::new(base)
-                    .min_depth(1)
-                    .max_depth(1)
-                    .into_iter()
-                    .filter_map(|e| e.ok())
-                    .map(|e| e.into_path())
-                    .collect::<Vec<_>>();
-                entries.sort();
-                let shared = Arc::new(entries);
+                let shared = Arc::new(library_entries(base));
                 *cache_guard = Some(LibraryListCache {
-                    library_path: library_path.clone(),
+                    library_path: library_path.to_string(),
                     entries: Arc::clone(&shared),
                     total_size_bytes: 0,
                     comic_count: 0,
@@ -613,7 +622,7 @@ impl ComicRdCore {
                 .lock()
                 .map_err(|_| "db lock poisoned".to_string())?;
             let mut comics = Vec::new();
-            comics_from_fs_entries(&conn, &library_path, &entries, &mut comics)?;
+            comics_from_fs_entries(&conn, &root, &entries, &mut comics)?;
             comics
         };
         let total_size_bytes: i64 = comics.iter().map(|c| c.size_bytes).sum();
@@ -709,36 +718,56 @@ impl ComicRdCore {
     }
 
     fn scan_libraries_now(&self) -> Result<ScanSummary, String> {
-        let libraries = {
+        let (mut libraries, current) = {
             let conn = self
                 .conn
                 .lock()
                 .map_err(|_| "db lock poisoned".to_string())?;
-            list_libraries_conn(&conn)?
+            (list_libraries_conn(&conn)?, library_root(&conn).ok())
         };
+        // A comic that two library folders have is one comic to the database:
+        // it is scanned in the first of them, and the folder in use comes
+        // first. Chapters only the other folder has would else show up in it.
+        libraries.sort_by_key(|lib| {
+            !current
+                .as_ref()
+                .is_some_and(|root| root.is_same_folder(&lib.path))
+        });
 
-        let mut library_entries = Vec::new();
+        // Comics whose name is gone, for the scan to find under a new one. All
+        // looked up here: a scan of a new library asks for every comic in it.
+        let mut missing = MissingComics::default();
+        if let Some(names) = names_at_hand(&available_library_roots(&libraries, current)) {
+            let conn = self
+                .conn
+                .lock()
+                .map_err(|_| "db lock poisoned".to_string())?;
+            missing = MissingComics::find(&conn, &names)?;
+        }
+
+        let mut scanned_libraries = Vec::new();
         let mut total_entries = 0usize;
+        let mut seen = std::collections::HashSet::new();
 
         for lib in libraries {
             if self.cancel_token.load(Ordering::SeqCst) {
                 break;
             }
-            let base = Path::new(&lib.path);
+            let Some(root) = LibraryRoot::new(lib.path) else {
+                continue;
+            };
+            let base = Path::new(root.as_str());
             if !base.exists() || !base.is_dir() {
                 continue;
             }
 
-            let mut entries = WalkDir::new(base)
-                .min_depth(1)
-                .max_depth(1)
-                .into_iter()
-                .filter_map(|e| e.ok())
-                .map(|e| e.into_path())
-                .collect::<Vec<_>>();
-            entries.sort();
+            let mut entries = library_entries(base);
+            entries.retain(|entry| {
+                root.key_of(&entry.to_string_lossy())
+                    .is_some_and(|key| seen.insert(key))
+            });
             total_entries += entries.len();
-            library_entries.push((lib.id, lib.path, entries));
+            scanned_libraries.push((lib.id, root, entries));
         }
 
         let mut processed_entries = 0usize;
@@ -751,7 +780,7 @@ impl ComicRdCore {
             current_path: String::new(),
         }));
 
-        'libraries: for (lib_id, _, entries) in library_entries {
+        'libraries: for (lib_id, root, entries) in scanned_libraries {
             for entry in &entries {
                 if self.cancel_token.load(Ordering::SeqCst) {
                     break 'libraries;
@@ -760,7 +789,7 @@ impl ComicRdCore {
                 // runs lock-free so the UI's DB calls interleave with the
                 // scan; the DB is locked only for the batched snapshot
                 // lookup and the short per-entry transaction.
-                let Some(plan) = ScanEntryPlan::from_entry(entry) else {
+                let Some(plan) = ScanEntryPlan::from_entry(&root, entry) else {
                     continue;
                 };
                 let snapshots = {
@@ -768,7 +797,7 @@ impl ComicRdCore {
                         .conn
                         .lock()
                         .map_err(|_| "db lock poisoned".to_string())?;
-                    chapter_snapshots_by_source_paths(&conn, &plan.chapter_paths())?
+                    chapter_snapshots(&conn, &plan.chapter_keys())?
                 };
                 let measured_sizes = plan.measure_changed_sizes(&snapshots);
                 let (entry_comics, entry_chapters) = {
@@ -776,10 +805,18 @@ impl ComicRdCore {
                         .conn
                         .lock()
                         .map_err(|_| "db lock poisoned".to_string())?;
-                    apply_scan_entry(&mut conn, lib_id, &plan, &snapshots, &measured_sizes)?
+                    apply_scan_entry(
+                        &mut conn,
+                        lib_id,
+                        &plan,
+                        &snapshots,
+                        &measured_sizes,
+                        &mut missing,
+                    )?
                 };
                 // Metadata never fails a scan.
-                let _ = self.refresh_comic_info_with(plan.source_path(), &plan.chapter_paths());
+                let _ =
+                    self.refresh_comic_info_with(&root, plan.source_path(), &plan.chapter_paths());
                 comic_count += entry_comics;
                 chapter_count += entry_chapters;
                 processed_entries += 1;
@@ -900,53 +937,158 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
+        // A comic outside the library is still listed, with nothing stored.
+        let root = library_root(&conn).ok();
         let mut chapters =
-            list_comic_chapters_raw_conn_with_discovered(&conn, comic_source_path, &discovered)?;
+            list_comic_chapters_raw_conn_with_discovered(&conn, root.as_ref(), &discovered)?;
         // Number-only file names take their ComicInfo.xml title once read.
-        let paths = chapters
-            .iter()
-            .map(|chapter| chapter.source_path.clone())
-            .collect::<Vec<_>>();
-        let infos = load_comic_infos(&conn, &paths)?;
-        for chapter in &mut chapters {
-            if let Some(info) = infos.get(&chapter.source_path) {
-                chapter.title = chapter_display_title(&chapter.title, Some(info));
-            }
+        if let Some(root) = &root {
+            retitle_from_comic_info(&conn, root, &mut chapters, |chapter| {
+                (&chapter.source_path, &mut chapter.title)
+            })?;
         }
         Ok(chapters)
     }
 
-    /// Reads the ComicInfo.xml of a comic and its chapters where it changed
-    /// since last time (one small read per changed source, outside the DB
-    /// lock) and updates what the comic page and the genre filter show.
-    /// Returns whether anything shown changed.
+    /// Brings what is stored about a comic in line with its files when its
+    /// page is visited. Returns whether anything shown changed, in the chapter
+    /// list as well.
+    ///
+    /// A comic or chapter that was renamed gets its progress and marks back
+    /// first (see relink.rs). Then the ComicInfo.xml of the comic and its
+    /// chapters is read where it changed since last time (one small read per
+    /// changed source, outside the DB lock), for the comic page and the genre
+    /// filter.
     pub fn refresh_comic_info(&self, comic_source_path: &str) -> Result<bool, String> {
+        let root = {
+            let conn = self
+                .conn
+                .lock()
+                .map_err(|_| "db lock poisoned".to_string())?;
+            library_root(&conn).ok()
+        };
+        // Nothing is stored about a comic outside the library.
+        let Some(root) = root.filter(|root| root.key_of(comic_source_path).is_some()) else {
+            return Ok(false);
+        };
         let chapters = match self.get_cached_chapter_discovery(comic_source_path) {
             Some(cached) => cached,
             None => discover_chapter_entries_for_comic(comic_source_path)?,
         };
+        // Before the metadata, which is stored by name as well: what was read
+        // under the old name is still good.
+        let renamed = self.relink_visited_comic(&root, comic_source_path, &chapters)?;
         let chapter_paths = chapters
             .into_iter()
             .map(|(_, path, _, _)| path)
             .collect::<Vec<_>>();
-        self.refresh_comic_info_with(comic_source_path, &chapter_paths)
+        let changed = self.refresh_comic_info_with(&root, comic_source_path, &chapter_paths);
+        // The progress moved whether or not the metadata could be read.
+        if renamed {
+            return Ok(true);
+        }
+        changed
+    }
+
+    /// Looks for a visited comic, and for chapters of it, under an older name
+    /// and renames those rows. Nothing is written for a comic that is new.
+    ///
+    /// For a comic that is known and has all its chapters this is a lookup of
+    /// its rows and nothing on disk but a `stat` of the comic. The library
+    /// folders are only listed for a comic without a row, and files only
+    /// measured when they could be ones that are gone; neither happens under
+    /// the DB lock.
+    fn relink_visited_comic(
+        &self,
+        root: &LibraryRoot,
+        comic_source_path: &str,
+        discovered: &[(String, String, String, i64)],
+    ) -> Result<bool, String> {
+        let comic = root.require_key(comic_source_path)?;
+        let chapters = discovered
+            .iter()
+            .map(|entry| Ok((root.require_key(&entry.1)?, entry)))
+            .collect::<Result<Vec<_>, String>>()?;
+        let chapter_keys = chapters
+            .iter()
+            .map(|(key, _)| key.clone())
+            .collect::<Vec<_>>();
+        let (stored, libraries) = {
+            let conn = self
+                .conn
+                .lock()
+                .map_err(|_| "db lock poisoned".to_string())?;
+            let stored = stored_chapters(&conn, &comic)?;
+            let libraries = match stored {
+                Some(_) => Vec::new(),
+                None => list_libraries_conn(&conn)?,
+            };
+            (stored, libraries)
+        };
+        let mut missing = MissingComics::default();
+        if stored.is_none() {
+            let folders = available_library_roots(&libraries, Some(root.clone()));
+            if let Some(names) = names_at_hand(&folders) {
+                let conn = self
+                    .conn
+                    .lock()
+                    .map_err(|_| "db lock poisoned".to_string())?;
+                missing = MissingComics::find(&conn, &names)?;
+            }
+        }
+        let comic_source = Path::new(comic_source_path);
+        let source_type = source_type_for_path(comic_source);
+        let mut measured = HashMap::new();
+        let renames = Renames::find(
+            &comic,
+            &source_type,
+            &chapter_keys,
+            stored,
+            &mut missing,
+            &mut |key| measure_once(&mut measured, root, key),
+        );
+        if renames.is_empty() {
+            return Ok(false);
+        }
+
+        let title = comic_title_for_path(comic_source);
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| "db lock poisoned".to_string())?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("failed starting rename transaction: {e}"))?;
+        let renamed = renames.apply(&tx, &comic)?;
+        if renamed {
+            update_stored_names(&tx, &comic, &title, &source_type, &chapters)?;
+        }
+        tx.commit()
+            .map_err(|e| format!("failed saving renamed comic: {e}"))?;
+        drop(conn);
+        if renamed {
+            // The listing carries the read counts.
+            self.clear_library_list_cache();
+        }
+        Ok(renamed)
     }
 
     fn refresh_comic_info_with(
         &self,
+        root: &LibraryRoot,
         comic_source_path: &str,
         chapter_paths: &[String],
     ) -> Result<bool, String> {
+        let comic = root.require_key(comic_source_path)?;
+        let chapters = chapter_paths
+            .iter()
+            .map(|path| root.require_key(path))
+            .collect::<Result<Vec<_>, _>>()?;
         // A folder comic may carry its own ComicInfo.xml; an archive comic is
         // its own (only) chapter.
-        let mut sources = vec![comic_source_path.to_string()];
+        let mut sources = vec![comic.clone()];
         if Path::new(comic_source_path).is_dir() {
-            sources.extend(
-                chapter_paths
-                    .iter()
-                    .filter(|path| path.as_str() != comic_source_path)
-                    .cloned(),
-            );
+            sources.extend(chapters.iter().filter(|key| **key != comic).cloned());
         }
         let stored = {
             let conn = self
@@ -958,9 +1100,10 @@ impl ComicRdCore {
         let read = sources
             .iter()
             .filter_map(|source| {
-                let modified = file_modified_ts(Path::new(source));
+                let path = root.path_of(source);
+                let modified = file_modified_ts(Path::new(&path));
                 (stored.get(source) != Some(&modified)).then(|| {
-                    let info = comic_info_bytes(Path::new(source))
+                    let info = comic_info_bytes(Path::new(&path))
                         .and_then(|bytes| parse_comic_info(&bytes));
                     (source.clone(), modified, info)
                 })
@@ -985,12 +1128,12 @@ impl ComicRdCore {
             store_comic_info(&tx, source, *modified, info.as_ref())?;
         }
         let infos = load_comic_infos(&tx, &sources)?;
-        let own = infos.get(comic_source_path);
-        let first_chapter = chapter_paths.iter().find_map(|path| infos.get(path));
+        let own = infos.get(&comic);
+        let first_chapter = chapters.iter().find_map(|key| infos.get(key));
         let meta = merge_comic_meta(own, first_chapter);
-        let meta_changed = load_comic_meta(&tx, comic_source_path)? != meta;
+        let meta_changed = load_comic_meta(&tx, &comic)? != meta;
         if meta_changed {
-            store_comic_meta(&tx, comic_source_path, meta.as_ref())?;
+            store_comic_meta(&tx, &comic, meta.as_ref())?;
         }
         tx.commit()
             .map_err(|e| format!("failed saving comic info: {e}"))?;
@@ -1008,7 +1151,10 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        load_comic_meta(&conn, comic_source_path)
+        match stored_key(&conn, comic_source_path) {
+            Some(comic) => load_comic_meta(&conn, &comic),
+            None => Ok(None),
+        }
     }
 
     pub fn open_chapter_for_reading(&self, payload: OpenChapterPayload) -> Result<i64, String> {
@@ -1034,7 +1180,7 @@ impl ComicRdCore {
                 .conn
                 .lock()
                 .map_err(|_| "db lock poisoned".to_string())?;
-            chapter_pages_row(&conn, chapter_id)?
+            chapter_pages_row(&conn, &library_root(&conn)?, chapter_id)?
         };
         let (source_path, source_type) = (row.source_path.as_str(), row.source_type.as_str());
         // The list stored last time is good while the source still looks the
@@ -1083,14 +1229,12 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        let mut context = get_chapter_context_conn(&conn, chapter_id)?;
+        let root = library_root(&conn)?;
+        let mut context = get_chapter_context_conn(&conn, &root, chapter_id)?;
         // The reader's title matches the chapter list's.
-        if let Some(context) = context.as_mut() {
-            let paths = [context.chapter_source_path.clone()];
-            if let Some(info) = load_comic_infos(&conn, &paths)?.get(&paths[0]) {
-                context.title = chapter_display_title(&context.title, Some(info));
-            }
-        }
+        retitle_from_comic_info(&conn, &root, context.as_mut_slice(), |context| {
+            (&context.chapter_source_path, &mut context.title)
+        })?;
         Ok(context)
     }
 
@@ -1138,32 +1282,22 @@ impl ComicRdCore {
         render_page_tile_conn(&self.page_cache, &source_path, &source_type, payload)
     }
 
-    /// [`Self::render_page_tile`] as pixels scaled down to at most
-    /// `max_width` x `max_height` (the size on screen), without encoding them
-    /// again. The caller owns the result; nothing is cached.
-    pub fn render_page_tile_pixels(
-        &self,
-        payload: RenderPageTilePayload,
-        max_width: u32,
-        max_height: u32,
-    ) -> Result<TilePixels, String> {
-        if !self.page_cache.is_chapter_open(payload.chapter_id) {
-            return Err("chapter is no longer open in the reader".to_string());
-        }
+    /// The file of one page as it is in the chapter, for a UI that plays
+    /// animations itself. Nothing is cached here.
+    pub fn read_page(&self, chapter_id: i64, page_index: usize) -> Result<Vec<u8>, String> {
         let (source_path, source_type) = {
             let conn = self
                 .conn
                 .lock()
                 .map_err(|_| "db lock poisoned".to_string())?;
-            chapter_source(&conn, payload.chapter_id)?
+            chapter_source(&conn, chapter_id)?
         };
-        render_page_tile_pixels_conn(
+        read_page_conn(
             &self.page_cache,
             &source_path,
             &source_type,
-            &payload,
-            max_width,
-            max_height,
+            chapter_id,
+            page_index,
         )
     }
 
@@ -1242,6 +1376,11 @@ impl ComicRdCore {
     #[doc(hidden)]
     pub fn cache_stats_for_test(&self) -> CacheStats {
         self.page_cache.stats()
+    }
+
+    #[doc(hidden)]
+    pub fn key_migration_for_test(&self) -> Option<&KeyMigrationReport> {
+        self.key_migration.as_ref()
     }
 
     pub fn purge_caches(&self) {
@@ -1353,11 +1492,14 @@ impl ComicRdCore {
             .transaction()
             .map_err(|e| format!("failed starting mark transaction: {e}"))?;
         let stored = upsert_comic_and_chapters(&tx, comic_source_path)?;
-        let wanted: std::collections::HashSet<&str> =
-            chapter_source_paths.iter().map(String::as_str).collect();
+        let root = library_root(&tx)?;
+        let wanted: std::collections::HashSet<Key> = chapter_source_paths
+            .iter()
+            .filter_map(|path| root.key_of(path))
+            .collect();
         let chapters = stored
             .iter()
-            .filter(|chapter| wanted.contains(chapter.source_path.as_str()))
+            .filter(|chapter| wanted.contains(&chapter.key))
             .map(|chapter| (chapter.id, chapter.page_count))
             .collect::<Vec<_>>();
         set_chapters_read_conn(&tx, &chapters, read)?;
@@ -1375,7 +1517,10 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        reset_comic_progress_conn(&conn, comic_source_path)?;
+        let Some(comic) = stored_key(&conn, comic_source_path) else {
+            return Ok(());
+        };
+        reset_comic_progress_conn(&conn, &comic)?;
         drop(conn);
         self.clear_library_list_cache();
         Ok(())
@@ -1403,7 +1548,10 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        list_favorites_conn(&conn)
+        match library_root(&conn) {
+            Ok(root) => list_favorites_conn(&conn, &root),
+            Err(_) => Ok(Vec::new()),
+        }
     }
 
     pub fn add_favorite(&self, comic_source_path: &str) -> Result<i64, String> {
@@ -1411,7 +1559,8 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        let id = add_favorite_conn(&conn, comic_source_path)?;
+        let comic = library_root(&conn)?.require_key(comic_source_path)?;
+        let id = add_favorite_conn(&conn, &comic)?;
         Ok(id)
     }
 
@@ -1420,8 +1569,10 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        remove_favorite_conn(&conn, comic_source_path)?;
-        Ok(())
+        match stored_key(&conn, comic_source_path) {
+            Some(comic) => remove_favorite_conn(&conn, &comic),
+            None => Ok(()),
+        }
     }
 
     pub fn is_favorited(&self, comic_source_path: &str) -> Result<bool, String> {
@@ -1429,7 +1580,10 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        is_favorited_conn(&conn, comic_source_path)
+        match stored_key(&conn, comic_source_path) {
+            Some(comic) => is_favorited_conn(&conn, &comic),
+            None => Ok(false),
+        }
     }
 
     pub fn add_bookmark(
@@ -1441,7 +1595,12 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        add_bookmark_conn(&conn, chapter_source_path, comic_source_path)
+        let root = library_root(&conn)?;
+        add_bookmark_conn(
+            &conn,
+            &root.require_key(chapter_source_path)?,
+            &root.require_key(comic_source_path)?,
+        )
     }
 
     pub fn remove_bookmark(&self, chapter_source_path: &str) -> Result<(), String> {
@@ -1449,7 +1608,10 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        remove_bookmark_conn(&conn, chapter_source_path)
+        match stored_key(&conn, chapter_source_path) {
+            Some(chapter) => remove_bookmark_conn(&conn, &chapter),
+            None => Ok(()),
+        }
     }
 
     pub fn list_bookmarks(&self, comic_source_path: &str) -> Result<Vec<String>, String> {
@@ -1457,7 +1619,13 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        list_bookmarks_conn(&conn, comic_source_path)
+        let Ok(root) = library_root(&conn) else {
+            return Ok(Vec::new());
+        };
+        match root.key_of(comic_source_path) {
+            Some(comic) => list_bookmarks_conn(&conn, &root, &comic),
+            None => Ok(Vec::new()),
+        }
     }
 
     pub fn list_reading_history(&self) -> Result<Vec<ReadingHistoryEntry>, String> {
@@ -1465,17 +1633,13 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        let mut history = list_reading_history_conn(&conn)?;
-        let paths = history
-            .iter()
-            .map(|entry| entry.chapter_source_path.clone())
-            .collect::<Vec<_>>();
-        let infos = load_comic_infos(&conn, &paths)?;
-        for entry in &mut history {
-            if let Some(info) = infos.get(&entry.chapter_source_path) {
-                entry.chapter_title = chapter_display_title(&entry.chapter_title, Some(info));
-            }
-        }
+        let Ok(root) = library_root(&conn) else {
+            return Ok(Vec::new());
+        };
+        let mut history = list_reading_history_conn(&conn, &root)?;
+        retitle_from_comic_info(&conn, &root, &mut history, |entry| {
+            (&entry.chapter_source_path, &mut entry.chapter_title)
+        })?;
         Ok(history)
     }
 
@@ -1484,7 +1648,10 @@ impl ComicRdCore {
             .conn
             .lock()
             .map_err(|_| "db lock poisoned".to_string())?;
-        list_comics_with_progress_conn(&conn)
+        match library_root(&conn) {
+            Ok(root) => list_comics_with_progress_conn(&conn, &root),
+            Err(_) => Ok(Vec::new()),
+        }
     }
 
     pub fn export_database_backup(&self, output_path: impl AsRef<Path>) -> Result<(), String> {
@@ -1536,16 +1703,44 @@ impl ComicRdCore {
             return Err("backup file not found".to_string());
         }
 
-        let temp_dir = std::env::temp_dir().join(format!("comicrd-import-{}", now_ts()));
-        fs::create_dir_all(&temp_dir).map_err(|e| format!("failed creating temp dir: {e}"))?;
         let db_bytes = if is_zip_file(input_path) {
             extract_db_from_zip(input_path)?
         } else {
             fs::read(input_path).map_err(|e| format!("failed reading backup file: {e}"))?
         };
-        let temp_db_path = temp_dir.join("comicrd.db");
-        fs::write(&temp_db_path, &db_bytes).map_err(|e| format!("failed writing temp db: {e}"))?;
+        let local_library = {
+            let conn = self
+                .conn
+                .lock()
+                .map_err(|_| "db lock poisoned".to_string())?;
+            get_library_source_setting(&conn).ok()
+        };
+        // A backup that cannot be read or brought up to date fails on a copy
+        // next to the database, before the database itself is touched.
+        let staged_path = self.db_path.with_extension("db.importing");
+        remove_sqlite_sidecars(&staged_path);
+        let imported = fs::write(&staged_path, &db_bytes)
+            .map_err(|e| format!("failed writing temp db: {e}"))
+            .and_then(|()| prepare_imported_database(&staged_path, local_library.as_deref()))
+            .and_then(|()| self.replace_database(&staged_path));
+        if imported.is_err() {
+            remove_sqlite_sidecars(&staged_path);
+            let _ = fs::remove_file(&staged_path);
+        }
+        imported?;
 
+        // Everything in memory is about the database from before: its chapter
+        // ids, and its library folder.
+        self.clear_library_list_cache();
+        self.clear_chapter_discovery_cache();
+        self.page_cache.clear();
+        let _ = self.restart_library_watch();
+        Ok(())
+    }
+
+    /// Puts another database file in the place of the one in use, which is
+    /// kept as `comicrd.db.pre-import-<time>`.
+    fn replace_database(&self, new_db_path: &Path) -> Result<(), String> {
         let mut conn_guard = self
             .conn
             .lock()
@@ -1564,23 +1759,62 @@ impl ComicRdCore {
         let old_conn = std::mem::replace(&mut *conn_guard, replacement_conn);
         drop(old_conn);
 
-        if self.db_path.exists() {
-            fs::remove_file(&self.db_path)
-                .map_err(|e| format!("failed replacing database file: {e}"))?;
-        }
         remove_sqlite_sidecars(&self.db_path);
-
-        fs::copy(&temp_db_path, &self.db_path)
-            .map_err(|e| format!("failed importing backup file: {e}"))?;
-        let imported_conn = open_database_file(&self.db_path)
+        let replaced = fs::rename(new_db_path, &self.db_path)
+            .map_err(|e| format!("failed importing backup file: {e}"));
+        // The new file, or the one from before if it could not be replaced.
+        *conn_guard = open_database_file(&self.db_path)
             .map_err(|e| format!("failed opening imported db: {e}"))?;
-        run_migrations(&imported_conn)?;
-        *conn_guard = imported_conn;
-        self.clear_library_list_cache();
-        self.clear_chapter_discovery_cache();
-        let _ = fs::remove_dir_all(&temp_dir);
-        Ok(())
+        replaced
     }
+}
+
+/// Brings the database of a backup up to date, wherever it was made: the
+/// tables, the change from absolute paths to keys, and the library folder.
+fn prepare_imported_database(db_path: &Path, local_library: Option<&str>) -> Result<(), String> {
+    let mut conn =
+        open_database_file(db_path).map_err(|e| format!("failed opening imported db: {e}"))?;
+    run_migrations(&conn)?;
+    // No copy from before the change: the backup itself still is one.
+    migrate_to_keys(&mut conn, None)?;
+    // A backup from another PC names a folder of that PC. The library used
+    // here so far takes its place, with a row of its own so that a scan finds
+    // it; the comics in it match by key.
+    let has_library =
+        get_library_source_setting(&conn).is_ok_and(|folder| Path::new(&folder).is_dir());
+    if let Some(local) = local_library.filter(|local| !has_library && Path::new(local).is_dir()) {
+        let value = serde_json::to_string(local)
+            .map_err(|e| format!("failed writing library_source_input: {e}"))?;
+        set_setting_conn(&conn, "library_source_input", &value)?;
+        add_library_conn(&conn, local)?;
+    }
+    // Only the file itself is kept, not the log next to it.
+    write_log_to_file(&conn)?;
+    conn.close()
+        .map_err(|(_, e)| format!("failed closing imported db: {e}"))
+}
+
+/// Gives each listed chapter the title its ComicInfo.xml makes for it (see
+/// `chapter_display_title`). `path_and_title` points out the two fields.
+fn retitle_from_comic_info<T>(
+    conn: &Connection,
+    root: &LibraryRoot,
+    chapters: &mut [T],
+    path_and_title: impl Fn(&mut T) -> (&String, &mut String),
+) -> Result<(), String> {
+    let keys = chapters
+        .iter_mut()
+        .filter_map(|chapter| root.key_of(path_and_title(chapter).0))
+        .collect::<Vec<_>>();
+    let infos = load_comic_infos(conn, &keys)?;
+    for chapter in chapters {
+        let (path, title) = path_and_title(chapter);
+        let info = root.key_of(path).and_then(|key| infos.get(&key));
+        if info.is_some() {
+            *title = chapter_display_title(title, info);
+        }
+    }
+    Ok(())
 }
 
 fn is_zip_file(path: &Path) -> bool {

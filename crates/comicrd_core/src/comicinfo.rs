@@ -6,6 +6,8 @@ use std::collections::HashMap;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+use crate::keys::Key;
+
 /// One ComicInfo.xml, the fields ComicRD shows.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ComicInfo {
@@ -158,8 +160,8 @@ pub(crate) fn chapter_display_title(discovered: &str, info: Option<&ComicInfo>) 
 /// Stored modified times per source, for the sources that have a row.
 pub(crate) fn stored_info_times(
     conn: &Connection,
-    sources: &[String],
-) -> Result<HashMap<String, i64>, String> {
+    sources: &[Key],
+) -> Result<HashMap<Key, i64>, String> {
     let mut times = HashMap::with_capacity(sources.len());
     let mut stmt = conn
         .prepare("SELECT modified_at FROM comic_info WHERE source_path = ?1")
@@ -178,7 +180,7 @@ pub(crate) fn stored_info_times(
 
 pub(crate) fn store_comic_info(
     conn: &Connection,
-    source: &str,
+    source: &Key,
     modified_at: i64,
     info: Option<&ComicInfo>,
 ) -> Result<(), String> {
@@ -218,8 +220,8 @@ pub(crate) fn store_comic_info(
 /// The stored ComicInfo of each source that had one.
 pub(crate) fn load_comic_infos(
     conn: &Connection,
-    sources: &[String],
-) -> Result<HashMap<String, ComicInfo>, String> {
+    sources: &[Key],
+) -> Result<HashMap<Key, ComicInfo>, String> {
     let mut infos = HashMap::new();
     let mut stmt = conn
         .prepare(
@@ -256,13 +258,13 @@ pub(crate) fn load_comic_infos(
 
 pub(crate) fn store_comic_meta(
     conn: &Connection,
-    comic_path: &str,
+    comic: &Key,
     meta: Option<&ComicMeta>,
 ) -> Result<(), String> {
     let Some(meta) = meta else {
         conn.execute(
             "DELETE FROM comic_meta WHERE comic_path = ?1",
-            params![comic_path],
+            params![comic],
         )
         .map_err(|e| format!("failed clearing comic meta: {e}"))?;
         return Ok(());
@@ -279,7 +281,7 @@ pub(crate) fn store_comic_meta(
         year = excluded.year
       "#,
         params![
-            comic_path,
+            comic,
             meta.series,
             meta.summary,
             join_genres(&meta.genres),
@@ -295,14 +297,14 @@ pub(crate) fn store_comic_meta(
 
 pub(crate) fn load_comic_meta(
     conn: &Connection,
-    comic_path: &str,
+    comic: &Key,
 ) -> Result<Option<ComicMeta>, String> {
     conn.query_row(
         r#"
       SELECT series, summary, genres, writer, artist, publisher, year
       FROM comic_meta WHERE comic_path = ?1
       "#,
-        params![comic_path],
+        params![comic],
         |row| {
             Ok(ComicMeta {
                 series: row.get(0)?,
@@ -322,21 +324,21 @@ pub(crate) fn load_comic_meta(
 /// Genres of each listed comic that has any (for the library's filter).
 pub(crate) fn load_genres(
     conn: &Connection,
-    comic_paths: &[String],
-) -> Result<HashMap<String, Vec<String>>, String> {
+    comics: &[Key],
+) -> Result<HashMap<Key, Vec<String>>, String> {
     let mut genres = HashMap::new();
     let mut stmt = conn
         .prepare("SELECT genres FROM comic_meta WHERE comic_path = ?1")
         .map_err(|e| format!("failed preparing genre query: {e}"))?;
-    for path in comic_paths {
+    for comic in comics {
         let found = stmt
-            .query_row(params![path], |row| row.get::<_, Option<String>>(0))
+            .query_row(params![comic], |row| row.get::<_, Option<String>>(0))
             .optional()
             .map_err(|e| format!("failed reading genres: {e}"))?
             .flatten();
         let list = split_genres(found);
         if !list.is_empty() {
-            genres.insert(path.clone(), list);
+            genres.insert(comic.clone(), list);
         }
     }
     Ok(genres)

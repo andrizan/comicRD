@@ -4,6 +4,7 @@ use rusqlite::{params, Connection};
 
 use crate::chapter::comic_title_for_path;
 use crate::database::now_ts;
+use crate::keys::{Key, LibraryRoot};
 use crate::{
     PageBookmark, Favorite, ReadingHistoryEntry, ReadingProgress, SavePageBookmarkPayload,
     SaveProgressPayload,
@@ -118,7 +119,10 @@ pub(crate) fn list_page_bookmarks_conn(
         .map_err(|e| format!("failed collecting bookmarks: {e}"))
 }
 
-pub(crate) fn list_favorites_conn(conn: &Connection) -> Result<Vec<Favorite>, String> {
+pub(crate) fn list_favorites_conn(
+    conn: &Connection,
+    root: &LibraryRoot,
+) -> Result<Vec<Favorite>, String> {
     let mut stmt = conn
         .prepare(
             r#"
@@ -133,7 +137,7 @@ pub(crate) fn list_favorites_conn(conn: &Connection) -> Result<Vec<Favorite>, St
         .query_map([], |row| {
             Ok(Favorite {
                 id: row.get(0)?,
-                comic_source_path: row.get(1)?,
+                comic_source_path: root.path_of(&row.get(1)?),
                 comic_title: row.get(2)?,
                 created_at: row.get(3)?,
             })
@@ -153,11 +157,11 @@ pub(crate) fn list_favorites_conn(conn: &Connection) -> Result<Vec<Favorite>, St
 
 pub(crate) fn add_favorite_conn(
     conn: &Connection,
-    comic_source_path: &str,
+    comic: &Key,
 ) -> Result<i64, String> {
     conn.execute(
         "INSERT OR IGNORE INTO favorites (comic_source_path, created_at) VALUES (?1, ?2)",
-        params![comic_source_path, now_ts()],
+        params![comic, now_ts()],
     )
     .map_err(|e| format!("failed adding favorite: {e}"))?;
     Ok(conn.last_insert_rowid())
@@ -165,11 +169,11 @@ pub(crate) fn add_favorite_conn(
 
 pub(crate) fn remove_favorite_conn(
     conn: &Connection,
-    comic_source_path: &str,
+    comic: &Key,
 ) -> Result<(), String> {
     conn.execute(
         "DELETE FROM favorites WHERE comic_source_path = ?1",
-        params![comic_source_path],
+        params![comic],
     )
     .map_err(|e| format!("failed removing favorite: {e}"))?;
     Ok(())
@@ -177,11 +181,11 @@ pub(crate) fn remove_favorite_conn(
 
 pub(crate) fn is_favorited_conn(
     conn: &Connection,
-    comic_source_path: &str,
+    comic: &Key,
 ) -> Result<bool, String> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM favorites WHERE comic_source_path = ?1)",
-        params![comic_source_path],
+        params![comic],
         |row| row.get(0),
     )
     .map_err(|e| format!("failed checking favorite: {e}"))
@@ -189,12 +193,12 @@ pub(crate) fn is_favorited_conn(
 
 pub(crate) fn add_bookmark_conn(
     conn: &Connection,
-    chapter_source_path: &str,
-    comic_source_path: &str,
+    chapter: &Key,
+    comic: &Key,
 ) -> Result<i64, String> {
     conn.execute(
         "INSERT OR IGNORE INTO bookmarks (chapter_source_path, comic_source_path, created_at) VALUES (?1, ?2, ?3)",
-        params![chapter_source_path, comic_source_path, now_ts()],
+        params![chapter, comic, now_ts()],
     )
     .map_err(|e| format!("failed adding bookmark: {e}"))?;
     Ok(conn.last_insert_rowid())
@@ -219,11 +223,11 @@ pub(crate) fn bookmark_chapter_by_id_conn(
 
 pub(crate) fn remove_bookmark_conn(
     conn: &Connection,
-    chapter_source_path: &str,
+    chapter: &Key,
 ) -> Result<(), String> {
     conn.execute(
         "DELETE FROM bookmarks WHERE chapter_source_path = ?1",
-        params![chapter_source_path],
+        params![chapter],
     )
     .map_err(|e| format!("failed removing bookmark: {e}"))?;
     Ok(())
@@ -231,7 +235,8 @@ pub(crate) fn remove_bookmark_conn(
 
 pub(crate) fn list_bookmarks_conn(
     conn: &Connection,
-    comic_source_path: &str,
+    root: &LibraryRoot,
+    comic: &Key,
 ) -> Result<Vec<String>, String> {
     let mut stmt = conn
         .prepare(
@@ -239,7 +244,7 @@ pub(crate) fn list_bookmarks_conn(
         )
         .map_err(|e| format!("failed preparing list bookmarks: {e}"))?;
     let rows = stmt
-        .query_map(params![comic_source_path], |row| row.get(0))
+        .query_map(params![comic], |row| Ok(root.path_of(&row.get(0)?)))
         .map_err(|e| format!("failed listing bookmarks: {e}"))?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("failed reading bookmark row: {e}"))
@@ -247,6 +252,7 @@ pub(crate) fn list_bookmarks_conn(
 
 pub(crate) fn list_reading_history_conn(
     conn: &Connection,
+    root: &LibraryRoot,
 ) -> Result<Vec<ReadingHistoryEntry>, String> {
     let mut stmt = conn
         .prepare(
@@ -286,10 +292,10 @@ pub(crate) fn list_reading_history_conn(
     let rows = stmt
         .query_map([], |row| {
             Ok(ReadingHistoryEntry {
-                comic_source_path: row.get(0)?,
+                comic_source_path: root.path_of(&row.get(0)?),
                 comic_title: row.get(1)?,
                 chapter_title: row.get(2)?,
-                chapter_source_path: row.get(3)?,
+                chapter_source_path: root.path_of(&row.get(3)?),
                 chapter_id: row.get(4)?,
                 last_page: row.get(5)?,
                 total_pages: row.get(6)?,
@@ -302,7 +308,10 @@ pub(crate) fn list_reading_history_conn(
         .map_err(|e| format!("failed collecting reading history: {e}"))
 }
 
-pub(crate) fn list_comics_with_progress_conn(conn: &Connection) -> Result<Vec<String>, String> {
+pub(crate) fn list_comics_with_progress_conn(
+    conn: &Connection,
+    root: &LibraryRoot,
+) -> Result<Vec<String>, String> {
     let mut stmt = conn
         .prepare(
             r#"
@@ -314,7 +323,7 @@ pub(crate) fn list_comics_with_progress_conn(conn: &Connection) -> Result<Vec<St
         )
         .map_err(|e| format!("failed preparing comics-with-progress query: {e}"))?;
     let rows = stmt
-        .query_map([], |row| row.get::<_, String>(0))
+        .query_map([], |row| Ok(root.path_of(&row.get(0)?)))
         .map_err(|e| format!("failed querying comics with progress: {e}"))?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("failed collecting comics with progress: {e}"))
@@ -363,7 +372,7 @@ pub(crate) fn set_chapters_read_conn(
 /// "Continue" starts from the first chapter again.
 pub(crate) fn reset_comic_progress_conn(
     conn: &Connection,
-    comic_source_path: &str,
+    comic: &Key,
 ) -> Result<(), String> {
     conn.execute(
         r#"
@@ -374,7 +383,7 @@ pub(crate) fn reset_comic_progress_conn(
         WHERE c.source_path = ?1
       )
       "#,
-        params![comic_source_path],
+        params![comic],
     )
     .map_err(|e| format!("failed resetting comic progress: {e}"))?;
     Ok(())

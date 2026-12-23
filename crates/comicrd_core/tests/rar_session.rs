@@ -102,3 +102,29 @@ fn cbr_session_survives_partial_evict() {
     core.evict_chapter_pages(chapter_id, vec![0]);
     assert_eq!(session_dirs(&app_data).len(), 1);
 }
+
+#[test]
+fn cbr_session_goes_when_the_library_folder_changes() {
+    let (temp, core, chapter_id, app_data) = open_cbr_chapter();
+    core.get_chapter_pages(chapter_id).expect("pages");
+    assert_eq!(session_dirs(&app_data).len(), 1);
+
+    // Selecting the same folder again leaves the pages being read alone.
+    let select = |folder: &str| {
+        core.set_setting(
+            "library_source_input",
+            &serde_json::to_string(&temp.path().join(folder)).unwrap(),
+        )
+        .expect("set library source");
+    };
+    select("library");
+    assert_eq!(session_dirs(&app_data).len(), 1);
+
+    let moved = temp.path().join("moved");
+    fs::rename(temp.path().join("library"), &moved).expect("move library");
+    select("moved");
+    assert!(session_dirs(&app_data).is_empty());
+    // The same chapter, read from its new place.
+    core.get_chapter_pages(chapter_id).expect("pages again");
+    assert_eq!(session_dirs(&app_data).len(), 1);
+}

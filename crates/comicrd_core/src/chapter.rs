@@ -7,9 +7,12 @@ use unrar::Archive;
 use walkdir::WalkDir;
 use zip::ZipArchive;
 
-use crate::database::{file_modified_ts, get_library_source_setting, now_ts};
+use crate::database::{file_modified_ts, library_root, now_ts, stored_key};
 use crate::{ChapterContext, OpenChapterPayload, PageInfo, RawChapter};
 use crate::image_pipeline::tile_layout_for_dimensions;
+use crate::keys::{Key, LibraryRoot};
+use crate::library::{available_library_roots, list_libraries_conn};
+use crate::relink::{names_at_hand, stored_chapters, MissingComics, Renames};
 
 pub(crate) fn ext_eq(path: &Path, target: &str) -> bool {
     path.extension()
@@ -63,13 +66,13 @@ pub(crate) fn upsert_comic(
     conn: &Connection,
     library_id: i64,
     title: &str,
-    source_path: &str,
+    key: &Key,
     source_type: &str,
     date_modified: i64,
 ) -> Result<i64, String> {
     if let Ok(id) = conn.query_row(
         "SELECT id FROM comics WHERE source_path = ?1 LIMIT 1",
-        params![source_path],
+        params![key],
         |row| row.get::<_, i64>(0),
     ) {
         conn.execute(
@@ -89,7 +92,7 @@ pub(crate) fn upsert_comic(
       INSERT INTO comics (library_id, title, source_path, source_type, date_modified)
       VALUES (?1, ?2, ?3, ?4, ?5)
       "#,
-        params![library_id, title, source_path, source_type, date_modified],
+        params![library_id, title, key, source_type, date_modified],
     )
     .map_err(|e| format!("failed inserting comic: {e}"))?;
     Ok(conn.last_insert_rowid())
@@ -99,7 +102,7 @@ pub(crate) struct ChapterUpsert<'a> {
     pub(crate) comic_id: i64,
     pub(crate) title: &'a str,
     pub(crate) chapter_index: i64,
-    pub(crate) source_path: &'a str,
+    pub(crate) key: &'a Key,
     pub(crate) source_type: &'a str,
     pub(crate) page_count: usize,
     pub(crate) date_modified: i64,
@@ -109,7 +112,7 @@ pub(crate) struct ChapterUpsert<'a> {
 pub(crate) fn upsert_chapter(conn: &Connection, params: ChapterUpsert<'_>) -> Result<i64, String> {
     if let Ok(id) = conn.query_row(
         "SELECT id FROM chapters WHERE source_path = ?1 LIMIT 1",
-        params![params.source_path],
+        params![params.key],
         |row| row.get::<_, i64>(0),
     ) {
         conn.execute(
@@ -122,7 +125,7 @@ pub(crate) fn upsert_chapter(conn: &Connection, params: ChapterUpsert<'_>) -> Re
                 params.comic_id,
                 params.title,
                 params.chapter_index,
-                params.source_path,
+                params.key,
                 params.source_type,
                 params.page_count as i64,
                 params.date_modified,
@@ -151,7 +154,7 @@ pub(crate) fn upsert_chapter(conn: &Connection, params: ChapterUpsert<'_>) -> Re
             params.comic_id,
             params.title,
             params.chapter_index,
-            params.source_path,
+            params.key,
             params.source_type,
             params.page_count as i64,
             params.date_modified,
@@ -162,13 +165,13 @@ pub(crate) fn upsert_chapter(conn: &Connection, params: ChapterUpsert<'_>) -> Re
     Ok(conn.last_insert_rowid())
 }
 
-pub(crate) fn chapter_snapshot_by_source_path(
+pub(crate) fn chapter_snapshot(
     conn: &Connection,
-    source_path: &str,
+    key: &Key,
 ) -> Result<Option<(i64, i64, i64, i64)>, String> {
     conn.query_row(
         "SELECT page_count, date_modified, size_bytes, chapter_index FROM chapters WHERE source_path = ?1",
-        params![source_path],
+        params![key],
         |row| {
             Ok((
                 row.get::<_, i64>(0)?,
@@ -892,19 +895,22 @@ pub(crate) fn discover_chapter_entries_for_comic(
     Err("invalid comic source".to_string())
 }
 
+/// The chapters found on disk with what is stored about them: nothing when
+/// they are not in the library in use (`root`), or there is none.
 pub(crate) fn list_comic_chapters_raw_conn_with_discovered(
     conn: &Connection,
-    _comic_source_path: &str,
+    root: Option<&LibraryRoot>,
     discovered: &[(String, String, String, i64)],
 ) -> Result<Vec<RawChapter>, String> {
-    let chapter_paths: Vec<String> = discovered
+    let key_of = |chapter_path: &str| root.and_then(|root| root.key_of(chapter_path));
+    let chapter_keys: Vec<Key> = discovered
         .iter()
-        .map(|(_, chapter_path, _, _)| chapter_path.clone())
+        .filter_map(|(_, chapter_path, _, _)| key_of(chapter_path))
         .collect();
 
     let mut progress_map = std::collections::HashMap::new();
-    if !chapter_paths.is_empty() {
-        let placeholders: String = chapter_paths
+    if !chapter_keys.is_empty() {
+        let placeholders: String = chapter_keys
             .iter()
             .enumerate()
             .map(|(i, _)| format!("?{}", i + 1))
@@ -928,14 +934,14 @@ pub(crate) fn list_comic_chapters_raw_conn_with_discovered(
         let mut stmt = conn
             .prepare(&query)
             .map_err(|e| format!("failed preparing batch progress query: {e}"))?;
-        let params: Vec<&dyn rusqlite::types::ToSql> = chapter_paths
+        let params: Vec<&dyn rusqlite::types::ToSql> = chapter_keys
             .iter()
             .map(|k| k as &dyn rusqlite::types::ToSql)
             .collect();
         let rows = stmt
             .query_map(params.as_slice(), |row| {
                 Ok((
-                    row.get::<_, String>(0)?,
+                    row.get::<_, Key>(0)?,
                     row.get::<_, i64>(1)?,
                     row.get::<_, i64>(2)? == 1,
                     row.get::<_, i64>(3)?,
@@ -947,10 +953,10 @@ pub(crate) fn list_comic_chapters_raw_conn_with_discovered(
             })
             .map_err(|e| format!("failed querying batch progress: {e}"))?;
         for row in rows {
-            let (path, page_count, is_read, last_page, total_pages, date_modified, size_bytes, progress_updated_at) =
+            let (key, page_count, is_read, last_page, total_pages, date_modified, size_bytes, progress_updated_at) =
                 row.map_err(|e| format!("failed reading progress row: {e}"))?;
             progress_map.insert(
-                path,
+                key,
                 (page_count, is_read, last_page, total_pages, date_modified, size_bytes, progress_updated_at),
             );
         }
@@ -959,9 +965,8 @@ pub(crate) fn list_comic_chapters_raw_conn_with_discovered(
     let mut out = Vec::with_capacity(discovered.len());
     for (chapter_title, chapter_path, _chapter_type, chapter_index) in discovered.iter() {
         let modified_at = file_modified_ts(Path::new(chapter_path));
-        let (page_count, is_read, last_page, total_pages, date_modified, size_bytes, progress_updated_at) = progress_map
-            .get(chapter_path.as_str())
-            .copied()
+        let (page_count, is_read, last_page, total_pages, date_modified, size_bytes, progress_updated_at) = key_of(chapter_path)
+            .and_then(|key| progress_map.get(&key).copied())
             .unwrap_or((0, false, 0, 0, modified_at, 0, None));
         out.push(RawChapter {
             title: chapter_title.clone(),
@@ -980,14 +985,14 @@ pub(crate) fn list_comic_chapters_raw_conn_with_discovered(
     Ok(out)
 }
 
+/// The library in use, with its row (written when there is none yet) and the
+/// key of a comic in it. An error for a comic outside it.
 pub(crate) fn find_library_for_comic(
     conn: &Connection,
     comic_source_path: &str,
-) -> Result<(i64, String), String> {
-    let library_path = get_library_source_setting(conn)?;
-    if !comic_source_path.starts_with(library_path.as_str()) {
-        return Err("comic is not under the current library source".to_string());
-    }
+) -> Result<(i64, LibraryRoot, Key), String> {
+    let root = library_root(conn)?;
+    let comic = root.require_key(comic_source_path)?;
     let ts = now_ts();
     conn.execute(
         r#"
@@ -995,17 +1000,17 @@ pub(crate) fn find_library_for_comic(
       VALUES (?1, ?2, ?3)
       ON CONFLICT(path) DO UPDATE SET updated_at=excluded.updated_at
       "#,
-        params![library_path, ts, ts],
+        params![root.as_str(), ts, ts],
     )
     .map_err(|e| format!("failed upserting library from settings: {e}"))?;
     let library_id = conn
         .query_row(
             "SELECT id FROM libraries WHERE path = ?1",
-            params![library_path],
+            params![root.as_str()],
             |row| row.get::<_, i64>(0),
         )
         .map_err(|e| format!("failed selecting library id from settings: {e}"))?;
-    Ok((library_id, library_path))
+    Ok((library_id, root, comic))
 }
 
 pub(crate) fn open_chapter_for_reading_conn(
@@ -1016,11 +1021,12 @@ pub(crate) fn open_chapter_for_reading_conn(
         .transaction()
         .map_err(|e| format!("failed opening chapter transaction: {e}"))?;
     let chapters = upsert_comic_and_chapters(&tx, &payload.comic_source_path)?;
+    let wanted = stored_key(&tx, &payload.chapter_source_path);
     tx.commit()
         .map_err(|e| format!("failed committing chapter transaction: {e}"))?;
     chapters
         .iter()
-        .find(|chapter| chapter.source_path == payload.chapter_source_path)
+        .find(|chapter| Some(&chapter.key) == wanted.as_ref())
         .map(|chapter| chapter.id)
         .ok_or_else(|| "chapter not found".to_string())
 }
@@ -1028,35 +1034,67 @@ pub(crate) fn open_chapter_for_reading_conn(
 /// A chapter row of the DB after `upsert_comic_and_chapters`.
 pub(crate) struct StoredChapter {
     pub(crate) id: i64,
-    pub(crate) source_path: String,
+    pub(crate) key: Key,
     pub(crate) page_count: i64,
 }
 
 /// Writes the comic and every chapter found on disk into the DB (inside the
-/// caller's transaction) and returns the chapter rows in reading order.
+/// caller's transaction) and returns the chapter rows in reading order. A
+/// comic or chapter that was only renamed takes its old row over (see
+/// relink.rs).
 pub(crate) fn upsert_comic_and_chapters(
     tx: &Connection,
     comic_source_path: &str,
 ) -> Result<Vec<StoredChapter>, String> {
-    let (library_id, _library_path) = find_library_for_comic(tx, comic_source_path)?;
+    let (library_id, root, comic_key) = find_library_for_comic(tx, comic_source_path)?;
     let comic_source = Path::new(comic_source_path);
     let comic_source_type = source_type_for_path(comic_source);
     let comic_title = comic_title_for_path(comic_source);
+
+    let chapter_entries = discover_chapter_entries_for_comic(comic_source_path)?
+        .into_iter()
+        .map(|entry| Ok((root.require_key(&entry.1)?, entry)))
+        .collect::<Result<Vec<_>, String>>()?;
+    let chapter_keys = chapter_entries
+        .iter()
+        .map(|(key, _)| key.clone())
+        .collect::<Vec<_>>();
+    // Only a comic the DB does not know can be a renamed one; what is at the
+    // top of the library folders is read for those alone.
+    let known_chapters = stored_chapters(tx, &comic_key)?;
+    let mut missing = MissingComics::default();
+    if known_chapters.is_none() {
+        let folders = available_library_roots(&list_libraries_conn(tx)?, Some(root.clone()));
+        if let Some(names) = names_at_hand(&folders) {
+            missing = MissingComics::find(tx, &names)?;
+        }
+    }
+    let mut measured = std::collections::HashMap::new();
+    Renames::find(
+        &comic_key,
+        &comic_source_type,
+        &chapter_keys,
+        known_chapters,
+        &mut missing,
+        &mut |key| measure_once(&mut measured, &root, key),
+    )
+    .apply(tx, &comic_key)?;
+
     let comic_id = upsert_comic(
         tx,
         library_id,
         &comic_title,
-        comic_source_path,
+        &comic_key,
         &comic_source_type,
         file_modified_ts(comic_source),
     )?;
 
-    let chapter_entries = discover_chapter_entries_for_comic(comic_source_path)?;
     let mut stored = Vec::with_capacity(chapter_entries.len());
     let mut total_size_bytes: i64 = 0;
-    for (chapter_title, chapter_path, chapter_type, chapter_index) in chapter_entries {
+    for (chapter_key, (chapter_title, chapter_path, chapter_type, chapter_index)) in chapter_entries
+    {
         let modified_at = file_modified_ts(Path::new(&chapter_path));
-        let snapshot = chapter_snapshot_by_source_path(tx, &chapter_path)?;
+        let snapshot = chapter_snapshot(tx, &chapter_key)?;
         let cached_page_count = snapshot
             .map(|(page_count, _, _, _)| page_count.max(0) as usize)
             .unwrap_or(0);
@@ -1071,7 +1109,10 @@ pub(crate) fn upsert_comic_and_chapters(
             {
                 stored_size
             }
-            _ => chapter_size_bytes(Path::new(&chapter_path), &chapter_type),
+            _ => measured
+                .get(&chapter_key)
+                .copied()
+                .unwrap_or_else(|| chapter_size_bytes(Path::new(&chapter_path), &chapter_type)),
         };
         total_size_bytes = total_size_bytes.saturating_add(chapter_size);
         let chapter_id = upsert_chapter(
@@ -1080,7 +1121,7 @@ pub(crate) fn upsert_comic_and_chapters(
                 comic_id,
                 title: &chapter_title,
                 chapter_index,
-                source_path: &chapter_path,
+                key: &chapter_key,
                 source_type: &chapter_type,
                 page_count: cached_page_count,
                 date_modified: modified_at,
@@ -1089,7 +1130,7 @@ pub(crate) fn upsert_comic_and_chapters(
         )?;
         stored.push(StoredChapter {
             id: chapter_id,
-            source_path: chapter_path,
+            key: chapter_key,
             page_count: cached_page_count as i64,
         });
     }
@@ -1101,14 +1142,58 @@ pub(crate) fn upsert_comic_and_chapters(
     Ok(stored)
 }
 
+/// The size of a chapter on disk, remembered in `measured`.
+pub(crate) fn measure_once(
+    measured: &mut std::collections::HashMap<Key, i64>,
+    root: &LibraryRoot,
+    key: &Key,
+) -> i64 {
+    if let Some(size) = measured.get(key) {
+        return *size;
+    }
+    let path = root.path_of(key);
+    let path = Path::new(&path);
+    let size = chapter_size_bytes(path, &source_type_for_path(path));
+    measured.insert(key.clone(), size);
+    size
+}
+
+/// Gives the rows of a comic the titles, order and types its files have now,
+/// after some were renamed. Rows it does not have are not added: that is for
+/// opening or scanning the comic, which write all of it.
+pub(crate) fn update_stored_names(
+    tx: &Connection,
+    comic: &Key,
+    title: &str,
+    source_type: &str,
+    chapters: &[(Key, &(String, String, String, i64))],
+) -> Result<(), String> {
+    tx.execute(
+        "UPDATE comics SET title = ?1, source_type = ?2 WHERE source_path = ?3",
+        params![title, source_type, comic],
+    )
+    .map_err(|e| format!("failed updating renamed comic: {e}"))?;
+    for (key, (title, _, source_type, index)) in chapters {
+        tx.execute(
+            "UPDATE chapters SET title = ?1, source_type = ?2, chapter_index = ?3 WHERE source_path = ?4",
+            params![title, source_type, index, key],
+        )
+        .map_err(|e| format!("failed updating renamed chapter: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Where the pages of a chapter are on disk (its path in the library in use)
+/// and what kind of source that is.
 pub(crate) fn chapter_source(
     conn: &Connection,
     chapter_id: i64,
 ) -> Result<(String, String), String> {
+    let root = library_root(conn)?;
     conn.query_row(
         "SELECT source_path, source_type FROM chapters WHERE id = ?1",
         params![chapter_id],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        |row| Ok((root.path_of(&row.get(0)?), row.get::<_, String>(1)?)),
     )
     .map_err(|e| format!("failed loading chapter source: {e}"))
 }
@@ -1242,6 +1327,7 @@ pub(crate) fn update_chapter_page_count(
 
 pub(crate) fn get_chapter_context_conn(
     conn: &Connection,
+    root: &LibraryRoot,
     chapter_id: i64,
 ) -> Result<Option<ChapterContext>, String> {
     let mut stmt = conn
@@ -1278,13 +1364,15 @@ pub(crate) fn get_chapter_context_conn(
         .get::<_, i64>(3)
         .map_err(|e| format!("invalid chapter row: {e}"))?;
     let chapter_source_path = row
-        .get::<_, String>(4)
+        .get(4)
+        .map(|key| root.path_of(&key))
         .map_err(|e| format!("invalid chapter row: {e}"))?;
     let comic_title = row
         .get::<_, String>(5)
         .map_err(|e| format!("invalid chapter row: {e}"))?;
     let comic_source_path = row
-        .get::<_, String>(6)
+        .get(6)
+        .map(|key| root.path_of(&key))
         .map_err(|e| format!("invalid chapter row: {e}"))?;
     drop(rows);
     drop(stmt);

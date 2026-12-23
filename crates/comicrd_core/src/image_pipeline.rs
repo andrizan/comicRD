@@ -35,6 +35,16 @@ pub(crate) enum PageSource {
     },
 }
 
+/// A page source with the path it was read from. The chapter id alone does not
+/// say which files are meant: the library folder can change, a chapter can be
+/// renamed, and an imported database numbers its chapters its own way. A
+/// request that worked out its path before such a change may still store what
+/// it read after the caches were cleared.
+struct CachedSource {
+    path: String,
+    source: PageSource,
+}
+
 #[derive(Clone)]
 struct CachedPageBytes {
     bytes: Arc<Vec<u8>>,
@@ -83,6 +93,8 @@ type PageWorkSlot = Arc<Mutex<Option<Arc<PageWork>>>>;
 /// page source is evicted or the reader closes.
 #[derive(Clone)]
 pub(crate) struct RarSession {
+    /// The archive the pages came from (see [`CachedSource`]).
+    source_path: String,
     dir: PathBuf,
     pub(crate) entries: Arc<Vec<String>>,
     pub(crate) files: Arc<Vec<PathBuf>>,
@@ -90,7 +102,7 @@ pub(crate) struct RarSession {
 
 #[derive(Default)]
 struct PageCacheState {
-    sources: HashMap<i64, PageSource>,
+    sources: HashMap<i64, CachedSource>,
     source_order: VecDeque<i64>,
     bytes: HashMap<(i64, usize, usize), CachedPageBytes>,
     bytes_order: VecDeque<(i64, usize, usize)>,
@@ -112,7 +124,19 @@ impl PageCacheState {
         self.bytes_order.push_back(key);
     }
 
-    fn remember_source(&mut self, chapter_id: i64, source: PageSource) -> Vec<(i64, PathBuf)> {
+    /// The source of a chapter, if it was read from `path`.
+    fn cached_source(&mut self, chapter_id: i64, path: &str) -> Option<PageSource> {
+        let cached = self.sources.get(&chapter_id)?;
+        if cached.path != path {
+            return None;
+        }
+        let source = cached.source.clone();
+        self.stats.page_source_cache_hits += 1;
+        self.touch_source(chapter_id);
+        Some(source)
+    }
+
+    fn remember_source(&mut self, chapter_id: i64, source: CachedSource) -> Vec<(i64, PathBuf)> {
         self.sources.insert(chapter_id, source);
         self.touch_source(chapter_id);
         let mut evicted_sessions = Vec::new();
@@ -321,6 +345,23 @@ impl PageCache {
             self.remove_session_dir(chapter_id, &dir);
         }
     }
+
+    /// Forgets every source, tile and extracted session: the chapter ids they
+    /// are kept under mean other files from now on.
+    pub(crate) fn clear(&self) {
+        let sessions = if let Ok(mut state) = self.state.lock() {
+            state.sources.clear();
+            state.source_order.clear();
+            state.bytes.clear();
+            state.bytes_order.clear();
+            std::mem::take(&mut state.rar_sessions)
+        } else {
+            HashMap::new()
+        };
+        for (chapter_id, session) in sessions {
+            self.remove_session_dir(chapter_id, &session.dir);
+        }
+    }
 }
 
 pub(crate) fn mime_for_path(path: &Path) -> &'static str {
@@ -432,7 +473,8 @@ pub(crate) fn ensure_rar_session(
     chapter_id: i64,
     source_path: &str,
 ) -> Result<Arc<RarSession>, String> {
-    if let Some(session) = cache.live_session(chapter_id)? {
+    let is_ours = |session: &Arc<RarSession>| session.source_path == source_path;
+    if let Some(session) = cache.live_session(chapter_id)?.filter(is_ours) {
         return Ok(session);
     }
     // One extraction per chapter at a time. Requests for two pages of a
@@ -444,8 +486,8 @@ pub(crate) fn ensure_rar_session(
     let session = match setup.lock() {
         Ok(_extracting) => match cache.live_session(chapter_id) {
             // Whoever held the lock before us left the session behind.
-            Ok(Some(session)) => Ok(session),
-            Ok(None) => extract_session(cache, chapter_id, source_path),
+            Ok(Some(session)) if is_ours(&session) => Ok(session),
+            Ok(_) => extract_session(cache, chapter_id, source_path),
             Err(error) => Err(error),
         },
         Err(_) => Err("session setup lock poisoned".to_string()),
@@ -479,6 +521,7 @@ fn extract_session(
         extract_session_in_one_pass(Path::new(source_path), &dir)?
     };
     let session = Arc::new(RarSession {
+        source_path: source_path.to_string(),
         dir,
         entries: Arc::new(entries),
         files: Arc::new(files),
@@ -528,21 +571,23 @@ fn get_or_load_page_source(
 ) -> Result<PageSource, String> {
     {
         let mut state = cache.lock_state()?;
-        if let Some(source) = state.sources.get(&chapter_id).cloned() {
-            state.stats.page_source_cache_hits += 1;
-            state.touch_source(chapter_id);
+        if let Some(source) = state.cached_source(chapter_id, source_path) {
             return Ok(source);
         }
     }
     let source = compute_page_source(cache, chapter_id, source_path, source_type)?;
     let mut state = cache.lock_state()?;
-    if let Some(source) = state.sources.get(&chapter_id).cloned() {
-        state.stats.page_source_cache_hits += 1;
-        state.touch_source(chapter_id);
+    if let Some(source) = state.cached_source(chapter_id, source_path) {
         return Ok(source);
     }
     state.stats.page_source_loads += 1;
-    let evicted_sessions = state.remember_source(chapter_id, source.clone());
+    let evicted_sessions = state.remember_source(
+        chapter_id,
+        CachedSource {
+            path: source_path.to_string(),
+            source: source.clone(),
+        },
+    );
     drop(state);
     // Session dirs die outside the cache lock (plain IO, best effort).
     for (evicted, dir) in evicted_sessions {
@@ -1032,64 +1077,16 @@ pub(crate) fn render_page_tile_conn(
     })
 }
 
-/// One tile as display-ready pixels: decoded once, scaled down to at most
-/// `max_width` x `max_height` and never encoded again. For a UI that uploads
-/// pixels itself instead of handing encoded bytes to its own decoder.
-///
-/// The decode is shared with every other request for the page that is in
-/// flight; nothing is cached here, the caller keeps what it shows. An
-/// animated GIF yields its first frame.
-pub(crate) fn render_page_tile_pixels_conn(
+/// The file of one page, unchanged.
+pub(crate) fn read_page_conn(
     cache: &PageCache,
     source_path: &str,
     source_type: &str,
-    payload: &RenderPageTilePayload,
-    max_width: u32,
-    max_height: u32,
-) -> Result<TilePixels, String> {
-    let (chapter_id, page_index) = (payload.chapter_id, payload.page_index);
-    let work = cache.page_work((chapter_id, page_index), || {
-        let source = get_or_load_page_source(cache, chapter_id, source_path, source_type)?;
-        let (bytes, mime) = read_page_bytes(&source, page_index)?;
-        let plan = plan_page_tiles(&bytes, mime);
-        Ok(PageWork { bytes, mime, plan })
-    })?;
-    let Some(&tile_height) = work.plan.tiles.get(payload.tile_index) else {
-        return Err("tile index out of range".to_string());
-    };
-    let whole;
-    let page = match &work.plan.body {
-        PageBody::Decoded(image) => image,
-        PageBody::Raw => {
-            whole = image::load_from_memory(&work.bytes)
-                .map_err(|e| format!("failed decoding page: {e}"))?;
-            &whole
-        }
-    };
-    let crop;
-    let tile = if work.plan.tiles.len() > 1 {
-        let y = payload.tile_index as u32 * TILE_MAX_HEIGHT;
-        crop = page.crop_imm(0, y, work.plan.fitted_width, tile_height);
-        &crop
-    } else {
-        page
-    };
-    let (max_width, max_height) = (max_width.max(1), max_height.max(1));
-    let mut pixels = if max_width < tile.width() && max_height < tile.height() {
-        fir_resize(tile, max_width, max_height)
-            .unwrap_or_else(|| tile.resize_exact(max_width, max_height, FilterType::CatmullRom))
-            .into_rgba8()
-    } else {
-        tile.to_rgba8()
-    };
-    for pixel in pixels.chunks_exact_mut(4) {
-        pixel.swap(0, 2);
-    }
-    Ok(TilePixels {
-        width: pixels.width(),
-        height: pixels.height(),
-        bgra: pixels.into_raw(),
-    })
+    chapter_id: i64,
+    page_index: usize,
+) -> Result<Vec<u8>, String> {
+    let source = get_or_load_page_source(cache, chapter_id, source_path, source_type)?;
+    Ok(read_page_bytes(&source, page_index)?.0)
 }
 
 /// Most pixels one page may be asked for (1 GiB as BGRA): a request far off
@@ -1806,6 +1803,38 @@ mod tests {
         cache.remove_session_dir(7, &dropped.dir);
         assert!(!dropped.dir.exists());
         assert!(cache.session_setup.lock().unwrap().is_empty());
+    }
+
+    /// The same chapter id after the library folder changed: what was read
+    /// from the old path must not stand in for the new one.
+    #[test]
+    fn a_source_is_only_reused_for_the_path_it_was_read_from() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let cache = PageCache::with_rar_session_base(temp.path().join("sessions"));
+        for folder in ["old", "new"] {
+            fs::create_dir(temp.path().join(folder)).expect("library");
+        }
+        let old = cbt_chapter(&temp.path().join("old"));
+        let new = cbt_chapter(&temp.path().join("new"));
+
+        let first = ensure_rar_session(&cache, 7, &old).expect("old session");
+        get_or_load_page_source(&cache, 7, &old, "cbt").expect("old source");
+        get_or_load_page_source(&cache, 7, &old, "cbt").expect("old source again");
+        assert_eq!(cache.stats().page_source_loads, 1);
+        assert_eq!(cache.stats().page_source_cache_hits, 1);
+
+        get_or_load_page_source(&cache, 7, &new, "cbt").expect("new source");
+        assert_eq!(cache.stats().page_source_loads, 2);
+        let second = ensure_rar_session(&cache, 7, &new).expect("new session");
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert_eq!(second.files.len(), 3);
+
+        cache.clear();
+        assert!(!second.dir.exists());
+        assert!(cache.live_session(7).expect("sessions").is_none());
+        assert!(cache.session_setup.lock().unwrap().is_empty());
+        get_or_load_page_source(&cache, 7, &new, "cbt").expect("source once more");
+        assert_eq!(cache.stats().page_source_loads, 3);
     }
 
     #[test]

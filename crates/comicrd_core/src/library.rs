@@ -1,7 +1,8 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection};
+use walkdir::WalkDir;
 
 use crate::chapter::{
     chapter_size_bytes, comic_title_for_path, discover_chapter_entries_from_comic_dir, is_archive,
@@ -9,6 +10,8 @@ use crate::chapter::{
 };
 use crate::comicinfo::load_genres;
 use crate::database::{file_modified_ts, now_ts};
+use crate::keys::{Key, LibraryRoot};
+use crate::relink::{stored_chapters, MissingComics, Renames};
 use crate::{Library, LibrarySourceStatus, RawComic};
 
 pub(crate) fn library_source_status_for(path: &str) -> LibrarySourceStatus {
@@ -49,44 +52,66 @@ pub(crate) fn library_source_status_for(path: &str) -> LibrarySourceStatus {
     }
 }
 
+/// The entries of a library folder, sorted, each as the folder with a name
+/// added: exactly the paths `LibraryRoot::path_of` gives back. (The paths of
+/// the walk itself are not, for a folder written with separators to spare.)
+pub(crate) fn library_entries(folder: &Path) -> Vec<PathBuf> {
+    let mut entries = WalkDir::new(folder)
+        .min_depth(1)
+        .max_depth(1)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .map(|e| folder.join(e.file_name()))
+        .collect::<Vec<_>>();
+    entries.sort();
+    entries
+}
+
 pub(crate) fn comics_from_fs_entries(
     conn: &Connection,
-    _library_path: &str,
-    entries: &[std::path::PathBuf],
+    root: &LibraryRoot,
+    entries: &[PathBuf],
     comics: &mut Vec<RawComic>,
 ) -> Result<(), String> {
     comics.reserve(entries.len());
 
-    let mut folder_paths = Vec::new();
-    let mut archive_paths = Vec::new();
-    let mut all_comic_paths = Vec::new();
+    let mut listed = Vec::with_capacity(entries.len());
+    let mut folder_keys = Vec::new();
+    let mut archive_keys = Vec::new();
+    let mut all_comic_keys = Vec::with_capacity(entries.len());
     for entry in entries {
-        if entry.is_dir() {
-            let source_path = entry.to_string_lossy().to_string();
-            folder_paths.push(source_path.clone());
-            all_comic_paths.push(source_path);
-        } else if entry.is_file() && is_archive(entry) {
-            let source_path = entry.to_string_lossy().to_string();
-            archive_paths.push(source_path.clone());
-            all_comic_paths.push(source_path);
+        let is_folder = entry.is_dir();
+        if !is_folder && !(entry.is_file() && is_archive(entry)) {
+            continue;
         }
+        let source_path = entry.to_string_lossy().to_string();
+        // Never none: an entry is the library folder with a name added.
+        let Some(key) = root.key_of(&source_path) else {
+            continue;
+        };
+        if is_folder {
+            folder_keys.push(key.clone());
+        } else {
+            archive_keys.push(key.clone());
+        }
+        all_comic_keys.push(key.clone());
+        listed.push((entry, source_path, key, is_folder));
     }
 
-    let folder_counts = batch_comic_counts_from_db(conn, &folder_paths)?;
-    let archive_progress = batch_progress_counts_for_chapter_paths(conn, &archive_paths)?;
-    let comic_size_by_path = batch_comic_size_from_db(conn, &all_comic_paths)?;
-    let mut genres_by_path = load_genres(conn, &all_comic_paths)?;
+    let folder_counts = batch_comic_counts_from_db(conn, &folder_keys)?;
+    let archive_progress = batch_progress_counts_for_chapters(conn, &archive_keys)?;
+    let comic_sizes = batch_comic_size_from_db(conn, &all_comic_keys)?;
+    let mut comic_genres = load_genres(conn, &all_comic_keys)?;
 
     let mut folder_idx = 0usize;
     let mut archive_idx = 0usize;
-    for entry in entries {
-        if entry.is_dir() {
-            let source_path = entry.to_string_lossy().to_string();
+    for (entry, source_path, key, is_folder) in listed {
+        let genres = comic_genres.remove(&key).unwrap_or_default();
+        if is_folder {
             let (chapter_count, read_chapter_count, in_progress_chapter_count) =
                 folder_counts.get(folder_idx).copied().unwrap_or((0, 0, 0));
             folder_idx += 1;
-            let size_bytes = comic_size_by_path.get(&source_path).copied().unwrap_or(0);
-            let genres = genres_by_path.remove(&source_path).unwrap_or_default();
+            let size_bytes = comic_sizes.get(&key).copied().unwrap_or(0);
             comics.push(RawComic {
                 title: comic_title_for_path(entry),
                 source_path,
@@ -98,17 +123,15 @@ pub(crate) fn comics_from_fs_entries(
                 size_bytes,
                 genres,
             });
-        } else if entry.is_file() && is_archive(entry) {
-            let source_path = entry.to_string_lossy().to_string();
+        } else {
             let source_type = source_type_for_path(entry);
             let (read_chapter_count, in_progress_chapter_count) =
                 archive_progress.get(archive_idx).copied().unwrap_or((0, 0));
             archive_idx += 1;
-            let size_bytes = comic_size_by_path
-                .get(&source_path)
+            let size_bytes = comic_sizes
+                .get(&key)
                 .copied()
                 .unwrap_or_else(|| chapter_size_bytes(entry, &source_type));
-            let genres = genres_by_path.remove(&source_path).unwrap_or_default();
             comics.push(RawComic {
                 title: comic_title_for_path(entry),
                 source_path,
@@ -127,13 +150,13 @@ pub(crate) fn comics_from_fs_entries(
 
 fn batch_comic_counts_from_db(
     conn: &Connection,
-    comic_paths: &[String],
+    comics: &[Key],
 ) -> Result<Vec<(i64, i64, i64)>, String> {
-    if comic_paths.is_empty() {
+    if comics.is_empty() {
         return Ok(Vec::new());
     }
-    let mut result = vec![(0i64, 0i64, 0i64); comic_paths.len()];
-    let placeholders: String = comic_paths
+    let mut result = vec![(0i64, 0i64, 0i64); comics.len()];
+    let placeholders: String = comics
         .iter()
         .enumerate()
         .map(|(i, _)| format!("?{}", i + 1))
@@ -156,29 +179,29 @@ fn batch_comic_counts_from_db(
     let mut stmt = conn
         .prepare(&query)
         .map_err(|e| format!("failed preparing batch comic counts query: {e}"))?;
-    let params: Vec<&dyn rusqlite::types::ToSql> = comic_paths
+    let params: Vec<&dyn rusqlite::types::ToSql> = comics
         .iter()
         .map(|k| k as &dyn rusqlite::types::ToSql)
         .collect();
     let rows = stmt
         .query_map(params.as_slice(), |row| {
             Ok((
-                row.get::<_, String>(0)?,
+                row.get::<_, Key>(0)?,
                 row.get::<_, i64>(1)?,
                 row.get::<_, i64>(2)?,
                 row.get::<_, i64>(3)?,
             ))
         })
         .map_err(|e| format!("failed querying batch comic counts: {e}"))?;
-    let path_to_idx: std::collections::HashMap<String, usize> = comic_paths
+    let key_to_idx: HashMap<&Key, usize> = comics
         .iter()
         .enumerate()
-        .map(|(i, p)| (p.clone(), i))
+        .map(|(i, key)| (key, i))
         .collect();
     for row in rows {
-        let (path, chapter_count, read_count, in_progress_count) =
+        let (key, chapter_count, read_count, in_progress_count) =
             row.map_err(|e| format!("failed reading batch comic count row: {e}"))?;
-        if let Some(&idx) = path_to_idx.get(&path) {
+        if let Some(&idx) = key_to_idx.get(&key) {
             result[idx] = (chapter_count, read_count, in_progress_count);
         }
     }
@@ -187,13 +210,13 @@ fn batch_comic_counts_from_db(
 
 fn batch_comic_size_from_db(
     conn: &Connection,
-    comic_paths: &[String],
-) -> Result<std::collections::HashMap<String, i64>, String> {
-    let mut result = std::collections::HashMap::new();
-    if comic_paths.is_empty() {
+    comics: &[Key],
+) -> Result<HashMap<Key, i64>, String> {
+    let mut result = HashMap::new();
+    if comics.is_empty() {
         return Ok(result);
     }
-    let placeholders: String = comic_paths
+    let placeholders: String = comics
         .iter()
         .enumerate()
         .map(|(i, _)| format!("?{}", i + 1))
@@ -205,31 +228,31 @@ fn batch_comic_size_from_db(
     let mut stmt = conn
         .prepare(&query)
         .map_err(|e| format!("failed preparing batch comic size query: {e}"))?;
-    let params: Vec<&dyn rusqlite::types::ToSql> = comic_paths
+    let params: Vec<&dyn rusqlite::types::ToSql> = comics
         .iter()
         .map(|k| k as &dyn rusqlite::types::ToSql)
         .collect();
     let rows = stmt
         .query_map(params.as_slice(), |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            Ok((row.get::<_, Key>(0)?, row.get::<_, i64>(1)?))
         })
         .map_err(|e| format!("failed querying batch comic size: {e}"))?;
     for row in rows {
-        let (path, size) = row.map_err(|e| format!("failed reading batch comic size row: {e}"))?;
-        result.insert(path, size);
+        let (key, size) = row.map_err(|e| format!("failed reading batch comic size row: {e}"))?;
+        result.insert(key, size);
     }
     Ok(result)
 }
 
-fn batch_progress_counts_for_chapter_paths(
+fn batch_progress_counts_for_chapters(
     conn: &Connection,
-    chapter_paths: &[String],
+    chapters: &[Key],
 ) -> Result<Vec<(i64, i64)>, String> {
-    if chapter_paths.is_empty() {
+    if chapters.is_empty() {
         return Ok(Vec::new());
     }
-    let mut result = vec![(0i64, 0i64); chapter_paths.len()];
-    let placeholders: String = chapter_paths
+    let mut result = vec![(0i64, 0i64); chapters.len()];
+    let placeholders: String = chapters
         .iter()
         .enumerate()
         .map(|(i, _)| format!("?{}", i + 1))
@@ -246,28 +269,28 @@ fn batch_progress_counts_for_chapter_paths(
     let mut stmt = conn
         .prepare(&query)
         .map_err(|e| format!("failed preparing batch progress query: {e}"))?;
-    let params: Vec<&dyn rusqlite::types::ToSql> = chapter_paths
+    let params: Vec<&dyn rusqlite::types::ToSql> = chapters
         .iter()
         .map(|k| k as &dyn rusqlite::types::ToSql)
         .collect();
     let rows = stmt
         .query_map(params.as_slice(), |row| {
             Ok((
-                row.get::<_, String>(0)?,
+                row.get::<_, Key>(0)?,
                 row.get::<_, bool>(1)?,
                 row.get::<_, i64>(2)?,
             ))
         })
         .map_err(|e| format!("failed querying batch progress: {e}"))?;
-    let path_to_idx: std::collections::HashMap<String, usize> = chapter_paths
+    let key_to_idx: HashMap<&Key, usize> = chapters
         .iter()
         .enumerate()
-        .map(|(i, p)| (p.clone(), i))
+        .map(|(i, key)| (key, i))
         .collect();
     for row in rows {
-        let (path, is_read, last_page) =
+        let (key, is_read, last_page) =
             row.map_err(|e| format!("failed reading batch progress row: {e}"))?;
-        if let Some(&idx) = path_to_idx.get(&path) {
+        if let Some(&idx) = key_to_idx.get(&key) {
             if is_read {
                 result[idx] = (1, 0);
             } else if last_page > 0 {
@@ -315,19 +338,35 @@ pub(crate) fn list_libraries_conn(conn: &Connection) -> Result<Vec<Library>, Str
         .map_err(|e| format!("failed collecting libraries: {e}"))
 }
 
+/// The library folders that are there right now, the one in use included even
+/// when it has no row.
+pub(crate) fn available_library_roots(
+    libraries: &[Library],
+    current: Option<LibraryRoot>,
+) -> Vec<LibraryRoot> {
+    libraries
+        .iter()
+        .filter_map(|library| LibraryRoot::new(library.path.as_str()))
+        .chain(current)
+        .filter(|root| Path::new(root.as_str()).exists())
+        .collect()
+}
+
 /// Filesystem half of scanning one top-level library entry: everything that
 /// touches disk, gathered before any DB lock is taken so a long scan never
-/// blocks the UI's DB calls.
+/// blocks the UI's DB calls. Keys are relative to the library being scanned.
 pub(crate) enum ScanEntryPlan {
     Folder {
         title: String,
         source_path: String,
+        key: Key,
         modified_at: i64,
         chapters: Vec<DiscoveredChapter>,
     },
     Archive {
         title: String,
         source_path: String,
+        key: Key,
         source_type: String,
         modified_at: i64,
         size_bytes: i64,
@@ -337,6 +376,7 @@ pub(crate) enum ScanEntryPlan {
 pub(crate) struct DiscoveredChapter {
     pub(crate) title: String,
     pub(crate) source_path: String,
+    pub(crate) key: Key,
     pub(crate) source_type: String,
     pub(crate) index: i64,
     pub(crate) modified_at: i64,
@@ -350,21 +390,26 @@ const SNAPSHOT_QUERY_CHUNK: usize = 500;
 
 impl ScanEntryPlan {
     /// None for entries that are neither a comic folder nor an archive.
-    pub(crate) fn from_entry(entry: &Path) -> Option<Self> {
+    pub(crate) fn from_entry(root: &LibraryRoot, entry: &Path) -> Option<Self> {
+        let key = root.key_of(&entry.to_string_lossy())?;
         if entry.is_dir() {
             let chapters = discover_chapter_entries_from_comic_dir(entry)
                 .into_iter()
-                .map(|(title, source_path, source_type, index)| DiscoveredChapter {
-                    modified_at: file_modified_ts(Path::new(&source_path)),
-                    title,
-                    source_path,
-                    source_type,
-                    index,
+                .filter_map(|(title, source_path, source_type, index)| {
+                    Some(DiscoveredChapter {
+                        modified_at: file_modified_ts(Path::new(&source_path)),
+                        key: root.key_of(&source_path)?,
+                        title,
+                        source_path,
+                        source_type,
+                        index,
+                    })
                 })
                 .collect();
             return Some(Self::Folder {
                 title: comic_title_for_path(entry),
                 source_path: entry.to_string_lossy().to_string(),
+                key,
                 modified_at: file_modified_ts(entry),
                 chapters,
             });
@@ -375,6 +420,7 @@ impl ScanEntryPlan {
             return Some(Self::Archive {
                 title: comic_title_for_path(entry),
                 source_path: entry.to_string_lossy().to_string(),
+                key,
                 source_type,
                 modified_at: file_modified_ts(entry),
                 size_bytes,
@@ -389,7 +435,27 @@ impl ScanEntryPlan {
         }
     }
 
-    /// Chapter paths whose stored snapshot decides what gets rewritten.
+    pub(crate) fn key(&self) -> &Key {
+        match self {
+            Self::Folder { key, .. } | Self::Archive { key, .. } => key,
+        }
+    }
+
+    fn source_type(&self) -> &str {
+        match self {
+            Self::Folder { .. } => "folder",
+            Self::Archive { source_type, .. } => source_type,
+        }
+    }
+
+    /// Keys of the chapters whose stored snapshot decides what gets rewritten.
+    pub(crate) fn chapter_keys(&self) -> Vec<Key> {
+        match self {
+            Self::Folder { chapters, .. } => chapters.iter().map(|c| c.key.clone()).collect(),
+            Self::Archive { key, .. } => vec![key.clone()],
+        }
+    }
+
     pub(crate) fn chapter_paths(&self) -> Vec<String> {
         match self {
             Self::Folder { chapters, .. } => {
@@ -403,8 +469,8 @@ impl ScanEntryPlan {
     /// changed one (unchanged chapters reuse the stored size). Lock-free.
     pub(crate) fn measure_changed_sizes(
         &self,
-        snapshots: &HashMap<String, ChapterSnapshot>,
-    ) -> HashMap<String, i64> {
+        snapshots: &HashMap<Key, ChapterSnapshot>,
+    ) -> HashMap<Key, i64> {
         let Self::Folder { chapters, .. } = self else {
             return HashMap::new();
         };
@@ -413,7 +479,7 @@ impl ScanEntryPlan {
             .filter(|chapter| !chapter.snapshot_matches(snapshots))
             .map(|chapter| {
                 (
-                    chapter.source_path.clone(),
+                    chapter.key.clone(),
                     chapter_size_bytes(Path::new(&chapter.source_path), &chapter.source_type),
                 )
             })
@@ -423,22 +489,22 @@ impl ScanEntryPlan {
 
 impl DiscoveredChapter {
     /// Stored row still describes this chapter: same mtime and position.
-    fn snapshot_matches(&self, snapshots: &HashMap<String, ChapterSnapshot>) -> bool {
+    fn snapshot_matches(&self, snapshots: &HashMap<Key, ChapterSnapshot>) -> bool {
         matches!(
-            snapshots.get(&self.source_path),
+            snapshots.get(&self.key),
             Some(&(_, cached_modified_at, _, cached_index))
                 if cached_modified_at == self.modified_at && cached_index == self.index
         )
     }
 }
 
-/// Stored snapshots for many chapter paths in a few batched queries.
-pub(crate) fn chapter_snapshots_by_source_paths(
+/// Stored snapshots for many chapters in a few batched queries.
+pub(crate) fn chapter_snapshots(
     conn: &Connection,
-    paths: &[String],
-) -> Result<HashMap<String, ChapterSnapshot>, String> {
-    let mut snapshots = HashMap::with_capacity(paths.len());
-    for chunk in paths.chunks(SNAPSHOT_QUERY_CHUNK) {
+    chapters: &[Key],
+) -> Result<HashMap<Key, ChapterSnapshot>, String> {
+    let mut snapshots = HashMap::with_capacity(chapters.len());
+    for chunk in chapters.chunks(SNAPSHOT_QUERY_CHUNK) {
         let placeholders: String = (1..=chunk.len())
             .map(|i| format!("?{i}"))
             .collect::<Vec<_>>()
@@ -451,12 +517,12 @@ pub(crate) fn chapter_snapshots_by_source_paths(
             .map_err(|e| format!("failed preparing chapter snapshot query: {e}"))?;
         let params: Vec<&dyn rusqlite::types::ToSql> = chunk
             .iter()
-            .map(|path| path as &dyn rusqlite::types::ToSql)
+            .map(|key| key as &dyn rusqlite::types::ToSql)
             .collect();
         let rows = stmt
             .query_map(params.as_slice(), |row| {
                 Ok((
-                    row.get::<_, String>(0)?,
+                    row.get::<_, Key>(0)?,
                     (
                         row.get::<_, i64>(1)?,
                         row.get::<_, i64>(2)?,
@@ -467,9 +533,9 @@ pub(crate) fn chapter_snapshots_by_source_paths(
             })
             .map_err(|e| format!("failed querying chapter snapshots: {e}"))?;
         for row in rows {
-            let (path, snapshot) =
+            let (key, snapshot) =
                 row.map_err(|e| format!("failed reading chapter snapshot: {e}"))?;
-            snapshots.insert(path, snapshot);
+            snapshots.insert(key, snapshot);
         }
     }
     Ok(snapshots)
@@ -477,41 +543,70 @@ pub(crate) fn chapter_snapshots_by_source_paths(
 
 /// DB half of one entry: upsert the comic and its changed chapters in one
 /// short transaction. Returns `(comics, chapters)` counting every discovered
-/// chapter, rewritten or not, like the previous scan.
+/// chapter, rewritten or not, like the previous scan. A comic or chapter that
+/// turns out to be one of `missing`, or gone from the comic, takes its row
+/// over (see relink.rs).
 pub(crate) fn apply_scan_entry(
     conn: &mut Connection,
     library_id: i64,
     plan: &ScanEntryPlan,
-    snapshots: &HashMap<String, ChapterSnapshot>,
-    measured_sizes: &HashMap<String, i64>,
+    snapshots: &HashMap<Key, ChapterSnapshot>,
+    measured_sizes: &HashMap<Key, i64>,
+    missing: &mut MissingComics,
 ) -> Result<(usize, usize), String> {
     let tx = conn
         .transaction()
         .map_err(|e| format!("failed opening scan transaction: {e}"))?;
+    let chapter_keys = plan.chapter_keys();
+    let has_new_chapters = chapter_keys.iter().any(|key| !snapshots.contains_key(key));
+    let mut renamed = false;
+    if has_new_chapters {
+        renamed = Renames::find(
+            plan.key(),
+            plan.source_type(),
+            &chapter_keys,
+            stored_chapters(&tx, plan.key())?,
+            missing,
+            &mut |key| match plan {
+                ScanEntryPlan::Folder { .. } => measured_sizes.get(key).copied().unwrap_or(0),
+                ScanEntryPlan::Archive { size_bytes, .. } => *size_bytes,
+            },
+        )
+        .apply(&tx, plan.key())?;
+    }
+    // A renamed chapter has a page count to keep, but is not in `snapshots`:
+    // it gets rewritten below, its title is new.
+    let renamed_snapshots = if renamed {
+        Some(chapter_snapshots(&tx, &chapter_keys)?)
+    } else {
+        None
+    };
+    let stored = renamed_snapshots.as_ref().unwrap_or(snapshots);
     let counts = match plan {
         ScanEntryPlan::Folder {
             title,
-            source_path,
+            key,
             modified_at,
             chapters,
+            ..
         } => {
-            let comic_id =
-                upsert_comic(&tx, library_id, title, source_path, "folder", *modified_at)?;
+            let comic_id = upsert_comic(&tx, library_id, title, key, "folder", *modified_at)?;
             let mut total_size_bytes: i64 = 0;
             for chapter in chapters {
-                let snapshot = snapshots.get(&chapter.source_path);
+                let snapshot = snapshots.get(&chapter.key);
                 if chapter.snapshot_matches(snapshots) {
                     let (_, _, cached_size, _) = snapshot.expect("matching snapshot exists");
                     total_size_bytes = total_size_bytes.saturating_add(*cached_size);
                     continue;
                 }
-                let cached_page_count = snapshot
+                let cached_page_count = stored
+                    .get(&chapter.key)
                     .map(|(page_count, _, _, _)| *page_count)
                     .unwrap_or(0);
                 // Measured lock-free beforehand; the fallback only runs if
                 // a caller skipped `measure_changed_sizes`.
                 let chapter_size = measured_sizes
-                    .get(&chapter.source_path)
+                    .get(&chapter.key)
                     .copied()
                     .unwrap_or_else(|| {
                         chapter_size_bytes(Path::new(&chapter.source_path), &chapter.source_type)
@@ -523,7 +618,7 @@ pub(crate) fn apply_scan_entry(
                         comic_id,
                         title: &chapter.title,
                         chapter_index: chapter.index,
-                        source_path: &chapter.source_path,
+                        key: &chapter.key,
                         source_type: &chapter.source_type,
                         page_count: cached_page_count.max(0) as usize,
                         date_modified: chapter.modified_at,
@@ -540,21 +635,22 @@ pub(crate) fn apply_scan_entry(
         }
         ScanEntryPlan::Archive {
             title,
-            source_path,
+            key,
             source_type,
             modified_at,
             size_bytes,
+            ..
         } => {
-            let comic_id =
-                upsert_comic(&tx, library_id, title, source_path, source_type, *modified_at)?;
-            let snapshot = snapshots.get(source_path);
+            let comic_id = upsert_comic(&tx, library_id, title, key, source_type, *modified_at)?;
+            let snapshot = snapshots.get(key);
             let unchanged = matches!(
                 snapshot,
                 Some(&(_, cached_modified_at, _, cached_index))
                     if cached_modified_at == *modified_at && cached_index == 1
             );
             if !unchanged {
-                let cached_page_count = snapshot
+                let cached_page_count = stored
+                    .get(key)
                     .map(|(page_count, _, _, _)| *page_count)
                     .unwrap_or(0);
                 upsert_chapter(
@@ -563,7 +659,7 @@ pub(crate) fn apply_scan_entry(
                         comic_id,
                         title: "Chapter 1",
                         chapter_index: 1,
-                        source_path,
+                        key,
                         source_type,
                         page_count: cached_page_count.max(0) as usize,
                         date_modified: *modified_at,

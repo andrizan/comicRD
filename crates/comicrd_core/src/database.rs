@@ -5,6 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection};
 
+use crate::keys::{Key, LibraryRoot};
 use crate::SettingEntry;
 
 pub(crate) fn now_ts() -> i64 {
@@ -114,6 +115,21 @@ pub(crate) fn remove_sqlite_sidecars(db_path: &Path) {
     }
 }
 
+/// Moves everything still in the write-ahead log into the database file, for
+/// whoever goes on with the file alone. An error when another program keeps
+/// part of it back.
+pub(crate) fn write_log_to_file(conn: &Connection) -> Result<(), String> {
+    let busy = conn
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .map_err(|e| format!("failed writing the database log: {e}"))?;
+    if busy != 0 {
+        return Err("the database is in use by another program".to_string());
+    }
+    Ok(())
+}
+
 pub(crate) fn file_modified_ts(path: &Path) -> i64 {
     fs::metadata(path)
         .ok()
@@ -204,6 +220,13 @@ pub(crate) fn run_migrations(conn: &Connection) -> Result<(), String> {
         updated_at INTEGER NOT NULL
       );
 
+      -- Below, source_path in comics and chapters, comic_source_path and
+      -- chapter_source_path, comic_info.source_path and comic_meta.comic_path
+      -- hold keys: paths relative to the library folder, names joined by "/"
+      -- (keys.rs). The only absolute paths stored are library folders:
+      -- libraries.path and the library_source_input setting. library_id says
+      -- under which of them a comic was seen last. Databases from before that
+      -- (user_version 0) are changed by key_migration.rs.
       CREATE TABLE IF NOT EXISTS comics (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         library_id INTEGER NOT NULL,
@@ -504,4 +527,16 @@ pub(crate) fn get_library_source_setting(conn: &Connection) -> Result<String, St
                 Ok(v)
             }
         })
+}
+
+/// The library folder in use, which stored keys are relative to.
+pub(crate) fn library_root(conn: &Connection) -> Result<LibraryRoot, String> {
+    LibraryRoot::new(get_library_source_setting(conn)?)
+        .ok_or_else(|| "library_source_input is empty".to_string())
+}
+
+/// The key of a path in the library in use; `None` for a path outside it, or
+/// without a library: nothing is stored about either.
+pub(crate) fn stored_key(conn: &Connection, path: &str) -> Option<Key> {
+    library_root(conn).ok()?.key_of(path)
 }

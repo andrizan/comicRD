@@ -217,7 +217,8 @@ fn open_drops_legacy_history_key_columns_from_existing_database() {
             row.get(0)
         })
         .expect("read comic source_path");
-    assert_eq!(source_path, "/tmp/lib/Comic A");
+    // Relative to its library since the database stores keys.
+    assert_eq!(source_path, "Comic A");
 }
 
 #[test]

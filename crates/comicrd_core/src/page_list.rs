@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::chapter::{ext_eq, image_entries_in_dir};
 use crate::image_pipeline::tile_layout_for_dimensions;
+use crate::keys::LibraryRoot;
 use crate::PageInfo;
 
 /// What a chapter's source looked like when its pages were listed.
@@ -150,6 +151,7 @@ impl ChapterPagesRow {
 /// before it touches the disk.
 pub(crate) fn chapter_pages_row(
     conn: &Connection,
+    root: &LibraryRoot,
     chapter_id: i64,
 ) -> Result<ChapterPagesRow, String> {
     conn.query_row(
@@ -173,7 +175,7 @@ pub(crate) fn chapter_pages_row(
                 _ => None,
             };
             Ok(ChapterPagesRow {
-                source_path: row.get(0)?,
+                source_path: root.path_of(&row.get(0)?),
                 source_type: row.get(1)?,
                 page_count: row.get(2)?,
                 stored,

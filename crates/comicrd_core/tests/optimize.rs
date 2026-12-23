@@ -187,3 +187,79 @@ fn optimize_database_after_open_is_idempotent() {
         "db file still exists"
     );
 }
+
+fn read_first_chapter(core: &ComicRdCore, comic: &Path) {
+    let chapter = comic.join("Chapter 1");
+    let chapter_id = core
+        .open_chapter_for_reading(comicrd_core::OpenChapterPayload {
+            comic_source_path: comic.to_string_lossy().to_string(),
+            chapter_source_path: chapter.to_string_lossy().to_string(),
+        })
+        .expect("open chapter");
+    core.save_progress(comicrd_core::SaveProgressPayload {
+        chapter_id,
+        last_page: 1,
+        total_pages: 3,
+        is_read: false,
+    })
+    .expect("save progress");
+}
+
+fn select_library(core: &ComicRdCore, folder: &Path) {
+    core.set_setting(
+        "library_source_input",
+        &serde_json::to_string(folder).unwrap(),
+    )
+    .expect("set library source");
+}
+
+#[test]
+fn optimize_database_keeps_comics_that_moved_with_the_library() {
+    let temp = tempdir().expect("tempdir");
+    let (core, library) = setup_library(&temp);
+    read_first_chapter(&core, &library.join("Comic A"));
+    core.add_favorite(&library.join("Comic A").to_string_lossy())
+        .expect("favorite");
+
+    // The comics move, the old folder stays behind empty, and nothing was
+    // opened at the new place yet: the rows still say the old folder.
+    let moved = temp.path().join("moved");
+    std::fs::create_dir_all(&moved).expect("new folder");
+    for comic in ["Comic A", "Comic B"] {
+        std::fs::rename(library.join(comic), moved.join(comic)).expect("move comic");
+    }
+    select_library(&core, &moved);
+    let result = core.optimize_database().expect("optimize");
+    assert_eq!(
+        (result.removed_comics, result.removed_chapters, result.removed_favorites),
+        (0, 0, 0)
+    );
+    assert_eq!(result.removed_reading_progress, 0);
+    assert_eq!(core.list_reading_history().expect("history").len(), 1);
+
+    // Gone from every folder is gone.
+    std::fs::remove_dir_all(moved.join("Comic A")).expect("delete comic");
+    let result = core.optimize_database().expect("optimize again");
+    assert_eq!((result.removed_comics, result.removed_favorites), (1, 1));
+}
+
+#[test]
+fn optimize_database_keeps_everything_of_a_library_that_is_not_there() {
+    let temp = tempdir().expect("tempdir");
+    let (core, library) = setup_library(&temp);
+    read_first_chapter(&core, &library.join("Comic A"));
+
+    // The drive is unplugged and another library is in use.
+    let unplugged = temp.path().join("unplugged");
+    std::fs::rename(&library, &unplugged).expect("unplug");
+    let other = temp.path().join("other");
+    std::fs::create_dir_all(&other).expect("other library");
+    select_library(&core, &other);
+    let result = core.optimize_database().expect("optimize");
+    assert_eq!((result.removed_comics, result.removed_chapters), (0, 0));
+    assert_eq!(result.removed_reading_progress, 0);
+
+    std::fs::rename(&unplugged, &library).expect("plug in");
+    select_library(&core, &library);
+    assert_eq!(core.list_reading_history().expect("history").len(), 1);
+}

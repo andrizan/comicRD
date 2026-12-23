@@ -441,56 +441,28 @@ fn render_page_tile_passthrough_counts_single_load_then_hit() {
     assert_eq!(after_hit.page_bytes_cache_hits - after_miss.page_bytes_cache_hits, 1);
 }
 
-/// The pixel path must cut the same tiles as the encoded one, scale them to
-/// the size asked for, and hand out BGRA.
+/// The page's own bytes, and none of them kept.
 #[test]
-fn render_page_tile_pixels_matches_the_tile_grid() {
+fn read_page_hands_out_the_file_and_caches_nothing() {
     let temp = tempdir().expect("tempdir");
-    let app_data = temp.path().join("app-data");
     let library = temp.path().join("library");
     let comic = library.join("Comic A");
     let chapter = comic.join("Chapter 1");
     fs::create_dir_all(&chapter).expect("chapter");
-    create_strip(chapter.join("001.png"), 800, 3000);
-
-    let core = ComicRdCore::open(&app_data).expect("open core");
+    create_strip(chapter.join("2.png"), 40, 60);
+    create_strip(chapter.join("10.png"), 50, 70);
+    let core = ComicRdCore::open(temp.path().join("app-data")).expect("open core");
     core.set_setting(
         "library_source_input",
         &serde_json::to_string(&library).unwrap(),
     )
     .expect("set library source");
     let chapter_id = open_chapter(&core, &comic, &chapter);
-    let tile = |tile_index| RenderPageTilePayload {
-        chapter_id,
-        page_index: 0,
-        tile_index,
-    };
 
-    // Asked for more than the tile has: full size, nothing scaled up.
-    let second = core
-        .render_page_tile_pixels(tile(1), 4000, 4000)
-        .expect("second tile");
-    assert_eq!((second.width, second.height), (800, 3000 - 2048));
-    // create_strip at (x, y): R = x, G = y, B = x + y (all mod 256).
-    let at = |x: usize, y: usize| {
-        let start = (y * 800 + x) * 4;
-        second.bgra[start..start + 4].to_vec()
-    };
-    let expected = |x: usize, y: usize| {
-        vec![((x + y) % 256) as u8, (y % 256) as u8, (x % 256) as u8, 255]
-    };
-    assert_eq!(at(0, 0), expected(0, 2048));
-    assert_eq!(at(799, 951), expected(799, 2999));
-
-    let small = core
-        .render_page_tile_pixels(tile(0), 400, 1024)
-        .expect("scaled tile");
-    assert_eq!((small.width, small.height), (400, 1024));
-    assert_eq!(small.bgra.len(), 400 * 1024 * 4);
-
-    assert!(core.render_page_tile_pixels(tile(2), 400, 1024).is_err());
-    core.set_reader_chapters(Vec::new());
-    assert!(core.render_page_tile_pixels(tile(0), 400, 1024).is_err());
+    let second = core.read_page(chapter_id, 1).expect("the second page");
+    assert_eq!(second, fs::read(chapter.join("10.png")).unwrap());
+    assert!(core.read_page(chapter_id, 2).is_err());
+    assert_eq!(core.cache_stats_for_test().page_bytes_loads, 0);
 }
 
 /// A folder chapter holding the one page `write_page` puts at `001.<ext>`.

@@ -171,11 +171,13 @@ fn open_chapter_reuses_stored_sizes_until_the_chapter_changes() {
     // Once the chapter counts as changed (its stored time no longer matches),
     // the size is measured again.
     let conn = rusqlite::Connection::open(app_data.join("comicrd.db")).expect("db");
-    conn.execute(
-        "UPDATE chapters SET date_modified = 0 WHERE source_path = ?1",
-        [chapter_1.to_string_lossy().to_string()],
-    )
-    .expect("age chapter");
+    let aged = conn
+        .execute(
+            "UPDATE chapters SET date_modified = 0 WHERE source_path = 'Comic A/Chapter 1'",
+            [],
+        )
+        .expect("age chapter");
+    assert_eq!(aged, 1);
     drop(conn);
     open(&core);
     assert_eq!(sizes(&core), vec![10000, 500]);

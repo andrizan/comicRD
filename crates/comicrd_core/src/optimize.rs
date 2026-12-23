@@ -3,9 +3,11 @@ use std::fs;
 use std::path::Path;
 
 use rusqlite::{Connection, params_from_iter};
-use walkdir::WalkDir;
 
 use crate::chapter::is_archive;
+use crate::database::library_root;
+use crate::keys::{Key, LibraryRoot};
+use crate::library::{available_library_roots, library_entries, list_libraries_conn};
 use crate::thumbnail::purge_orphan_thumbnails;
 use crate::OptimizeDatabaseResult;
 
@@ -33,37 +35,39 @@ pub(crate) fn optimize_database_conn(
         .transaction()
         .map_err(|e| format!("failed opening optimize transaction: {e}"))?;
 
-    let libraries: Vec<(i64, String)> = {
-        let mut stmt = tx
-            .prepare("SELECT id, path FROM libraries")
-            .map_err(|e| format!("failed preparing libraries query: {e}"))?;
-        let rows = stmt
-            .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))
-            .map_err(|e| format!("failed querying libraries: {e}"))?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("failed collecting libraries: {e}"))?
-    };
+    let libraries = list_libraries_conn(&tx)?;
     let available_library_ids: Vec<i64> = libraries
         .iter()
-        .filter(|(_, path)| Path::new(path).exists())
-        .map(|(id, _)| *id)
+        .filter(|library| Path::new(&library.path).exists())
+        .map(|library| library.id)
         .collect();
     let skipped_library_count = (libraries.len() - available_library_ids.len()) as i64;
+    // Something is only gone when no library folder at hand has it, the one in
+    // use included. The folder a comic was seen under last is not enough to
+    // tell: after a library moved, that still is the old one, perhaps left
+    // behind empty, until the comic is opened or scanned at its new place.
+    let available_roots = available_library_roots(&libraries, library_root(&tx).ok());
+    let is_gone = |key: &Key| {
+        !available_roots
+            .iter()
+            .any(|root| Path::new(&root.path_of(key)).exists())
+    };
 
     let mut removed_comics = 0i64;
     let mut removed_chapters = 0i64;
     let mut removed_reading_progress = 0i64;
     let mut removed_page_bookmarks = 0i64;
 
-    // 1. Stale comics: source_path no longer present on disk. Chapters and
-    //    their progress rows are removed as part of the comic deletion.
-    let comics: Vec<(i64, String, i64)> = {
+    // 1. Stale comics: no longer present on disk, while the folder they were
+    //    seen under last is. Chapters and their progress rows are removed as
+    //    part of the comic deletion.
+    let comics: Vec<(i64, Key, i64)> = {
         let mut stmt = tx
             .prepare("SELECT id, source_path, library_id FROM comics")
             .map_err(|e| format!("failed preparing comics query: {e}"))?;
         let rows = stmt
             .query_map([], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?))
+                Ok((row.get::<_, i64>(0)?, row.get::<_, Key>(1)?, row.get::<_, i64>(2)?))
             })
             .map_err(|e| format!("failed querying comics: {e}"))?;
         rows.collect::<Result<Vec<_>, _>>()
@@ -71,9 +75,7 @@ pub(crate) fn optimize_database_conn(
     };
     let missing_comic_ids: Vec<i64> = comics
         .iter()
-        .filter(|(_, source_path, library_id)| {
-            available_library_ids.contains(library_id) && !Path::new(source_path).exists()
-        })
+        .filter(|(_, key, library_id)| available_library_ids.contains(library_id) && is_gone(key))
         .map(|(id, _, _)| *id)
         .collect();
     if !missing_comic_ids.is_empty() {
@@ -88,15 +90,25 @@ pub(crate) fn optimize_database_conn(
         delete_where_in(&tx, "comics", "id", &missing_comic_ids)?;
     }
 
-    // 2. Stale chapters: source_path no longer present on disk, for comics
-    //    that still exist.
-    let chapters: Vec<(i64, String, i64)> = {
+    // 2. Stale chapters: no longer present on disk, for comics that still
+    //    exist, by the same rule.
+    let chapters: Vec<(i64, Key, i64, i64)> = {
         let mut stmt = tx
-            .prepare("SELECT id, source_path, comic_id FROM chapters")
+            .prepare(
+                r#"
+              SELECT ch.id, ch.source_path, ch.comic_id, c.library_id
+              FROM chapters ch INNER JOIN comics c ON c.id = ch.comic_id
+              "#,
+            )
             .map_err(|e| format!("failed preparing chapters query: {e}"))?;
         let rows = stmt
             .query_map([], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?))
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, Key>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
+                ))
             })
             .map_err(|e| format!("failed querying chapters: {e}"))?;
         rows.collect::<Result<Vec<_>, _>>()
@@ -104,10 +116,12 @@ pub(crate) fn optimize_database_conn(
     };
     let missing_chapter_ids: Vec<i64> = chapters
         .iter()
-        .filter(|(_, source_path, comic_id)| {
-            !missing_comic_ids.contains(comic_id) && !Path::new(source_path).exists()
+        .filter(|(_, key, comic_id, library_id)| {
+            available_library_ids.contains(library_id)
+                && !missing_comic_ids.contains(comic_id)
+                && is_gone(key)
         })
-        .map(|(id, _, _)| *id)
+        .map(|(id, ..)| *id)
         .collect();
     if !missing_chapter_ids.is_empty() {
         removed_chapters += missing_chapter_ids.len() as i64;
@@ -194,10 +208,13 @@ pub(crate) fn optimize_database_conn(
 /// Collect every comic source path that still exists, for thumbnail purge.
 ///
 /// The raw library listing is filesystem-primary, so a comic on disk may not
-/// be in the database yet (never scanned). Both sources are combined.
+/// be in the database yet (never scanned). Both sources are combined. A comic
+/// of the database is looked for in the folder it was seen under last and in
+/// the one in use.
 fn valid_source_paths(conn: &Connection) -> Result<HashSet<String>, String> {
     let mut valid = HashSet::new();
 
+    let current = library_root(conn).ok();
     let mut library_paths: Vec<String> = {
         let mut stmt = conn
             .prepare("SELECT path FROM libraries")
@@ -208,9 +225,9 @@ fn valid_source_paths(conn: &Connection) -> Result<HashSet<String>, String> {
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("failed collecting libraries: {e}"))?
     };
-    if let Ok(setting_path) = crate::database::get_library_source_setting(conn) {
-        if !library_paths.iter().any(|p| p == &setting_path) {
-            library_paths.push(setting_path);
+    if let Some(root) = &current {
+        if !library_paths.iter().any(|p| p == root.as_str()) {
+            library_paths.push(root.as_str().to_string());
         }
     }
 
@@ -219,14 +236,7 @@ fn valid_source_paths(conn: &Connection) -> Result<HashSet<String>, String> {
         if !base.exists() || !base.is_dir() {
             continue;
         }
-        let entries = WalkDir::new(base)
-            .min_depth(1)
-            .max_depth(1)
-            .into_iter()
-            .filter_map(|e| e.ok())
-            .map(|e| e.into_path())
-            .collect::<Vec<_>>();
-        for entry in entries {
+        for entry in library_entries(base) {
             if entry.is_dir() || is_archive(&entry) {
                 valid.insert(entry.to_string_lossy().to_string());
             }
@@ -234,15 +244,21 @@ fn valid_source_paths(conn: &Connection) -> Result<HashSet<String>, String> {
     }
 
     let mut stmt = conn
-        .prepare("SELECT source_path FROM comics")
+        .prepare(
+            "SELECT c.source_path, l.path FROM comics c INNER JOIN libraries l ON l.id = c.library_id",
+        )
         .map_err(|e| format!("failed preparing comics query: {e}"))?;
     let rows = stmt
-        .query_map([], |row| row.get::<_, String>(0))
+        .query_map([], |row| Ok((row.get::<_, Key>(0)?, row.get::<_, String>(1)?)))
         .map_err(|e| format!("failed querying comics: {e}"))?;
-    for path in rows {
-        let path = path.map_err(|e| format!("failed reading comic path: {e}"))?;
-        if Path::new(&path).exists() {
-            valid.insert(path);
+    for row in rows {
+        let (key, home) = row.map_err(|e| format!("failed reading comic path: {e}"))?;
+        let home = LibraryRoot::new(home);
+        for root in home.iter().chain(&current) {
+            let path = root.path_of(&key);
+            if !valid.contains(&path) && Path::new(&path).exists() {
+                valid.insert(path);
+            }
         }
     }
 
