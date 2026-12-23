@@ -143,85 +143,67 @@ crates/comicrd_reader/
 
 ```text
 crates/comicrd_ui/
-├── assets/
-│   ├── fonts/        # Plus Jakarta Sans
-│   └── icons/        # ikon tambahan di luar bawaan Kit
+├── assets/           # Plus Jakarta Sans, ikon di luar bawaan Kit
 ├── examples/
 │   └── gallery.rs    # semua komponen, tema terang dan gelap
+├── tests/
+│   └── components.rs # perilaku komponen: klik, tombol, seret, menu
 └── src/
-    ├── lib.rs
-    ├── tokens.rs     # jarak, radius, ukuran teks
-    ├── palette.rs    # warna terang dan gelap (dari forui_theme.dart)
-    ├── theme.rs      # memasang tema ke Kit, warna khusus app
-    ├── typography.rs # pendaftaran font, gaya teks
+    ├── lib.rs        # init, follow_system
+    ├── assets.rs     # font dan ikon yang ikut di dalam binary
+    ├── tokens.rs     # jarak, radius, ukuran
+    ├── palette.rs    # warna terang, gelap, dan reader
+    ├── theme.rs      # memasang tema ke Kit
+    ├── typography.rs # gaya teks
+    ├── shadow.rs     # bayangan, dari satuan CSS ke satuan GPUI
     ├── icons.rs      # nama ikon yang dipakai app
     ├── motion.rs     # durasi dan kurva hover/tekan
-    └── components/
-        ├── mod.rs
-        ├── card.rs          # SoftCard, HoverCard
-        ├── button.rs        # SoftButton, SoftIconButton
-        ├── chip.rs          # SoftChip, SoftPill, SoftBadge
-        ├── segmented.rs
-        ├── sort_menu.rs
-        ├── switch.rs
-        ├── slider.rs
-        ├── search_field.rs
-        ├── progress_bar.rs
-        ├── cover.rs         # CoverThumbnail
-        ├── heading.rs       # PageHeading, SectionHeading
-        ├── empty_state.rs
-        └── glass.rs         # panel melayang di reader
+    └── components/   # satu file per komponen
 ```
 
 ### `comicrd_app`: aplikasi
 
 ```text
-crates/comicrd_app/
-├── build.rs                 # ikon dan manifest Windows
-├── src/
-│   ├── main.rs              # argumen -> bootstrap
-│   ├── bootstrap.rs         # urutan mulai: folder data, core, prefs, tema, keymap, jendela
-│   ├── cli.rs
-│   ├── shell/
-│   │   ├── mod.rs
-│   │   ├── view.rs          # title bar + sidebar + rute aktif + lapisan dialog
-│   │   ├── title_bar.rs
-│   │   ├── sidebar.rs
-│   │   ├── navigator.rs     # Route, tumpukan riwayat, kembali
-│   │   └── keymap.rs        # aksi global: tema, bahasa, kembali
-│   ├── features/
-│   │   ├── library/         # mod, store, view, toolbar, shelf, grid, rows, card_menu, welcome
-│   │   ├── history/         # mod, store, view
-│   │   ├── favorites/       # mod, store, view
-│   │   ├── comic/           # mod, store, view, header, progress_card, chapter_list,
-│   │   │                    # chapter_row, selection, summary
-│   │   ├── reader/          # mod, session, view, strip_list, tiles, top_bar,
-│   │   │                    # display_panel, mark_panel, page_bar, scrollbar,
-│   │   │                    # transition, keymap
-│   │   ├── settings/        # mod, store, view, sections/{library,appearance,reader,data,about}
-│   │   └── update/          # mod, checker, installer, store, dialog
-│   ├── services/
-│   │   ├── mod.rs           # Services: pegangan global ke semua layanan
-│   │   ├── backend.rs       # satu-satunya pintu ke ComicRdCore
-│   │   ├── lanes.rs         # jalur metadata, tulis, decode
-│   │   ├── events.rs        # AppEvent dan bus-nya
-│   │   ├── query.rs         # Query<T>: data lama tetap tampil selagi memuat ulang
-│   │   ├── tiles.rs         # menjalankan kerja halaman, menyimpan gambar tile
-│   │   ├── covers.rs        # sampul: sesuai yang terlihat, LRU berbatas byte
-│   │   └── watch.rs         # pengawas pustaka -> event
-│   ├── prefs/               # model, keys: pengaturan bertipe, kunci sama dengan sekarang
-│   ├── i18n/                # mod, en, id
-│   ├── platform/            # paths, open (folder/URL), window_state, log
-│   └── bench/               # --bench
-└── tests/
-    ├── support/             # pembuat pustaka contoh, pembuka app uji
-    ├── shell.rs
-    ├── library.rs
-    ├── comic.rs
-    ├── reader_flow.rs
-    ├── settings.rs
-    └── update.rs
+crates/comicrd_app/src/
+├── main.rs              # argumen -> bootstrap
+├── bootstrap.rs         # urutan mulai: folder data, core, prefs, tema, keymap, jendela
+├── cli.rs
+├── nav.rs               # Route, tumpukan riwayat, kembali
+├── page.rs              # yang sama di semua halaman: kolom isi, scroll, tombol
+├── format.rs            # tanggal, ukuran, angka
+├── shell/               # mod, view, sidebar
+├── features/
+│   ├── library/         # model, store, view, cards, history, welcome;
+│   │                    # juga halaman Riwayat dan Favorit
+│   ├── comic/           # model, store, view, header, chapter_row
+│   ├── reader/          # session, view, strip, scrollbar, top_bar, panels,
+│   │                    # marks, page_bar
+│   └── settings/        # store, view, sections, rows; juga tampilan pembaruan
+├── services/
+│   ├── mod.rs           # Services: pegangan global ke semua layanan
+│   ├── backend.rs       # satu-satunya pintu ke ComicRdCore
+│   ├── lanes.rs         # jalur metadata, tulis, decode
+│   ├── events.rs        # AppEvent dan bus-nya
+│   ├── query.rs         # Query<T>: data lama tetap tampil selagi memuat ulang
+│   ├── session.rs       # bab yang terakhir dibuka di sesi ini
+│   ├── tiles.rs         # menjalankan kerja halaman
+│   ├── animation.rs     # halaman GIF
+│   ├── covers.rs        # sampul: sesuai yang terlihat, LRU berbatas byte
+│   ├── watch.rs         # pengawas pustaka dan scan -> event
+│   └── update/          # rilis baru: periksa, unduh, pasang, kabari
+├── prefs/               # pengaturan bertipe, kunci sama dengan app Flutter
+├── i18n/                # mod, en, id
+├── platform/            # graphics, install, log, memory, notify, open, paths,
+│                        # window_state
+├── bench/               # --bench
+└── tests/               # app di atas core asli dan pustaka kecil di disk
 ```
+
+Riwayat dan Favorit berbagi store dengan Pustaka karena ketiganya memakai
+pencarian, kartu, dan data yang sama. Pembaruan adalah layanan, bukan fitur:
+ia berjalan sejak app dibuka, dan halaman pengaturan hanya menampilkannya. Tes
+ada di dalam `src` karena app adalah binary; tes di luar `src` tidak bisa
+memakai modulnya.
 
 Pola tiap folder fitur sama: `store.rs` memegang state dan niat, `view.rs`
 merender, sisanya potongan tampilan. Siapa pun yang sudah membaca satu fitur tahu
@@ -269,9 +251,9 @@ crates/comicrd_core/src/
 
 ```rust
 pub struct Query<T> {
-    value: Option<T>,        // tetap tampil selagi memuat ulang
-    status: Status,          // Idle | Loading | Failed(pesan)
-    task: Option<Task<()>>,  // diganti = permintaan lama batal
+    value: Option<T>,           // tetap tampil selagi memuat ulang
+    error: Option<String>,      // hilang saat pemuatan berikutnya berhasil
+    running: Option<Task<()>>,  // diganti = permintaan lama batal
 }
 ```
 
@@ -280,10 +262,10 @@ Aturan "cache mana yang harus dibuang" yang sekarang tersebar menjadi satu tabel
 | Event | Sumber | Yang memuat ulang |
 | --- | --- | --- |
 | `LibraryChanged { listing, comics }` | pengawas, scan, ganti folder, impor backup, optimize | `LibraryStore` bila `listing`; `ComicStore` komik terkait |
-| `ProgressChanged { comic }` | reader, tandai dibaca, reset progres | `LibraryStore`, `HistoryStore`, `ComicStore` komik itu |
-| `MarksChanged { comic }` | bookmark, favorit | `ComicStore`, `FavoritesStore`, hitungan di sidebar |
+| `ProgressChanged { comic }` | reader, tandai dibaca, reset progres | `LibraryStore`, `ComicStore` komik itu |
+| `MarksChanged { comic }` | bookmark, favorit | `LibraryStore`, `ComicStore` |
 | `PrefsChanged(key)` | pengaturan | tema, bahasa, reader |
-| `ScanStatus(..)` | scan | sidebar, halaman pengaturan |
+| `ScanChanged` | scan | sidebar, halaman pengaturan |
 
 Navigasi tidak memakai router pihak ketiga:
 
@@ -300,7 +282,7 @@ Umur state:
 
 | State | Hidup selama |
 | --- | --- |
-| `PrefsStore`, `LibraryStore`, `HistoryStore`, `FavoritesStore`, `UpdateStore` | aplikasi |
+| `Prefs`, `LibraryStore`, `Updates` | aplikasi |
 | `ComicStore` | tiga komik terakhir, supaya "kembali" langsung tampil |
 | `ReaderSession` | rute reader terbuka |
 | View | hanya saat dirender; tab yang tidak aktif tidak punya view |
@@ -375,7 +357,7 @@ tes masukan-keluaran di crate ini: 112 tes, termasuk simulasi berjam.
 ### 7.3 Geometri
 
 - Semua ukuran vertikal dihitung dalam **piksel perangkat bulat**. Konversi ke
-  satuan GPUI hanya terjadi di `strip_list.rs`.
+  satuan GPUI hanya terjadi di `strip.rs`.
 - Tata letak dua tingkat: tiap bab menyimpan prefix sum halamannya sendiri, strip
   menyimpan posisi awal tiap bab. Mencari halaman di sebuah posisi adalah dua
   binary search. Menyisipkan atau membuang satu bab hanya menggeser daftar bab.
@@ -459,7 +441,7 @@ Aturannya tidak berubah, hanya pindah tempat ke `progress.rs`:
 
 ### 7.9 Daftar yang menampilkan strip
 
-Hanya `features/reader/strip_list.rs` yang tahu elemen daftar mana yang dipakai.
+Hanya `features/reader/strip.rs` yang tahu elemen daftar mana yang dipakai.
 Ada tiga kandidat:
 
 | Kandidat | Kelebihan | Kekurangan |
@@ -663,7 +645,7 @@ ulang.
 | Risiko | Mitigasi |
 | --- | --- |
 | Windows dan macOS baru diuji setelah kode lengkap; masalah berat di sana ketahuan terlambat | build dan tes otomatis di ketiga OS sejak awal; kode khusus OS dipisah di `platform/` |
-| GPUI Fast masih 0.1.x; API bisa berubah | versi dikunci persis; API tingkat rendah hanya dipakai di `strip_list.rs`, `services/tiles.rs`, dan `bench/`; upgrade selalu disertai bench |
+| GPUI Fast masih 0.1.x; API bisa berubah | versi dikunci persis; API tingkat rendah hanya dipakai di `strip.rs`, `services/tiles.rs`, dan `bench/`; upgrade selalu disertai bench |
 | Bug Kit yang diketahui: scrollbar memicu banyak render ulang (#4956); pita resize menutupi tombol jendela di Windows (#4598) | scrollbar reader milik sendiri; diperiksa di G3 |
 | Frame terakhir animasi tombol kadang tidak tergambar (belum pasti) | T3.11 |
 | Desain belum dibuktikan di layar | G1 |
@@ -722,10 +704,16 @@ dan backup yang dipulihkan tidak berguna.
   Backup 2.x yang diimpor dimigrasi dengan cara yang sama, memakai folder pustaka
   yang tercatat di dalam backup itu; folder itu tidak perlu ada di PC ini.
 - Optimize tetap tidak membuang apa pun selama folder pustaka tidak tersedia.
-- **Folder komik diganti nama.** Saat komik yang belum dikenal dibuka atau
-  di-scan, dan di database ada komik yang foldernya hilang, keduanya dicocokkan
-  lewat nama dan ukuran file bab. Bila cocok, progres, bookmark, dan favoritnya
-  dipindahkan ke nama baru.
+- **Folder komik diganti nama.** Saat halaman komik yang belum dikenal dibuka,
+  salah satu babnya dibuka, atau pustaka di-scan, dan di database ada komik yang
+  foldernya hilang, keduanya dicocokkan lewat nama dan ukuran file bab. Bila
+  cocok, progres, bookmark, dan favoritnya dipindahkan ke nama baru. File bab
+  yang diganti nama di dalam satu komik dipasangkan lewat ukurannya.
+- **Scan** mengambil tiap komik sekali, dari folder yang sedang dipakai lebih
+  dulu.
+- **Impor** disiapkan dan dimigrasi di file sebelah database, lalu baru
+  menggantikannya; database lama disimpan sebagai `comicrd.db.pre-import-<waktu>`.
+  Backup yang rusak tidak pernah menyentuh database yang dipakai.
 
 **Akibat dan batasan.**
 
@@ -735,7 +723,13 @@ dan backup yang dipulihkan tidak berguna.
   macOS dan OS lain. Pindah pustaka antara macOS dan OS lain bisa membuat nama
   seperti itu tidak cocok.
 - Pencocokan folder yang diganti nama adalah tebakan berdasar ukuran file, jadi
-  hanya dipakai bila kecocokannya kuat.
+  hanya dipakai bila kecocokannya kuat, calonnya tepat satu, dan semua folder
+  pustaka terbaca. Komik folder yang hanya punya satu bab tidak pernah
+  dicocokkan.
+- Bila dua folder pustaka lama ternyata berisi komik yang sama, barisnya
+  digabung; bab yang hanya ada di folder lama tetap tercatat sampai Optimize.
+- Migrasi yang gagal (misalnya disk penuh) meninggalkan satu salinan cadangan
+  tiap kali app dibuka.
 
 ## 18. API grafik
 
@@ -755,3 +749,18 @@ dan backup yang dipulihkan tidak berguna.
 - Yang dilakukan app: mencatat GPU dan driver yang terpakai saat mulai, dan
   memberi peringatan bila ternyata bukan API native (T1.8). `xtask bench` gagal
   bila jalannya bukan di Vulkan, supaya angka tidak pernah diambil dari OpenGL.
+
+## 19. Pembaruan
+
+- Di Windows app memeriksa rilis baru setiap kali dibuka, dan bila ada,
+  mengabarkannya lewat notifikasi sistem. Tombolnya langsung mengunduh; menekan
+  notifikasinya membuka halaman pengaturan. Salinan yang tidak bisa memperbarui
+  dirinya (zip portabel) membuka halaman rilis. Di Linux dan macOS hanya tombol
+  di pengaturan yang memeriksa.
+- Pemeriksaan berjalan dengan prioritas terendah dan paling lama 10 detik.
+  Unduhan tidak dibatasi totalnya, tetapi dihentikan bila 30 detik tidak ada satu
+  byte pun yang datang; file setengah jadi dihapus.
+- Tanpa internet, pemeriksaan otomatis diam saja. Hanya pemeriksaan yang diminta
+  lewat tombol yang menampilkan kegagalan.
+- Installer hanya dijalankan bila SHA-256-nya sama dengan yang diterbitkan di
+  rilis, dan app menutup lewat jalur tutup biasa supaya progres tersimpan.

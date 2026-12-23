@@ -68,7 +68,7 @@ Bookmarking a page also bookmarks its chapter: `ComicRdCore::add_page_bookmark` 
 
 ### ComicInfo.xml
 
-- `ComicInfo.xml` (folder file or archive entry, any supported archive) is read by `refresh_comic_info`: during a scan (every comic), when the comic page opens (in the background, every visit) and on the chapter list's Refresh. Only sources whose modified time changed are read again, one small read each, outside the DB lock; metadata never fails a scan or blocks reading.
+- `ComicInfo.xml` (folder file or archive entry, any supported archive) is read by `refresh_comic_info`: during a scan (every comic), when the comic page opens (in the background, every visit) and on the chapter list's Refresh. Only sources whose modified time changed are read again, one small read each, outside the DB lock; metadata never fails a scan or blocks reading. In the Rust app's core it also relinks a comic or chapter that was renamed, so its progress is back as soon as its page opens; it answers true then, and the app reloads progress and marks too.
 - `comic_info` keeps one row per source (comic folder or chapter, all-NULL for "none"); `comic_meta` keeps what a comic shows: its own ComicInfo.xml, else the first chapter's, field by field. The library listing carries `genres` from `comic_meta` (the genre chips filter on it); the comic page shows genres, credits and the summary through `get_comic_info`.
 - A chapter whose file name is only a number ("012", "12.5") and whose ComicInfo.xml has a Title is listed as "Ch. 12 — <Title>" (`chapter_display_title`), in the chapter list, the reader's title and History alike. Other names stay as they are.
 
@@ -242,6 +242,9 @@ crates/comicrd_core/tests/
   backup.rs             — export/import database backup
   resume.rs             — which chapter "Continue" goes to
   page_list_cache.rs    — page lists stored in the database
+  library_keys.rs       — a library that moves, databases in the old format
+  relink.rs             — comics and chapters renamed on disk
+  real_database.rs      — ignored; checks a copy of a real database (COMICRD_TEST_DB)
 ```
 
 Unit tests are inline in source files:
@@ -325,7 +328,15 @@ xtask/                    # cargo run -p xtask -- check | bench
 - Graphics: the app draws through the system's native API, Vulkan on Linux, Direct3D 11 on Windows, Metal on macOS, never OpenGL by choice. GPUI Fast falls back to OpenGL by itself on a Linux machine without Vulkan; the app logs the GPU it got and warns when that happens, and the bench refuses to measure anything but Vulkan.
 - SIMD: the decode and resize libraries pick AVX2, SSE4.1 or NEON at run time. Do not compile with mandatory target features, and hand-write SIMD only for a measured hot spot the libraries do not cover, always with a fallback.
 - Rust: edition 2024 for the new crates, the workspace `rust-version` follows the current stable, and deprecated APIs are denied by the workspace lint. Prefer what current std and GPUI offer over older workarounds. `gpui-kit` is pinned to an exact version; upgrading it is a change of its own, with a bench run.
-- Comic identity: the database is moving from absolute paths to paths relative to the library folder (`docs/gpui/architecture.md` section 17, working notes in `docs/gpui/notes/`), so a library can change drive, PC or OS and backups stay useful.
+- Comic identity: the database names comics and chapters by keys, paths relative to the library folder (`crates/comicrd_core/src/keys.rs`; `PRAGMA user_version` 1), so a library can change drive, PC or OS and backups stay useful. The public API keeps taking and returning absolute paths; convert at the core's boundary with `library_root` and `LibraryRoot::{key_of, path_of}`, and never compare a stored path with an absolute one. Raw SQL in tests has to use keys. `key_migration.rs` changes an older database once, in one transaction, after copying it to `comicrd.db.before-keys`; 2.x cannot read the result.
+- A comic folder or chapter file that was renamed is relinked (`relink.rs`) only when exactly one missing candidate is a strong match and every library folder can be read. Optimize purges a comic only when its own folder is available and no available folder has its key. A scan takes each comic once, from the folder in use first.
+- An import is migrated in a file next to the database and only then renamed into place; it restarts the library watch. An import or a change of `library_source_input` clears the page cache, whose sources and sessions remember absolute paths.
+- The app's stores and views are tested against the real core and a small library on disk (`crates/comicrd_app/src/tests/`, `support::Library`), never a fake backend. `tests/app.rs` drives the whole window with clicks and keys; `window.simulate_next_frame` runs what waits for a frame. Import from `gpui_kit` by name in test modules: `*` brings in GPUI's own `test` attribute.
+- To look at a screen, use `cargo run -p xtask -- shot --out FILE --title ComicRD -- target/debug/comicrd --data-dir DIR --page library` (also `--comic DIR`, `--chapter PATH`). It runs in an invisible session; never open windows on the user's desktop. Components are looked at with `target/debug/examples/gallery` the same way.
+- Build the design system through its example or tests (`cargo build -p comicrd_ui --example gallery`): the bare library has other features and recompiles GPUI.
+- Shadows come from `comicrd_ui::shadow` (GPUI's blur is a standard deviation, not a CSS radius), icons need `comicrd_ui::Assets`, and faded controls use `palette.disabled(color)`, because opacity applies to each shape.
+- Whoever changes something in the core through `Backend` gets the events that make other pages reload (`services/events.rs`); do not reload another feature by hand.
+- Updates (`services/update/`): on Windows the app looks for a new release every time it starts and announces it with a system notification; elsewhere only the button in the settings looks. Every network step has a limit (10 s for the check in all, 30 s of silence for a download), and no network is not an error to show at start.
 - Parallel work: tasks that do not depend on each other go to subagents, one track per crate so that no two agents edit the same files. Extra tracks build in their own `CARGO_TARGET_DIR` (`target/track-<name>`) with limited jobs; the main one belongs to the app track. Do not duplicate heavy builds, and check a subagent's result (rerun its tests, read the code) before counting its task done.
 
 ## Git

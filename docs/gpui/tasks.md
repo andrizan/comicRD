@@ -23,39 +23,38 @@ Setiap tugas baru selesai bila:
    T0.2);
 4. dokumen yang terkait ikut diperbarui.
 
-## Posisi sekarang (23 Desember 2026)
+## Posisi sekarang (24 Desember 2026)
 
-Selesai dan terverifikasi: 15 dari 72 tugas.
+Selesai dan terverifikasi: 54 dari 72 tugas. Semua layar dan fitur 2.11 sudah
+ada di app Rust, berjalan di atas core asli.
 
-- **Fondasi:** satu workspace (T0.1), `xtask bench` (T0.2), `xtask check`
-  (T0.3), aturan di `AGENTS.md` (T0.5). Workflow CI (T0.4) sudah ditulis dan
-  lolos `actionlint`; hasil jalan pertamanya di GitHub belum dilihat.
-- **Mesin reader** lengkap sebagai crate murni (T3.1–T3.6), 112 tes.
-- **Core:** aturan "Lanjutkan" (T4.1), cache daftar halaman (T3.8), piksel per
-  halaman (T3.7), dan dua perbaikan balapan pada sesi arsip RAR/7z/TAR.
-- **App:** teks dua bahasa (T1.4) dan jendela yang mengingat keadaannya (T1.10).
-  Selebihnya app masih prototipe: `main.rs`, `reader.rs`, `strip.rs`,
-  `picker.rs`, dan `bench.rs` akan digantikan tugas-tugas di bawah.
+- **Tes:** `xtask check` bersih.
+- **Identitas komik:** migrasinya dicoba pada salinan sebuah database sungguhan
+  dengan puluhan ribu bab: tidak ada yang hilang atau tergabung, di bawah satu
+  detik.
+- **Paket:** `xtask package` membuat paket untuk OS tempat ia dijalankan; job
+  `package` di CI mengunggahnya sebagai artefak untuk dicoba, tanpa menerbitkan
+  apa pun.
 
-Berikutnya, dalam urutan yang disarankan:
+Yang tersisa sebelum bisa dicoba di Windows (G3):
 
-1. Lihat hasil CI pertama (T0.4) dan perbaiki bila merah.
-2. Jalur C: identitas komik, TC.1 lalu TC.2 lalu TC.3, mengikuti
-   [`notes/comic-identity.md`](notes/comic-identity.md).
-3. Jalur A: Fase 1 mulai dari T1.1 (jalur kerja dan `Backend`), T1.2, T1.3,
-   lalu design system (T1.5, T1.6) dan shell (T1.7).
-4. Setelah T1.1: pasang mesin reader ke app (T3.9, T3.10).
+1. CI hijau di ketiga OS (T0.4). Jalan pertamanya merah di Linux (pustaka
+   fontconfig belum dipasang) dan Windows (fungsi yang hanya dipakai di Linux);
+   keduanya sudah diperbaiki, tetapi baru terbukti setelah di-push.
+2. Batas kinerja dengan app lengkap (T3.12).
+3. Persetujuan desain (T2.9, gerbang G1).
 
 Catatan kerja untuk sesi berikutnya:
 
 - `cargo run -p xtask -- check` harus bersih sebelum sebuah tugas disebut
-  selesai. Terakhir: 330 tes lulus (core 178, reader 112, app 22, xtask 18).
+  selesai.
 - `bench` butuh folder komik: `--comic <folder> --chapter <file>`, atau variabel
   `COMICRD_BENCH_COMIC` dan `COMICRD_BENCH_CHAPTER`. Jalankan saat mesin diam dan
   dingin; ulangi sekali sebelum menganggap kegagalan sebagai kemunduran.
-- Daftar file prototipe di `xtask/src/layering.rs` hanya boleh menyusut.
-- Belum diselidiki: saat mesin sibuk, dua frame pertama sebuah scroll bisa
-  berjarak ±40 ms (T3.11).
+- Notifikasi rilis baru hanya muncul bila ada rilis yang lebih baru dari app.
+  Untuk mencobanya di Windows: `ComicRD.exe --as-version 2.0.0`.
+- App masih memakai folder data sendiri (`comicrd-gpui-prototype`) sampai T7.1:
+  membuka database 2.x memigrasikannya, dan 2.x tidak bisa membacanya lagi.
 - Harness ukur Flutter dan skrip ukur lama hanya ada di satu PC
   (`target/bench-tools`, tidak masuk git). Tidak dibutuhkan lagi kecuali untuk
   mengulang perbandingan dengan Flutter.
@@ -128,15 +127,15 @@ pengamannya adalah build dan tes otomatis di ketiga OS (T0.4).
 
 Butuh: T0.1.
 
-- [ ] **T1.1 (M) Jalur kerja dan `Backend`.** `services/lanes.rs` dan
+- [x] **T1.1 (M) Jalur kerja dan `Backend`.** `services/lanes.rs` dan
   `services/backend.rs`: jalur metadata, jalur tulis berurutan, dispatcher decode
   berbatas `W`. *Selesai jika:* tes membuktikan (a) tulisan tiba berurutan, (b)
   panggilan metadata selesai walau `W` kerja decode sedang tertahan, (c)
   pengosongan saat tutup berbatas waktu.
-- [ ] **T1.2 (S) `Query<T>` dan bus event.** *Selesai jika:* tes membuktikan
+- [x] **T1.2 (S) `Query<T>` dan bus event.** *Selesai jika:* tes membuktikan
   permintaan terakhir menang, nilai lama tetap ada selagi memuat, dan kegagalan
   tidak menghapus nilai lama.
-- [ ] **T1.3 (M) Pengaturan bertipe (`prefs`).** Model untuk semua kunci yang
+- [x] **T1.3 (M) Pengaturan bertipe (`prefs`).** Model untuk semua kunci yang
   dipakai sekarang (tema, bahasa, zoom, jarak halaman, scroll tanpa batas, mode
   potret, tampilan dan urutan pustaka, tab terpilih, urutan bab, urutan dan
   tampilan favorit, folder pustaka). *Selesai jika:* nilai yang ditulis app
@@ -145,23 +144,23 @@ Butuh: T0.1.
   teks: 156 biasa dan 29 yang menerima nilai), `EN` dan `ID`. *Selesai jika:*
   tidak ada teks kosong dan tes dari `strings_test.dart` terwakili. Tombol
   `Ctrl+L` dipasang bersama shell (T1.7).
-- [ ] **T1.5 (M) Dasar design system.** `tokens`, `palette`, `theme`,
+- [x] **T1.5 (M) Dasar design system.** `tokens`, `palette`, `theme`,
   `typography`, `icons` di `comicrd_ui`: warna dari `forui_theme.dart`, font Plus
   Jakarta Sans, 45 ikon Lucide (cari padanan untuk `text`), tema terang dan gelap,
   `Ctrl+T`. *Selesai jika:* komponen Kit ikut berubah warna dan font di kedua
   tema.
-- [ ] **T1.6 (L) Komponen.** Semua komponen `Soft*` dari `soft_ui.dart` di
+- [x] **T1.6 (L) Komponen.** Semua komponen `Soft*` dari `soft_ui.dart` di
   `comicrd_ui/components` dan `examples/gallery.rs`. *Selesai jika:* galeri
   menampilkan semuanya di kedua tema dan perilaku dari `soft_ui_test.dart`
   teruji.
-- [ ] **T1.7 (L) Shell.** Jendela (awal 1024×680, minimum 960×640), title bar,
+- [x] **T1.7 (L) Shell.** Jendela (awal 1024×680, minimum 960×640), title bar,
   sidebar yang bisa diciutkan dengan hitungan dan kartu status pustaka,
   `navigator`, lapisan dialog dan notifikasi. *Selesai jika:* berpindah antar-rute
   dan "kembali" teruji; perilaku dari `app_shell_test.dart` terwakili.
-- [ ] **T1.8 (S) Utilitas platform.** Folder data (tetap folder prototipe sampai
+- [x] **T1.8 (S) Utilitas platform.** Folder data (tetap folder prototipe sampai
   T7.1), buka folder dan URL, log ke file. Saat mulai, GPU dan driver yang
   terpakai dicatat, dengan peringatan bila bukan API grafik native.
-- [ ] **T1.9 (S) Alat bantu tes app.** Pembuat pustaka contoh (folder, CBZ,
+- [x] **T1.9 (S) Alat bantu tes app.** Pembuat pustaka contoh (folder, CBZ,
   gambar kecil) dan pembuka app uji dengan core asli di folder sementara.
 - [x] **T1.10 (S) Keadaan jendela diingat.** Ukuran jendela dan apakah ia
   dimaksimalkan disimpan saat ditutup dan dipulihkan saat dibuka
@@ -174,22 +173,22 @@ Butuh: T0.1.
 
 Butuh: Fase 1.
 
-- [ ] **T2.1 (M) `LibraryStore`.** Daftar dari core, saringan (semua, sedang
+- [x] **T2.1 (M) `LibraryStore`.** Daftar dari core, saringan (semua, sedang
   dibaca, belum dibaca), genre, urutan, pencarian sinkron, mode kisi atau daftar,
   semuanya tersimpan di `prefs`. *Selesai jika:* tes dari `library_page_test.dart`
   yang menyangkut data terwakili.
-- [ ] **T2.2 (M) Sampul (`services/covers.rs`).** Diminta saat kartu terlihat,
+- [x] **T2.2 (M) Sampul (`services/covers.rs`).** Diminta saat kartu terlihat,
   di-decode di jalur senggang, LRU berbatas byte, dilepas dari GPU saat dibuang.
   *Selesai jika:* tes membuktikan batas tidak pernah terlampaui dan scroll cepat
   tidak menumpuk kerja.
-- [ ] **T2.3 (L) Tampilan Pustaka.** Judul dan ringkasan, pencarian, tombol
+- [x] **T2.3 (L) Tampilan Pustaka.** Judul dan ringkasan, pencarian, tombol
   segarkan, rak "Lanjutkan Membaca", saringan, chip genre, menu urutan, kisi
   sampul dan mode daftar yang tervirtualisasi, bintang favorit, menu klik kanan.
-- [ ] **T2.4 (S) Keadaan khusus.** Sambutan saat belum ada pustaka, kartu contoh
+- [x] **T2.4 (S) Keadaan khusus.** Sambutan saat belum ada pustaka, kartu contoh
   struktur folder, daftar kosong, spanduk galat sumber.
-- [ ] **T2.5 (M) Riwayat.** Store dan tampilan: lanjutkan atau baca lagi.
-- [ ] **T2.6 (M) Favorit.** Store dan tampilan, dengan urutan dan mode tampilnya.
-- [ ] **T2.7 (S) Perubahan di disk.** Pengawas pustaka ke event, tombol Segarkan,
+- [x] **T2.5 (M) Riwayat.** Store dan tampilan: lanjutkan atau baca lagi.
+- [x] **T2.6 (M) Favorit.** Store dan tampilan, dengan urutan dan mode tampilnya.
+- [x] **T2.7 (S) Perubahan di disk.** Pengawas pustaka ke event, tombol Segarkan,
   status scan di sidebar. *Selesai jika:* tes dari `library_watch_test.dart`
   terwakili.
 - [ ] **T2.8 (S, opsional) Daftar terakhir untuk mulai cepat.** Simpan daftar
@@ -226,30 +225,28 @@ Butuh: T0.1 dan T0.2. Tugas T3.1 sampai T3.6 hanya menyentuh `comicrd_reader`
   "buka di satu bab, baca melewati dua bab, tutup" menghasilkan tepat tulisan
   yang diharapkan.
 - [x] **T3.7 (M) Core: piksel per halaman.** Decode sekali, perkecil sekali,
-  potong per baris, dengan tanda batal; pembesaran diserahkan ke GPU. `render_page_tile_pixels` milik prototipe
-  dihapus setelah app pindah ke jalur ini. *Selesai jika:* tile yang disusun
+  potong per baris, dengan tanda batal; pembesaran diserahkan ke GPU. *Selesai jika:* tile yang disusun
   ulang sama persis piksel demi piksel dengan halaman yang di-resize utuh.
 - [x] **T3.8 (M) Core: cache daftar halaman.** Tabel baru berkunci bab, divalidasi
   dengan waktu ubah dan ukuran file, ikut terhapus bersama babnya. *Selesai
   jika:* pembukaan kedua tidak membuka arsip; file yang berubah membatalkan
   cache; waktu ubah di bawah satu detik tidak dipercaya.
-- [ ] **T3.9 (M) App: `services/tiles.rs`.** Menjalankan kerja halaman di jalur
+- [x] **T3.9 (M) App: `services/tiles.rs`.** Menjalankan kerja halaman di jalur
   decode, menyimpan gambar tile, melepasnya dari GPU saat dibuang.
-- [ ] **T3.10 (L) App: sesi dan tampilan reader dasar.** `session.rs`,
+- [x] **T3.10 (L) App: sesi dan tampilan reader dasar.** `session.rs`,
   `strip_list.rs`, `view.rs`: item halaman, pemisah bab, kotak tunggu, scrollbar
   per bab. Kode prototipe dipakai ulang sejauh cocok.
-- [ ] **T3.11 (S) Animasi scroll di luar `render`.** Sekaligus menyelidiki frame
+- [x] **T3.11 (S) Animasi scroll di luar `render`.** Sekaligus menyelidiki frame
   terakhir yang kadang tidak tergambar setelah Page Down. *Selesai jika:* sebab
   pastinya tercatat dan 50 kali tekan berturut-turut selalu tergambar.
 - [ ] **T3.12 (S) Lolos batas kinerja.** *Selesai jika:* `xtask bench` lolos dan
   `benchmark.md` mendapat baris baru.
 
-Dua perilaku Flutter dibawa apa adanya ke mesin dan perlu diputuskan saat reader
-dipasang (T3.10): bab yang dimasuki tepat di halaman yang sudah tersimpan tidak
-ditulis ulang, jadi bab sebelumnya tetap menjadi baris terbaru sampai ada tulisan
-berikutnya; dan pada halaman yang lebih pendek dari setengah layar, halaman yang
-disimpan saat tutup adalah yang di tengah layar, sehingga membuka lagi bergeser
-maju sedikit.
+Dua perilaku Flutter dibawa apa adanya ke mesin dan dibiarkan begitu: bab yang
+dimasuki tepat di halaman yang sudah tersimpan tidak langsung ditulis ulang
+(menutup reader atau app selalu menulisnya, jadi "Lanjutkan" tetap benar); dan
+pada halaman yang lebih pendek dari setengah layar, halaman yang disimpan saat
+tutup adalah yang di tengah layar, sehingga membuka lagi bergeser maju sedikit.
 
 Percobaan berbatas waktu. Hasilnya dicatat di `docs/gpui/adr/`, dan pilihan yang
 tidak lebih baik dibuang:
@@ -272,15 +269,15 @@ Butuh: Fase 1. T4.1 hanya menyentuh `comicrd_core` (jalur C).
 
 - [x] **T4.1 (S) Core: aturan "Lanjutkan".** Pindahkan `resumeChapter` dari Dart
   ke core beserta sembilan tesnya.
-- [ ] **T4.2 (M) `ComicStore`.** Bab, info ComicInfo, bookmark, favorit, statistik,
+- [x] **T4.2 (M) `ComicStore`.** Bab, info ComicInfo, bookmark, favorit, statistik,
   urutan, bab terakhir dibuka di sesi ini.
-- [ ] **T4.3 (L) Tampilan komik.** Sampul, judul, genre, kredit, ringkasan, kartu
+- [x] **T4.3 (L) Tampilan komik.** Sampul, judul, genre, kredit, ringkasan, kartu
   progres, daftar bab tervirtualisasi dengan urutan alami, baris "Lanjutkan"
   disorot dan digulir otomatis, tombol Segarkan.
-- [ ] **T4.4 (M) Menandai.** Menu baris, klik kanan, mode pilih, "tandai semua
+- [x] **T4.4 (M) Menandai.** Menu baris, klik kanan, mode pilih, "tandai semua
   sebelumnya", "tandai semua", bookmark bab, dan Reset Progres dengan konfirmasi.
   *Selesai jika:* tes dari `comic_marking_test.dart` terwakili.
-- [ ] **T4.5 (S) Buka bab dan kembali.** Posisi daftar bab tetap saat kembali dari
+- [x] **T4.5 (S) Buka bab dan kembali.** Posisi daftar bab tetap saat kembali dari
   reader, dan daftar memuat ulang progresnya.
 
 ## Identitas komik (jalur C)
@@ -288,19 +285,19 @@ Butuh: Fase 1. T4.1 hanya menyentuh `comicrd_core` (jalur C).
 Rancangannya di `architecture.md` bagian 17. Hanya menyentuh `comicrd_core`;
 API publiknya tetap memakai path lengkap, jadi app tidak perlu berubah.
 
-- [ ] **TC.1 (L) Core: kunci relatif.** Semua tabel menyimpan path relatif
+- [x] **TC.1 (L) Core: kunci relatif.** Semua tabel menyimpan path relatif
   terhadap folder pustaka; konversi di batas core lewat satu modul bertipe;
   migrasi sekali saat database dibuka, dengan salinan cadangan lebih dulu.
   *Selesai jika:* semua tes core tetap lulus; database yang dipakai di satu
   folder pustaka terbaca utuh setelah folder itu dipindah dan dipilih ulang;
   database 2.x termigrasi tanpa kehilangan progres, bookmark, favorit, dan
   riwayat.
-- [ ] **TC.2 (M) Core: backup lintas mesin.** Backup dari satu PC dipulihkan di
+- [x] **TC.2 (M) Core: backup lintas mesin.** Backup dari satu PC dipulihkan di
   PC dengan folder pustaka dan OS berbeda (pemisah `\` dan `/`). Backup 2.x
   ikut dimigrasi saat diimpor. *Selesai jika:* tes memulihkan backup berpath
   Windows di Linux dan sebaliknya, dan semua data cocok setelah folder pustaka
   dipilih.
-- [ ] **TC.3 (M) Core: folder komik yang diganti nama.** Komik baru dicocokkan
+- [x] **TC.3 (M) Core: folder komik yang diganti nama.** Komik baru dicocokkan
   dengan komik yang foldernya hilang lewat nama dan ukuran file bab; bila cocok
   kuat, datanya dipindahkan. *Selesai jika:* tes ganti nama memindahkan progres,
   bookmark, dan favorit; komik berbeda dengan nama bab serupa tidak tertukar.
@@ -309,24 +306,26 @@ API publiknya tetap memakai path lengkap, jadi app tidak perlu berubah.
 
 Butuh: Fase 3 dan T1.6.
 
-- [ ] **T5.1 (M) Toolbar melayang.** Judul, tutup, bab sebelum dan berikut, layar
+- [x] **T5.1 (M) Toolbar melayang.** Judul, tutup, bab sebelum dan berikut, layar
   penuh, tombol panel.
-- [ ] **T5.2 (S) Panel Tampilan.** Zoom, jarak halaman, scroll tanpa batas, mode
+- [x] **T5.2 (S) Panel Tampilan.** Zoom, jarak halaman, scroll tanpa batas, mode
   potret, terhubung ke `prefs`.
-- [ ] **T5.3 (S) Panel Tandai.** Bookmark halaman (ikut membookmark bab), bookmark
+- [x] **T5.3 (S) Panel Tandai.** Bookmark halaman (ikut membookmark bab), bookmark
   bab, favorit; titik kuning bila sebagian, kuning penuh bila ketiganya.
-- [ ] **T5.4 (M) Page bar.** Segmen per halaman, penanda bookmark, melebar saat
+- [x] **T5.4 (M) Page bar.** Segmen per halaman, penanda bookmark, melebar saat
   disorot, klik untuk lompat.
-- [ ] **T5.5 (S) Perilaku scrollbar.** Klik jalur menggulir satu layar; menekan
+- [x] **T5.5 (S) Perilaku scrollbar.** Klik jalur menggulir satu layar; menekan
   jempol hanya memegang, tidak melompat.
-- [ ] **T5.6 (S) Tombol.** `Esc`, panah, `PgUp`/`PgDn`, `0`/`Home`, `←`/`→` sebagai
+- [x] **T5.6 (S) Tombol.** `Esc`, panah, `PgUp`/`PgDn`, `0`/`Home`, `←`/`→` sebagai
   aksi GPUI dengan konteks Reader.
-- [ ] **T5.7 (M) Mode tanpa scroll tanpa batas.** Satu bab per tampilan dengan
+- [x] **T5.7 (M) Mode tanpa scroll tanpa batas.** Satu bab per tampilan dengan
   navigasi di ujung bab.
-- [ ] **T5.8 (M) Halaman khusus.** GIF dan WebP animasi, file rusak, ukuran tak
-  dikenal.
-- [ ] **T5.9 (S) Layar penuh.**
-- [ ] **T5.10 (M) Tes alur di app.** Alur utuh dengan core asli: buka, baca lintas
+- [x] **T5.8 (M) Halaman khusus.** GIF bergerak (paling banyak 64 MB per halaman;
+  yang lebih panjang menampilkan lebih sedikit gambar dengan kecepatan sama),
+  file rusak, ukuran tak dikenal. WebP animasi menampilkan gambar pertamanya,
+  sama seperti 2.11: tandanya baru terlihat setelah file dibuka.
+- [x] **T5.9 (S) Layar penuh.**
+- [x] **T5.10 (M) Tes alur di app.** Alur utuh dengan core asli: buka, baca lintas
   bab, tutup dengan `Esc`, periksa yang tertulis. *Selesai jika:* skenario dari
   `reader_page_test.dart` dan `reader_chrome_test.dart` terwakili.
 
@@ -334,15 +333,15 @@ Butuh: Fase 3 dan T1.6.
 
 Butuh: Fase 1.
 
-- [ ] **T6.1 (L) Halaman pengaturan.** Navigasi bagian, lalu bagian pustaka
+- [x] **T6.1 (L) Halaman pengaturan.** Navigasi bagian, lalu bagian pustaka
   (folder, status, pemilih folder), tampilan (tema, bahasa), reader, data,
   tentang.
-- [ ] **T6.2 (M) Aksi data.** Ekspor dan impor backup, Optimize, statistik
+- [x] **T6.2 (M) Aksi data.** Ekspor dan impor backup, Optimize, statistik
   penyimpanan, scan dan batalkan scan.
-- [ ] **T6.3 (L) Pembaruan.** Pemeriksa rilis GitHub, pemasang untuk Windows
+- [x] **T6.3 (L) Pembaruan.** Pemeriksa rilis GitHub, pemasang untuk Windows
   (unduh, cocokkan SHA-256, jalankan, tutup lewat jalur biasa), dialognya.
   *Selesai jika:* 17 tes dari `update_test.dart` terwakili.
-- [ ] **T6.4 (S) Jalur tutup.** Permintaan tutup mengosongkan jalur tulis dengan
+- [x] **T6.4 (S) Jalur tutup.** Permintaan tutup mengosongkan jalur tulis dengan
   batas waktu lalu memanggil `shutdown` core.
 
 ## Fase 7: rilis dan peralihan

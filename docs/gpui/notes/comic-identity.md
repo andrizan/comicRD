@@ -1,9 +1,19 @@
 # Comic identity by library-relative keys: implementation notes
 
 Working note for TC.1 to TC.3 (`architecture.md` section 17, `tasks.md`
-"Identitas komik"). Design only: nothing below is implemented. Written
-2026-12-23 after reading every file of `crates/comicrd_core`; line numbers are
-from that day and will drift.
+"Identitas komik"). **Implemented** on 2026-12-23 as described, with the
+differences listed here; the code is the reference now (`keys.rs`,
+`key_migration.rs`, `relink.rs`).
+
+- `path_of` is plain string work instead of `PathBuf::push`, so a name such as
+  `K:` cannot replace the library folder. The listing builds its paths as folder
+  plus name for the same reason: walkdir is not consistent for a folder that
+  ends in two separators.
+- Two existing tests had to change, not one (`tests/reader_flow.rs` too).
+- A scan takes each comic once, from the folder in use first.
+- Chapters are matched by their path below the comic, not by file name alone.
+- The migration was checked on a copy of a real database with tens of thousands
+  of chapters: nothing lost, under a second.
 
 ## 1. What has to be true afterwards
 
