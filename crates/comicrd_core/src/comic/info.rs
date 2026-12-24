@@ -3,10 +3,153 @@
 //! and each chapter's own title and number.
 
 use std::collections::HashMap;
+use std::path::Path;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::keys::Key;
+use crate::ComicRdCore;
+use crate::archive::comic_info::comic_info_bytes;
+use crate::comic::chapters::discover_chapter_entries_for_comic;
+use crate::db::file_modified_ts;
+use crate::db::keys::{Key, LibraryRoot};
+use crate::library::{library_root, stored_key};
+
+impl ComicRdCore {
+    /// Brings what is stored about a comic in line with its files when its
+    /// page is visited. Returns whether anything shown changed, in the chapter
+    /// list as well.
+    ///
+    /// A comic or chapter that was renamed gets its progress and marks back
+    /// first (see relink.rs). Then the ComicInfo.xml of the comic and its
+    /// chapters is read where it changed since last time (one small read per
+    /// changed source, outside the DB lock), for the comic page and the genre
+    /// filter.
+    pub fn refresh_comic_info(&self, comic_source_path: &str) -> Result<bool, String> {
+        let root = {
+            let conn = self.db()?;
+            library_root(&conn).ok()
+        };
+        // Nothing is stored about a comic outside the library.
+        let Some(root) = root.filter(|root| root.key_of(comic_source_path).is_some()) else {
+            return Ok(false);
+        };
+        let chapters = match self.get_cached_chapter_discovery(comic_source_path) {
+            Some(cached) => cached,
+            None => discover_chapter_entries_for_comic(comic_source_path)?,
+        };
+        // Before the metadata, which is stored by name as well: what was read
+        // under the old name is still good.
+        let renamed = self.relink_visited_comic(&root, comic_source_path, &chapters)?;
+        let chapter_paths = chapters
+            .into_iter()
+            .map(|chapter| chapter.source_path)
+            .collect::<Vec<_>>();
+        let changed = self.refresh_comic_info_with(&root, comic_source_path, &chapter_paths);
+        // The progress moved whether or not the metadata could be read.
+        if renamed {
+            return Ok(true);
+        }
+        changed
+    }
+
+    pub(crate) fn refresh_comic_info_with(
+        &self,
+        root: &LibraryRoot,
+        comic_source_path: &str,
+        chapter_paths: &[String],
+    ) -> Result<bool, String> {
+        let comic = root.require_key(comic_source_path)?;
+        let chapters = chapter_paths
+            .iter()
+            .map(|path| root.require_key(path))
+            .collect::<Result<Vec<_>, _>>()?;
+        // A folder comic may carry its own ComicInfo.xml; an archive comic is
+        // its own (only) chapter.
+        let mut sources = vec![comic.clone()];
+        if Path::new(comic_source_path).is_dir() {
+            sources.extend(chapters.iter().filter(|key| **key != comic).cloned());
+        }
+        let stored = {
+            let conn = self.db()?;
+            stored_info_times(&conn, &sources)?
+        };
+        let read = sources
+            .iter()
+            .filter_map(|source| {
+                let path = root.path_of(source);
+                let modified = file_modified_ts(Path::new(&path));
+                (stored.get(source) != Some(&modified)).then(|| {
+                    let info = comic_info_bytes(Path::new(&path))
+                        .and_then(|bytes| parse_comic_info(&bytes));
+                    (source.clone(), modified, info)
+                })
+            })
+            .collect::<Vec<_>>();
+
+        let mut conn = self.db()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("failed starting comic info transaction: {e}"))?;
+        let read_sources = read
+            .iter()
+            .map(|(source, _, _)| source.clone())
+            .collect::<Vec<_>>();
+        let before = load_comic_infos(&tx, &read_sources)?;
+        let mut changed = false;
+        for (source, modified, info) in &read {
+            changed |= before.get(source) != info.as_ref();
+            store_comic_info(&tx, source, *modified, info.as_ref())?;
+        }
+        let infos = load_comic_infos(&tx, &sources)?;
+        let own = infos.get(&comic);
+        let first_chapter = chapters.iter().find_map(|key| infos.get(key));
+        let meta = merge_comic_meta(own, first_chapter);
+        let meta_changed = load_comic_meta(&tx, &comic)? != meta;
+        if meta_changed {
+            store_comic_meta(&tx, &comic, meta.as_ref())?;
+        }
+        tx.commit()
+            .map_err(|e| format!("failed saving comic info: {e}"))?;
+        drop(conn);
+        if meta_changed {
+            // The listing carries the genres.
+            self.clear_library_list_cache();
+        }
+        Ok(changed || meta_changed)
+    }
+
+    /// What ComicInfo.xml says about a comic, once it was read.
+    pub fn get_comic_info(&self, comic_source_path: &str) -> Result<Option<ComicMeta>, String> {
+        let conn = self.db()?;
+        match stored_key(&conn, comic_source_path) {
+            Some(comic) => load_comic_meta(&conn, &comic),
+            None => Ok(None),
+        }
+    }
+}
+
+/// Gives each listed chapter the title its ComicInfo.xml makes for it (see
+/// `chapter_display_title`). `path_and_title` points out the two fields.
+pub(crate) fn retitle_from_comic_info<T>(
+    conn: &Connection,
+    root: &LibraryRoot,
+    chapters: &mut [T],
+    path_and_title: impl Fn(&mut T) -> (&String, &mut String),
+) -> Result<(), String> {
+    let keys = chapters
+        .iter_mut()
+        .filter_map(|chapter| root.key_of(path_and_title(chapter).0))
+        .collect::<Vec<_>>();
+    let infos = load_comic_infos(conn, &keys)?;
+    for chapter in chapters {
+        let (path, title) = path_and_title(chapter);
+        let info = root.key_of(path).and_then(|key| infos.get(&key));
+        if info.is_some() {
+            *title = chapter_display_title(title, info);
+        }
+    }
+    Ok(())
+}
 
 /// One ComicInfo.xml, the fields ComicRD shows.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -295,10 +438,7 @@ pub(crate) fn store_comic_meta(
     Ok(())
 }
 
-pub(crate) fn load_comic_meta(
-    conn: &Connection,
-    comic: &Key,
-) -> Result<Option<ComicMeta>, String> {
+pub(crate) fn load_comic_meta(conn: &Connection, comic: &Key) -> Result<Option<ComicMeta>, String> {
     conn.query_row(
         r#"
       SELECT series, summary, genres, writer, artist, publisher, year

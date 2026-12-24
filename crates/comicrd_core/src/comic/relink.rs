@@ -17,9 +17,107 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 
-use crate::keys::{Key, LibraryRoot};
+use crate::ComicRdCore;
+use crate::archive::{chapter_size_bytes, source_type_for_path};
+use crate::comic::chapters::ChapterEntry;
+use crate::comic::chapters::comic_title_for_path;
+use crate::comic::store::update_stored_names;
+use crate::db::keys::{Key, LibraryRoot};
+use crate::library::{available_library_roots, list_libraries_conn};
+
+impl ComicRdCore {
+    /// Looks for a visited comic, and for chapters of it, under an older name
+    /// and renames those rows. Nothing is written for a comic that is new.
+    ///
+    /// For a comic that is known and has all its chapters this is a lookup of
+    /// its rows and nothing on disk but a `stat` of the comic. The library
+    /// folders are only listed for a comic without a row, and files only
+    /// measured when they could be ones that are gone; neither happens under
+    /// the DB lock.
+    pub(crate) fn relink_visited_comic(
+        &self,
+        root: &LibraryRoot,
+        comic_source_path: &str,
+        discovered: &[ChapterEntry],
+    ) -> Result<bool, String> {
+        let comic = root.require_key(comic_source_path)?;
+        let chapters = discovered
+            .iter()
+            .map(|entry| Ok((root.require_key(&entry.source_path)?, entry)))
+            .collect::<Result<Vec<_>, String>>()?;
+        let chapter_keys = chapters
+            .iter()
+            .map(|(key, _)| key.clone())
+            .collect::<Vec<_>>();
+        let (stored, libraries) = {
+            let conn = self.db()?;
+            let stored = stored_chapters(&conn, &comic)?;
+            let libraries = match stored {
+                Some(_) => Vec::new(),
+                None => list_libraries_conn(&conn)?,
+            };
+            (stored, libraries)
+        };
+        let mut missing = MissingComics::default();
+        if stored.is_none() {
+            let folders = available_library_roots(&libraries, Some(root.clone()));
+            if let Some(names) = names_at_hand(&folders) {
+                let conn = self.db()?;
+                missing = MissingComics::find(&conn, &names)?;
+            }
+        }
+        let comic_source = Path::new(comic_source_path);
+        let source_type = source_type_for_path(comic_source);
+        let mut measured = HashMap::new();
+        let renames = Renames::find(
+            &comic,
+            &source_type,
+            &chapter_keys,
+            stored,
+            &mut missing,
+            &mut |key| measure_once(&mut measured, root, key),
+        );
+        if renames.is_empty() {
+            return Ok(false);
+        }
+
+        let title = comic_title_for_path(comic_source);
+        let mut conn = self.db()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("failed starting rename transaction: {e}"))?;
+        let renamed = renames.apply(&tx, &comic)?;
+        if renamed {
+            update_stored_names(&tx, &comic, &title, &source_type, &chapters)?;
+        }
+        tx.commit()
+            .map_err(|e| format!("failed saving renamed comic: {e}"))?;
+        drop(conn);
+        if renamed {
+            // The listing carries the read counts.
+            self.clear_library_list_cache();
+        }
+        Ok(renamed)
+    }
+}
+
+/// The size of a chapter on disk, remembered in `measured`.
+pub(crate) fn measure_once(
+    measured: &mut std::collections::HashMap<Key, i64>,
+    root: &LibraryRoot,
+    key: &Key,
+) -> i64 {
+    if let Some(size) = measured.get(key) {
+        return *size;
+    }
+    let path = root.path_of(key);
+    let path = Path::new(&path);
+    let size = chapter_size_bytes(path, &source_type_for_path(path));
+    measured.insert(key.clone(), size);
+    size
+}
 
 /// A comic somebody read or marked whose name no library folder has any more.
 struct MissingComic {

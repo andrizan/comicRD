@@ -15,10 +15,11 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
-use crate::database::{get_library_source_setting, write_log_to_file};
-use crate::keys::{Key, LibraryRoot, PathStyle};
+use crate::db::keys::{Key, LibraryRoot, PathStyle};
+use crate::db::write_log_to_file;
+use crate::settings::get_library_source_setting;
 
 /// `PRAGMA user_version` of a database that holds keys; 0 holds absolute
 /// paths.
@@ -587,7 +588,7 @@ fn run(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<us
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::database::run_migrations;
+    use crate::db::schema::run_migrations;
 
     /// A database as version 2.x left it, with `sql` on top.
     fn old_database(sql: &str) -> Connection {

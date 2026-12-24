@@ -1,5 +1,6 @@
-use comicrd_core::{ComicRdCore, OpenChapterPayload, RenderPageTilePayload, SaveProgressPayload};
+use comicrd_core::{ComicRdCore, OpenChapterPayload, PagePixelsRequest, SaveProgressPayload};
 use std::fs;
+use std::sync::atomic::AtomicBool;
 use tempfile::tempdir;
 
 #[test]
@@ -66,20 +67,16 @@ fn open_chapter_lists_pages_context_and_persists_progress() {
 }
 
 #[test]
-fn tile_render_does_not_block_progress_writes() {
-    // Liveness only (no timing asserts): tile rendering must not hold the
-    // DB mutex, so concurrent progress/history calls always complete.
+fn rendering_a_page_does_not_block_progress_writes() {
+    // Liveness only (no timing asserts): rendering must not hold the DB
+    // mutex, so concurrent progress/history calls always complete.
     let temp = tempdir().expect("tempdir");
     let app_data = temp.path().join("app-data");
     let library = temp.path().join("library");
     let comic = library.join("Comic A");
     let chapter_1 = comic.join("Chapter 1");
     fs::create_dir_all(&chapter_1).expect("chapter 1");
-    let strip = image::ImageBuffer::from_pixel(
-        1600,
-        4100,
-        image::Rgba([10u8, 20, 30, 255]),
-    );
+    let strip = image::ImageBuffer::from_pixel(1600, 4100, image::Rgba([10u8, 20, 30, 255]));
     strip.save(chapter_1.join("strip.png")).expect("strip");
 
     let core = ComicRdCore::open(&app_data).expect("open core");
@@ -97,14 +94,19 @@ fn tile_render_does_not_block_progress_writes() {
 
     std::thread::scope(|s| {
         s.spawn(|| {
-            // 1600x4100 -> tiles [2048, 2048, 4].
-            for tile_index in 0..3usize {
-                core.render_page_tile(RenderPageTilePayload {
-                    chapter_id,
-                    page_index: 0,
-                    tile_index,
-                })
-                .expect("render tile");
+            for _ in 0..3 {
+                core.render_page_pixels(
+                    PagePixelsRequest {
+                        chapter_id,
+                        page_index: 0,
+                        width: 800,
+                        height: 2050,
+                        tile_heights: vec![1024, 1026],
+                        contain: false,
+                    },
+                    &AtomicBool::new(false),
+                )
+                .expect("render page");
             }
         });
         core.save_progress(SaveProgressPayload {

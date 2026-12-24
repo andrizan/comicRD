@@ -15,7 +15,7 @@ fn setup_library(temp: &tempfile::TempDir) -> (ComicRdCore, std::path::PathBuf) 
     std::fs::create_dir_all(&chapter_b1).expect("chapter dir");
     std::fs::write(chapter_b1.join("001.png"), vec![0u8; 1024]).expect("page");
 
-    let core = ComicRdCore::open(&temp.path().join("app-data")).expect("open core");
+    let core = ComicRdCore::open(temp.path().join("app-data")).expect("open core");
     core.set_setting(
         "library_source_input",
         &serde_json::to_string(&library).unwrap(),
@@ -25,7 +25,9 @@ fn setup_library(temp: &tempfile::TempDir) -> (ComicRdCore, std::path::PathBuf) 
         .expect("add library");
     core.scan_libraries().expect("scan libraries");
 
-    let comics = core.list_library_comics_raw(comicrd_core::SortBy::Name, comicrd_core::SortDir::Asc).expect("list");
+    let comics = core
+        .list_library_comics_raw(comicrd_core::SortBy::Name, comicrd_core::SortDir::Asc)
+        .expect("list");
     assert_eq!(comics.len(), 2);
     (core, library)
 }
@@ -33,7 +35,7 @@ fn setup_library(temp: &tempfile::TempDir) -> (ComicRdCore, std::path::PathBuf) 
 #[test]
 fn database_size_bytes_reports_file_size() {
     let temp = tempdir().expect("tempdir");
-    let core = ComicRdCore::open(&temp.path().join("app-data")).expect("open core");
+    let core = ComicRdCore::open(temp.path().join("app-data")).expect("open core");
     let db_path = temp.path().join("app-data").join("comicrd.db");
     assert!(db_path.exists());
     let size = core.database_size_bytes();
@@ -53,13 +55,15 @@ fn optimize_database_removes_stale_comics_and_chapters() {
         .join("Chapter 1")
         .to_string_lossy()
         .to_string();
-    core.add_bookmark(&bookmarked_path, library.join("Comic B").to_string_lossy().as_ref())
-        .expect("add bookmark");
+    core.add_bookmark(
+        &bookmarked_path,
+        library.join("Comic B").to_string_lossy().as_ref(),
+    )
+    .expect("add bookmark");
 
     // Delete Comic A from disk entirely, and Chapter 1 of Comic B.
     std::fs::remove_dir_all(library.join("Comic A")).expect("remove comic a");
-    std::fs::remove_dir_all(library.join("Comic B").join("Chapter 1"))
-        .expect("remove chapter b1");
+    std::fs::remove_dir_all(library.join("Comic B").join("Chapter 1")).expect("remove chapter b1");
 
     let result = core.optimize_database().expect("optimize");
     assert_eq!(result.removed_comics, 1, "one comic should be removed");
@@ -81,7 +85,9 @@ fn optimize_database_removes_stale_comics_and_chapters() {
     );
     assert_eq!(result.skipped_library_count, 0);
 
-    let comics = core.list_library_comics_raw(comicrd_core::SortBy::Name, comicrd_core::SortDir::Asc).expect("list");
+    let comics = core
+        .list_library_comics_raw(comicrd_core::SortBy::Name, comicrd_core::SortDir::Asc)
+        .expect("list");
     assert_eq!(comics.len(), 1, "only Comic B remains");
     assert_eq!(comics[0].title, "Comic B");
 }
@@ -118,7 +124,9 @@ fn optimize_database_vacuum_keeps_database_consistent() {
     assert_eq!(result.removed_comics, 1);
 
     // After optimization the DB must still open and list remaining comics.
-    let comics = core.list_library_comics_raw(comicrd_core::SortBy::Name, comicrd_core::SortDir::Asc).expect("list");
+    let comics = core
+        .list_library_comics_raw(comicrd_core::SortBy::Name, comicrd_core::SortDir::Asc)
+        .expect("list");
     assert_eq!(comics.len(), 1);
     assert!(core.database_size_bytes() > 0);
 }
@@ -139,9 +147,16 @@ fn optimize_database_purges_thumbnails_of_deleted_comics() {
 
     let comic_a = library.join("Comic A").to_string_lossy().to_string();
     let comic_b = library.join("Comic B").to_string_lossy().to_string();
-    let cover_a = core.get_comic_thumbnail(&comic_a, 200, 300).expect("cover a");
-    let cover_b = core.get_comic_thumbnail(&comic_b, 200, 300).expect("cover b");
-    assert!(!cover_a.is_empty() && !cover_b.is_empty(), "covers generated");
+    let cover_a = core
+        .get_comic_thumbnail(&comic_a, 200, 300)
+        .expect("cover a");
+    let cover_b = core
+        .get_comic_thumbnail(&comic_b, 200, 300)
+        .expect("cover b");
+    assert!(
+        !cover_a.is_empty() && !cover_b.is_empty(),
+        "covers generated"
+    );
 
     let thumbnails_dir = temp.path().join("app-data").join("thumbnails");
     let files_before: Vec<_> = std::fs::read_dir(&thumbnails_dir)
@@ -179,8 +194,10 @@ fn optimize_database_after_open_is_idempotent() {
 
     // Reopen and verify consistency.
     drop(core);
-    let core = ComicRdCore::open(&temp.path().join("app-data")).expect("reopen core");
-    let comics = core.list_library_comics_raw(comicrd_core::SortBy::Name, comicrd_core::SortDir::Asc).expect("list");
+    let core = ComicRdCore::open(temp.path().join("app-data")).expect("reopen core");
+    let comics = core
+        .list_library_comics_raw(comicrd_core::SortBy::Name, comicrd_core::SortDir::Asc)
+        .expect("list");
     assert_eq!(comics.len(), 1, "reopen keeps cleaned state");
     assert!(
         Path::new(&temp.path().join("app-data").join("comicrd.db")).exists(),
@@ -231,7 +248,11 @@ fn optimize_database_keeps_comics_that_moved_with_the_library() {
     select_library(&core, &moved);
     let result = core.optimize_database().expect("optimize");
     assert_eq!(
-        (result.removed_comics, result.removed_chapters, result.removed_favorites),
+        (
+            result.removed_comics,
+            result.removed_chapters,
+            result.removed_favorites
+        ),
         (0, 0, 0)
     );
     assert_eq!(result.removed_reading_progress, 0);

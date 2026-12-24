@@ -1,8 +1,8 @@
 use comicrd_core::{ComicRdCore, LibraryChange};
 use std::fs;
 use std::path::Path;
-use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use tempfile::tempdir;
 

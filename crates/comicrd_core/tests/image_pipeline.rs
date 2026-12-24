@@ -1,6 +1,4 @@
-use comicrd_core::{
-    ComicRdCore, OpenChapterPayload, PagePixels, PagePixelsRequest, RenderPageTilePayload,
-};
+use comicrd_core::{ComicRdCore, OpenChapterPayload, PagePixels, PagePixelsRequest};
 use image::{ImageBuffer, Rgba};
 use std::fs;
 use std::io::Write;
@@ -113,84 +111,6 @@ fn get_chapter_pages_lists_nested_folder_images_to_depth_three() {
     assert_eq!(pages[1].height, Some(50));
 }
 
-#[test]
-fn render_page_tile_returns_raw_image_bytes() {
-    let temp = tempdir().expect("tempdir");
-    let app_data = temp.path().join("app-data");
-    let library = temp.path().join("library");
-    let comic = library.join("Comic A");
-    let chapter = comic.join("Chapter 1");
-    fs::create_dir_all(&chapter).expect("chapter");
-    create_png(chapter.join("001.png"), 800, 400);
-
-    let core = ComicRdCore::open(&app_data).expect("open core");
-    core.set_setting(
-        "library_source_input",
-        &serde_json::to_string(&library).unwrap(),
-    )
-    .expect("set library source");
-    let chapter_id = core
-        .open_chapter_for_reading(OpenChapterPayload {
-            comic_source_path: comic.to_string_lossy().to_string(),
-            chapter_source_path: chapter.to_string_lossy().to_string(),
-        })
-        .expect("open chapter");
-
-    let rendered = core
-        .render_page_tile(RenderPageTilePayload {
-            chapter_id,
-            page_index: 0,
-            tile_index: 0,
-        })
-        .expect("render page");
-
-    assert_eq!(rendered.mime, "image/png");
-    assert_eq!(rendered.width, 800);
-    assert_eq!(rendered.height, 400);
-    assert!(!rendered.bytes.is_empty());
-    // Single-tile passthrough stays byte-identical to the source file.
-    let source = fs::read(chapter.join("001.png")).expect("read source");
-    assert_eq!(&*rendered.bytes, &source);
-}
-
-#[test]
-fn render_page_tile_downscales_oversized_pages() {
-    let temp = tempdir().expect("tempdir");
-    let app_data = temp.path().join("app-data");
-    let library = temp.path().join("library");
-    let comic = library.join("Comic A");
-    let chapter = comic.join("Chapter 1");
-    fs::create_dir_all(&chapter).expect("chapter");
-    create_jpeg(chapter.join("001.jpg"), 3000, 4000);
-
-    let core = ComicRdCore::open(&app_data).expect("open core");
-    core.set_setting(
-        "library_source_input",
-        &serde_json::to_string(&library).unwrap(),
-    )
-    .expect("set library source");
-    let chapter_id = core
-        .open_chapter_for_reading(OpenChapterPayload {
-            comic_source_path: comic.to_string_lossy().to_string(),
-            chapter_source_path: chapter.to_string_lossy().to_string(),
-        })
-        .expect("open chapter");
-
-    let rendered = core
-        .render_page_tile(RenderPageTilePayload {
-            chapter_id,
-            page_index: 0,
-            tile_index: 0,
-        })
-        .expect("render page");
-
-    assert_eq!(rendered.mime, "image/jpeg");
-    assert_eq!(rendered.width, 2048);
-    // Tile 0 covers the first 2048 rows of the 2048x2731 fitted page.
-    assert_eq!(rendered.height, 2048);
-    assert!(!rendered.bytes.is_empty());
-}
-
 fn create_png(path: impl AsRef<std::path::Path>, width: u32, height: u32) {
     let image = ImageBuffer::from_pixel(width, height, Rgba([10u8, 20, 30, 255]));
     image.save(path).expect("save png");
@@ -211,62 +131,6 @@ fn open_chapter(core: &ComicRdCore, comic: &std::path::Path, chapter: &std::path
         chapter_source_path: chapter.to_string_lossy().to_string(),
     })
     .expect("open chapter")
-}
-
-#[test]
-fn render_page_tiles_reassemble_pixel_exact() {
-    let temp = tempdir().expect("tempdir");
-    let app_data = temp.path().join("app-data");
-    let library = temp.path().join("library");
-    let comic = library.join("Comic A");
-    let chapter = comic.join("Chapter 1");
-    fs::create_dir_all(&chapter).expect("chapter");
-    create_strip(chapter.join("strip.png"), 1600, 5000);
-
-    let core = ComicRdCore::open(&app_data).expect("open core");
-    core.set_setting(
-        "library_source_input",
-        &serde_json::to_string(&library).unwrap(),
-    )
-    .expect("set library source");
-    let chapter_id = open_chapter(&core, &comic, &chapter);
-
-    let pages = core.get_chapter_pages(chapter_id).expect("pages");
-    assert_eq!(pages.len(), 1);
-    assert_eq!(pages[0].tile_heights, vec![2048, 2048, 904]);
-
-    let mut stacked = Vec::new();
-    for (tile_index, expected_height) in [2048u32, 2048, 904].into_iter().enumerate() {
-        let rendered = core
-            .render_page_tile(RenderPageTilePayload {
-                chapter_id,
-                page_index: 0,
-                tile_index,
-            })
-            .expect("render tile");
-        assert_eq!(rendered.mime, "image/png");
-        assert_eq!(rendered.width, 1600);
-        assert_eq!(rendered.height, expected_height);
-        // Tile texture bound: 2048x2048x4 = 16MB max decoded.
-        assert!(rendered.width * rendered.height * 4 <= 16 * 1024 * 1024);
-        let tile = image::load_from_memory(&rendered.bytes)
-            .expect("decode tile")
-            .to_rgb8();
-        assert_eq!(tile.width(), 1600);
-        assert_eq!(tile.height(), expected_height);
-        stacked.extend_from_slice(tile.as_raw());
-    }
-
-    let original = image::open(chapter.join("strip.png"))
-        .expect("open strip")
-        .to_rgb8();
-    assert_eq!(stacked.len(), original.as_raw().len());
-    assert_eq!(stacked, original.as_raw().to_vec());
-}
-
-fn create_jpeg(path: impl AsRef<std::path::Path>, width: u32, height: u32) {
-    let image = image::ImageBuffer::from_pixel(width, height, image::Rgb([10u8, 20, 30]));
-    image.save(path).expect("save jpeg");
 }
 
 fn create_png_bytes(width: u32, height: u32) -> Vec<u8> {
@@ -330,15 +194,12 @@ fn get_chapter_pages_skips_non_images_and_keeps_undecodable_entries() {
     let names: Vec<&str> = pages.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["2.png", "5.png", "10.png"]);
     assert_eq!((pages[0].width, pages[0].height), (Some(100), Some(50)));
-    assert_eq!(pages[0].tile_heights, vec![50]);
     assert_eq!(
         (pages[1].width, pages[1].height),
         (None, None),
         "undecodable page keeps unknown size"
     );
-    assert_eq!(pages[1].tile_heights, vec![0]);
     assert_eq!((pages[2].width, pages[2].height), (Some(200), Some(80)));
-    assert_eq!(pages[2].tile_heights, vec![80]);
 }
 
 #[test]
@@ -398,52 +259,9 @@ fn get_comic_thumbnail_fills_the_box_and_caches_on_disk_and_in_memory() {
     assert_eq!(cached_files(), 1);
 }
 
+/// The page's own bytes.
 #[test]
-fn render_page_tile_passthrough_counts_single_load_then_hit() {
-    let temp = tempdir().expect("tempdir");
-    let app_data = temp.path().join("app-data");
-    let library = temp.path().join("library");
-    let comic = library.join("Comic A");
-    let chapter = comic.join("Chapter 1");
-    fs::create_dir_all(&chapter).expect("chapter");
-    create_png(chapter.join("001.png"), 800, 400);
-
-    let core = ComicRdCore::open(&app_data).expect("open core");
-    core.set_setting(
-        "library_source_input",
-        &serde_json::to_string(&library).unwrap(),
-    )
-    .expect("set library source");
-    let chapter_id = open_chapter(&core, &comic, &chapter);
-
-    let before = core.cache_stats_for_test();
-    let rendered = core
-        .render_page_tile(RenderPageTilePayload {
-            chapter_id,
-            page_index: 0,
-            tile_index: 0,
-        })
-        .expect("render page");
-    // Pass-through stays byte-identical to the source file (no decode).
-    let source = fs::read(chapter.join("001.png")).expect("read source");
-    assert_eq!(&*rendered.bytes, &source);
-    let after_miss = core.cache_stats_for_test();
-    assert_eq!(after_miss.page_bytes_loads - before.page_bytes_loads, 1);
-
-    core.render_page_tile(RenderPageTilePayload {
-        chapter_id,
-        page_index: 0,
-        tile_index: 0,
-    })
-    .expect("render page again");
-    let after_hit = core.cache_stats_for_test();
-    assert_eq!(after_hit.page_bytes_loads - after_miss.page_bytes_loads, 0);
-    assert_eq!(after_hit.page_bytes_cache_hits - after_miss.page_bytes_cache_hits, 1);
-}
-
-/// The page's own bytes, and none of them kept.
-#[test]
-fn read_page_hands_out_the_file_and_caches_nothing() {
+fn read_page_hands_out_the_file() {
     let temp = tempdir().expect("tempdir");
     let library = temp.path().join("library");
     let comic = library.join("Comic A");
@@ -462,7 +280,6 @@ fn read_page_hands_out_the_file_and_caches_nothing() {
     let second = core.read_page(chapter_id, 1).expect("the second page");
     assert_eq!(second, fs::read(chapter.join("10.png")).unwrap());
     assert!(core.read_page(chapter_id, 2).is_err());
-    assert_eq!(core.cache_stats_for_test().page_bytes_loads, 0);
 }
 
 /// A folder chapter holding the one page `write_page` puts at `001.<ext>`.
@@ -518,12 +335,22 @@ fn render_page_pixels_tiles_are_one_page_cut_in_rows() {
     let (_temp, core, chapter_id) = open_single_page("png", |path| create_strip(path, 800, 3000));
 
     // (size asked for, tiles on screen) -> (size returned, rows per tile)
-    let cases: [((u32, u32), Vec<u32>, (u32, u32), Vec<u32>); 4] = [
+    let cases = [
         // Larger than asked for: scaled down to it and cut where asked.
-        ((700, 2625), vec![1024, 1024, 577], (700, 2625), vec![1024, 1024, 577]),
+        (
+            (700, 2625),
+            vec![1024, 1024, 577],
+            (700, 2625),
+            vec![1024, 1024, 577],
+        ),
         // Smaller than asked for: as it is (the GPU scales it up), cut in
         // the same proportions.
-        ((1000, 3750), vec![1024, 1024, 1024, 678], (800, 3000), vec![819, 819, 820, 542]),
+        (
+            (1000, 3750),
+            vec![1024, 1024, 1024, 678],
+            (800, 3000),
+            vec![819, 819, 820, 542],
+        ),
         // Its own size.
         ((800, 3000), vec![1024, 1976], (800, 3000), vec![1024, 1976]),
         // Not larger on both sides: as it is, too.
@@ -531,15 +358,30 @@ fn render_page_pixels_tiles_are_one_page_cut_in_rows() {
     ];
     for ((width, height), tile_heights, returned, rows) in cases {
         let whole = render_pixels(&core, page_request(chapter_id, width, height, &[height]));
-        assert_eq!((whole.width, whole.height), returned, "asked for {width}x{height}");
+        assert_eq!(
+            (whole.width, whole.height),
+            returned,
+            "asked for {width}x{height}"
+        );
         assert_eq!(whole.tiles.len(), 1);
-        assert_eq!(whole.tiles[0].bgra.len(), (returned.0 * returned.1 * 4) as usize);
+        assert_eq!(
+            whole.tiles[0].bgra.len(),
+            (returned.0 * returned.1 * 4) as usize
+        );
 
-        let cut = render_pixels(&core, page_request(chapter_id, width, height, &tile_heights));
+        let cut = render_pixels(
+            &core,
+            page_request(chapter_id, width, height, &tile_heights),
+        );
         assert_eq!((cut.width, cut.height), returned);
         assert_eq!(
-            cut.tiles.iter().map(|tile| (tile.width, tile.height)).collect::<Vec<_>>(),
-            rows.iter().map(|&tile| (returned.0, tile)).collect::<Vec<_>>(),
+            cut.tiles
+                .iter()
+                .map(|tile| (tile.width, tile.height))
+                .collect::<Vec<_>>(),
+            rows.iter()
+                .map(|&tile| (returned.0, tile))
+                .collect::<Vec<_>>(),
             "asked for {width}x{height}"
         );
         let joined = cut
@@ -547,7 +389,10 @@ fn render_page_pixels_tiles_are_one_page_cut_in_rows() {
             .iter()
             .flat_map(|tile| tile.bgra.iter().copied())
             .collect::<Vec<_>>();
-        assert!(joined == whole.tiles[0].bgra, "{width}x{height}: tiles differ from the page");
+        assert!(
+            joined == whole.tiles[0].bgra,
+            "{width}x{height}: tiles differ from the page"
+        );
     }
 
     // What goes out as it is, is the picture itself.
@@ -562,9 +407,8 @@ fn render_page_pixels_are_bgra_and_untouched_at_the_pages_own_size() {
 
     let page = render_pixels(&core, page_request(chapter_id, 800, 3000, &[2048, 952]));
     // create_strip at (x, y): R = x, G = y, B = x + y (all mod 256).
-    let expected = |x: usize, y: usize| {
-        vec![((x + y) % 256) as u8, (y % 256) as u8, (x % 256) as u8, 255]
-    };
+    let expected =
+        |x: usize, y: usize| vec![((x + y) % 256) as u8, (y % 256) as u8, (x % 256) as u8, 255];
     let at = |tile: usize, x: usize, y: usize| {
         let start = (y * 800 + x) * 4;
         page.tiles[tile].bgra[start..start + 4].to_vec()
@@ -583,7 +427,9 @@ fn render_page_pixels_of_every_kind_of_jpeg_are_those_of_the_picture() {
     let picture = |x: u32, y: u32| (x * 4 + y) as u8;
     let mut gray = Vec::new();
     image::codecs::jpeg::JpegEncoder::new(&mut gray)
-        .encode_image(&ImageBuffer::from_fn(61, 83, |x, y| image::Luma([picture(x, y)])))
+        .encode_image(&ImageBuffer::from_fn(61, 83, |x, y| {
+            image::Luma([picture(x, y)])
+        }))
         .expect("encode gray");
     let colour = include_bytes!("fixtures/page_420_restart.jpg");
     // The decoder fills up what is missing of a file that ends early.
@@ -591,25 +437,45 @@ fn render_page_pixels_of_every_kind_of_jpeg_are_those_of_the_picture() {
 
     for (what, bytes) in [
         ("4:2:0", &colour[..]),
-        ("progressive", include_bytes!("fixtures/page_progressive.jpg")),
+        (
+            "progressive",
+            include_bytes!("fixtures/page_progressive.jpg"),
+        ),
         ("cmyk", include_bytes!("fixtures/page_cmyk.jpg")),
         ("gray", &gray),
         ("cut short", cut_short),
     ] {
-        let mut expected = image::load_from_memory(bytes).expect(what).to_rgba8().into_raw();
-        expected.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
+        let mut expected = image::load_from_memory(bytes)
+            .expect(what)
+            .to_rgba8()
+            .into_raw();
+        expected
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .for_each(|pixel| pixel.swap(0, 2));
 
         let (_temp, core, chapter_id) =
             open_single_page("jpg", |path| fs::write(path, bytes).expect("write page"));
         let page = render_pixels(&core, page_request(chapter_id, 61, 83, &[40, 43]));
         assert_eq!((page.width, page.height), (61, 83), "{what}");
         assert_eq!(
-            page.tiles.iter().map(|tile| (tile.width, tile.height)).collect::<Vec<_>>(),
+            page.tiles
+                .iter()
+                .map(|tile| (tile.width, tile.height))
+                .collect::<Vec<_>>(),
             [(61, 40), (61, 43)],
             "{what}"
         );
-        let joined: Vec<u8> = page.tiles.iter().flat_map(|tile| tile.bgra.clone()).collect();
-        assert!(joined == expected, "{what}: other pixels than the picture's");
+        let joined: Vec<u8> = page
+            .tiles
+            .iter()
+            .flat_map(|tile| tile.bgra.clone())
+            .collect();
+        assert!(
+            joined == expected,
+            "{what}: other pixels than the picture's"
+        );
 
         let smaller = render_pixels(&core, page_request(chapter_id, 30, 41, &[20, 21]));
         assert_eq!((smaller.width, smaller.height), (30, 41), "{what}");
@@ -621,7 +487,10 @@ fn render_page_pixels_stops_when_cancelled() {
     let (_temp, core, chapter_id) = open_single_page("png", |path| create_png(path, 800, 400));
 
     let cancelled = core
-        .render_page_pixels(page_request(chapter_id, 400, 200, &[200]), &AtomicBool::new(true))
+        .render_page_pixels(
+            page_request(chapter_id, 400, 200, &[200]),
+            &AtomicBool::new(true),
+        )
         .expect("a cancelled render is not an error");
     assert_eq!(cancelled, None);
 }
@@ -639,8 +508,14 @@ fn render_page_pixels_contain_keeps_the_shape_and_never_scales_up() {
             },
         );
         assert_eq!(page.tiles.len(), 1);
-        assert_eq!((page.tiles[0].width, page.tiles[0].height), (page.width, page.height));
-        assert_eq!(page.tiles[0].bgra.len(), (page.width * page.height * 4) as usize);
+        assert_eq!(
+            (page.tiles[0].width, page.tiles[0].height),
+            (page.width, page.height)
+        );
+        assert_eq!(
+            page.tiles[0].bgra.len(),
+            (page.width * page.height * 4) as usize
+        );
         (page.width, page.height)
     };
     // Smaller than the box: as it is.
@@ -659,17 +534,21 @@ fn render_page_pixels_refuses_tiles_that_do_not_add_up() {
     assert!(render(page_request(chapter_id, 400, 200, &[200, 0])).is_err());
     assert!(render(page_request(chapter_id, 400, 200, &[])).is_err());
     assert!(render(page_request(chapter_id, 0, 200, &[200])).is_err());
-    assert!(render(PagePixelsRequest {
-        contain: true,
-        ..page_request(chapter_id, 400, 200, &[100, 100])
-    })
-    .is_err());
+    assert!(
+        render(PagePixelsRequest {
+            contain: true,
+            ..page_request(chapter_id, 400, 200, &[100, 100])
+        })
+        .is_err()
+    );
     // A page that is not there.
-    assert!(render(PagePixelsRequest {
-        page_index: 1,
-        ..page_request(chapter_id, 400, 200, &[200])
-    })
-    .is_err());
+    assert!(
+        render(PagePixelsRequest {
+            page_index: 1,
+            ..page_request(chapter_id, 400, 200, &[200])
+        })
+        .is_err()
+    );
     assert!(render(page_request(chapter_id, 400, 200, &[100, 100])).is_ok());
 }
 
@@ -680,15 +559,18 @@ fn render_page_pixels_fails_on_a_corrupt_page() {
     });
 
     let error = core
-        .render_page_pixels(page_request(chapter_id, 400, 200, &[200]), &AtomicBool::new(false))
+        .render_page_pixels(
+            page_request(chapter_id, 400, 200, &[200]),
+            &AtomicBool::new(false),
+        )
         .expect_err("a corrupt page cannot be rendered");
     assert!(error.contains("failed decoding page"), "{error}");
 }
 
 #[test]
 fn render_page_pixels_of_an_animated_gif_is_its_first_frame() {
-    use image::codecs::gif::GifEncoder;
     use image::Frame;
+    use image::codecs::gif::GifEncoder;
 
     let (_temp, core, chapter_id) = open_single_page("gif", |path| {
         let frame = |color: [u8; 4]| Frame::new(ImageBuffer::from_pixel(16, 8, Rgba(color)));
@@ -701,7 +583,10 @@ fn render_page_pixels_of_an_animated_gif_is_its_first_frame() {
     let page = render_pixels(&core, page_request(chapter_id, 16, 8, &[8]));
     // Red, as BGRA; the palette may be a shade off.
     let pixel = &page.tiles[0].bgra[..4];
-    assert!(pixel[2] > 200 && pixel[0] < 50 && pixel[1] < 50, "{pixel:?}");
+    assert!(
+        pixel[2] > 200 && pixel[0] < 50 && pixel[1] < 50,
+        "{pixel:?}"
+    );
 }
 
 /// Fixture entries: archive path and file bytes.
@@ -778,19 +663,21 @@ fn assert_mixed_archive_reads(file_name: &str, create: fn(&std::path::Path, &Arc
     assert_eq!((pages[2].width, pages[2].height), (Some(120), Some(60)));
 
     let rendered = core
-        .render_page_tile(RenderPageTilePayload {
-            chapter_id,
-            page_index: 1,
-            tile_index: 0,
-        })
-        .expect("render page");
+        .render_page_pixels(
+            PagePixelsRequest {
+                page_index: 1,
+                ..page_request(chapter_id, 200, 80, &[80])
+            },
+            &AtomicBool::new(false),
+        )
+        .expect("render page")
+        .expect("not cancelled");
     assert_eq!((rendered.width, rendered.height), (200, 80), "{file_name}");
-    assert!(!rendered.bytes.is_empty());
 
     // Closing the chapter deletes its extracted session.
     let sessions = app_data.join("rar-sessions");
     assert!(sessions.join(format!("chapter-{chapter_id}")).exists());
-    core.evict_chapter_pages(chapter_id, Vec::new());
+    core.release_chapter(chapter_id);
     assert!(!sessions.join(format!("chapter-{chapter_id}")).exists());
 }
 

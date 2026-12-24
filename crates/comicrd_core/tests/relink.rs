@@ -5,7 +5,7 @@ use comicrd_core::{
 };
 use std::fs;
 use std::path::{Path, PathBuf};
-use tempfile::{tempdir, TempDir};
+use tempfile::{TempDir, tempdir};
 
 fn text(path: &Path) -> String {
     path.to_string_lossy().to_string()
@@ -148,11 +148,12 @@ impl Shelf {
             assert_eq!((chapter.last_page, chapter.progress_updated_at), (0, 0));
         }
         assert!(!self.core.is_favorited(&text(comic)).expect("favorite"));
-        assert!(self
-            .core
-            .list_bookmarks(&text(comic))
-            .expect("bookmarks")
-            .is_empty());
+        assert!(
+            self.core
+                .list_bookmarks(&text(comic))
+                .expect("bookmarks")
+                .is_empty()
+        );
     }
 }
 

@@ -135,7 +135,7 @@ impl PageDecoder {
     pub fn release_chapter(&self, chapter: i64) {
         let core = Arc::clone(&self.core);
         self.executor
-            .spawn(async move { core.evict_chapter_pages(chapter, Vec::new()) })
+            .spawn(async move { core.release_chapter(chapter) })
             .detach();
     }
 }

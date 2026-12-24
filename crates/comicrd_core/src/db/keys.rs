@@ -323,9 +323,11 @@ mod tests {
         assert_eq!(windows("C:\\Lib", "C:\\Lib\\Comic A\\..\\..\\x"), None);
         assert_eq!(posix("/lib", ""), None);
         assert_eq!(LibraryRoot::new(""), None);
-        assert!(root("/lib", PathStyle::Posix)
-            .require_key("/other/Comic A")
-            .is_err());
+        assert!(
+            root("/lib", PathStyle::Posix)
+                .require_key("/other/Comic A")
+                .is_err()
+        );
     }
 
     #[test]

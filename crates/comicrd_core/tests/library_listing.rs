@@ -82,28 +82,6 @@ fn returns_zero_counts_before_scan() {
 }
 
 #[test]
-fn size_bytes_zero_before_scan_and_total_storage_empty() {
-    let temp = tempdir().expect("tempdir");
-    let app_data = temp.path().join("app-data");
-    let library = temp.path().join("library");
-    let comic = library.join("Comic A");
-    let chapter = comic.join("Chapter 1");
-    fs::create_dir_all(&chapter).expect("chapter");
-    fs::write(chapter.join("001.png"), vec![0u8; 4096]).expect("page");
-
-    let core = ComicRdCore::open(&app_data).expect("open core");
-    core.set_setting(
-        "library_source_input",
-        &serde_json::to_string(&library).unwrap(),
-    )
-    .expect("set library source");
-
-    let stats = core.get_library_storage_stats().expect("storage stats");
-    assert_eq!(stats.total_size_bytes, 0);
-    assert_eq!(stats.comic_count, 0);
-}
-
-#[test]
 fn reads_counts_from_db_after_scan() {
     let temp = tempdir().expect("tempdir");
     let app_data = temp.path().join("app-data");
@@ -374,10 +352,6 @@ fn size_bytes_populated_after_scan() {
     assert_eq!(comics.len(), 1);
     assert_eq!(comics[0].chapter_count, 2);
     assert_eq!(comics[0].size_bytes, 2048 + 1024 + 4096);
-
-    let stats = core.get_library_storage_stats().expect("storage stats");
-    assert_eq!(stats.total_size_bytes, 2048 + 1024 + 4096);
-    assert_eq!(stats.comic_count, 1);
 }
 
 #[test]
@@ -400,9 +374,11 @@ fn size_bytes_uses_archive_file_size_for_top_level_archive() {
         .expect("add library");
     core.scan_libraries().expect("scan libraries");
 
-    let stats = core.get_library_storage_stats().expect("storage stats");
-    assert_eq!(stats.total_size_bytes, payload.len() as i64);
-    assert_eq!(stats.comic_count, 1);
+    let comics = core
+        .list_library_comics_raw(SortBy::Name, SortDir::Asc)
+        .expect("list raw comics");
+    assert_eq!(comics.len(), 1);
+    assert_eq!(comics[0].size_bytes, payload.len() as i64);
 }
 
 #[test]
@@ -427,10 +403,6 @@ fn size_bytes_uses_archive_file_size_before_scan() {
         .expect("list raw comics");
     assert_eq!(comics.len(), 1);
     assert_eq!(comics[0].size_bytes, payload.len() as i64);
-
-    let stats = core.get_library_storage_stats().expect("storage stats");
-    assert_eq!(stats.total_size_bytes, payload.len() as i64);
-    assert_eq!(stats.comic_count, 1);
 }
 
 #[test]

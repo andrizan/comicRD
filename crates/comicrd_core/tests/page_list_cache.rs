@@ -1,12 +1,12 @@
 //! The page list of a chapter is kept in the database and reused while its
 //! source still looks the same.
-use comicrd_core::{ComicRdCore, OpenChapterPayload, PageInfo, RenderPageTilePayload};
+use comicrd_core::{ComicRdCore, OpenChapterPayload, PageInfo};
 use image::{ImageBuffer, Rgba};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
-use tempfile::{tempdir, TempDir};
+use tempfile::{TempDir, tempdir};
 
 struct Library {
     _temp: TempDir,
@@ -65,6 +65,13 @@ fn list(core: &ComicRdCore, chapter_id: i64) -> (Vec<PageInfo>, bool) {
     let from_source = after.page_list_loads - before.page_list_loads;
     assert_eq!(from_database + from_source, 1, "one listing, one origin");
     (pages, from_database == 1)
+}
+
+/// The size of the picture a page turns out to be.
+fn read_size(core: &ComicRdCore, chapter_id: i64, page_index: usize) -> (u32, u32) {
+    let bytes = core.read_page(chapter_id, page_index).expect("read page");
+    let page = image::load_from_memory(&bytes).expect("decode page");
+    (page.width(), page.height())
 }
 
 fn sizes(pages: &[PageInfo]) -> Vec<(&str, Option<u32>, Option<u32>)> {
@@ -336,14 +343,7 @@ fn a_stored_list_does_not_extract_the_archive() {
 
     // Reading a page still extracts on demand, and the stored order is the
     // order pages are read in.
-    let page = core
-        .render_page_tile(RenderPageTilePayload {
-            chapter_id,
-            page_index: 0,
-            tile_index: 0,
-        })
-        .expect("read first page");
-    assert_eq!((page.width, page.height), (200, 80));
+    assert_eq!(read_size(&core, chapter_id, 0), (200, 80));
     assert!(session.is_dir());
 }
 
@@ -374,14 +374,7 @@ fn pages_of_a_chapter_listed_from_the_database_can_be_read_side_by_side() {
     let (pages, from_database) = list(&core, chapter_id);
     assert!(from_database);
 
-    let read = |page_index: usize| {
-        core.render_page_tile(RenderPageTilePayload {
-            chapter_id,
-            page_index,
-            tile_index: 0,
-        })
-        .map(|page| (page.width, page.height))
-    };
+    let read = |page_index: usize| read_size(&core, chapter_id, page_index);
     let start = std::sync::Barrier::new(pages.len());
     let sizes = std::thread::scope(|scope| {
         let readers: Vec<_> = (0..pages.len())
@@ -398,10 +391,7 @@ fn pages_of_a_chapter_listed_from_the_database_can_be_read_side_by_side() {
             .map(|reader| reader.join().expect("join"))
             .collect::<Vec<_>>()
     });
-    assert_eq!(
-        sizes,
-        [Ok((100, 50)), Ok((200, 80)), Ok((300, 90)), Ok((400, 100))]
-    );
+    assert_eq!(sizes, [(100, 50), (200, 80), (300, 90), (400, 100)]);
     // They extracted the chapter once, and nobody removed what another read.
     let session = library
         .app_data

@@ -47,10 +47,6 @@ fn marking_unopened_chapters_read_leaves_history_and_continue_alone() {
         vec![(true, 0), (true, 0), (false, 0), (false, 0)]
     );
     assert!(core.list_reading_history().expect("history").is_empty());
-    assert_eq!(
-        core.list_comics_with_progress().expect("with progress"),
-        vec![comic_path]
-    );
 }
 
 #[test]
@@ -157,12 +153,10 @@ fn resetting_a_comic_forgets_all_of_its_progress() {
 
     core.reset_comic_progress(&comic_path).expect("reset");
 
-    assert!(read_flags(&core, &comic)
-        .iter()
-        .all(|&(read, at)| !read && at == 0));
+    assert!(
+        read_flags(&core, &comic)
+            .iter()
+            .all(|&(read, at)| !read && at == 0)
+    );
     assert!(core.list_reading_history().expect("history").is_empty());
-    assert!(core
-        .list_comics_with_progress()
-        .expect("with progress")
-        .is_empty());
 }

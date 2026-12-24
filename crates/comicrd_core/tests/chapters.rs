@@ -237,7 +237,7 @@ fn list_comic_chapters_raw_orders_decimal_archives_after_whole_chapters() {
 
     assert_eq!(
         titles,
-        vec![
+        [
             "Chapter 02",
             "Chapter 02-fix",
             "Chapter 06",
@@ -247,7 +247,7 @@ fn list_comic_chapters_raw_orders_decimal_archives_after_whole_chapters() {
             "Chapter 46",
             "Chapter 46.1",
             "Chapter 46.2",
-            "Chapter 46.10",
+            "Chapter 46.10"
         ]
         .iter()
         .map(|v| v.to_string())

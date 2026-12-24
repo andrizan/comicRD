@@ -1,6 +1,6 @@
 //! Which chapter "Continue" goes to.
 
-use crate::RawChapter;
+use crate::model::RawChapter;
 
 /// The chapter reading resumes from, as an index into `chapters`: shared by
 /// the "Continue" button, the highlighted row and the chapter list's

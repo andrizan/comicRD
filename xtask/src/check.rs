@@ -2,9 +2,15 @@
 
 use crate::{layering, workspace};
 
-/// The crates held to formatting and lints. `comicrd_core` keeps its
-/// long-standing style until it is tidied up and is covered by its tests.
-const CRATES: [&str; 4] = ["comicrd_app", "comicrd_reader", "comicrd_ui", "xtask"];
+/// Every crate of the workspace: all of them are held to the same formatting
+/// and lints.
+const CRATES: [&str; 5] = [
+    "comicrd_app",
+    "comicrd_core",
+    "comicrd_reader",
+    "comicrd_ui",
+    "xtask",
+];
 
 const STEPS: [&str; 4] = ["layering", "fmt", "clippy", "test"];
 
@@ -22,26 +28,26 @@ pub fn run(args: &[String]) -> Result<(), String> {
         match step {
             "layering" => layering()?,
             "fmt" => cargo_for_crates(&["fmt", "--check"], &[])?,
-            // `--no-deps`: the app depends on comicrd_core, which is not held
-            // to these lints.
             "clippy" => cargo_for_crates(
-                &["clippy", "--no-deps"],
+                &["clippy"],
                 &["--all-targets", "--all-features", "--", "-D", "warnings"],
             )?,
             _ => {
-                // The default members: core and reader.
-                workspace::cargo(&["test"])?;
+                // Everything runs even when something fails: a system that is
+                // only reached through CI should show all of it in one run.
+                // First the default members, core and reader.
+                let first = workspace::cargo(&["test", "--no-fail-fast"]);
                 let rest: Vec<&str> = CRATES
                     .iter()
                     .copied()
-                    .filter(|name| *name != "comicrd_reader")
+                    .filter(|name| !["comicrd_core", "comicrd_reader"].contains(name))
                     .collect();
                 let mut args = vec!["test"];
                 for name in &rest {
                     args.extend(["-p", name]);
                 }
-                args.push("--all-features");
-                workspace::cargo(&args)?;
+                args.extend(["--all-features", "--no-fail-fast"]);
+                workspace::cargo(&args).and(first)?;
             }
         }
     }

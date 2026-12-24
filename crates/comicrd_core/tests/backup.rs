@@ -1,8 +1,8 @@
-use comicrd_core::{ComicRdCore, OpenChapterPayload, RenderPageTilePayload, SaveProgressPayload};
+use comicrd_core::{ComicRdCore, OpenChapterPayload, SaveProgressPayload};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::channel;
 use std::sync::Arc;
+use std::sync::mpsc::channel;
 use std::time::Duration;
 use tempfile::tempdir;
 
@@ -257,13 +257,8 @@ fn an_import_forgets_the_pages_read_before_and_moves_the_watch() {
         .expect("open chapter");
     assert_eq!(chapter_id, 2, "the id the backup uses for another chapter");
     let page_width = |core: &ComicRdCore| {
-        core.render_page_tile(RenderPageTilePayload {
-            chapter_id,
-            page_index: 0,
-            tile_index: 0,
-        })
-        .expect("page")
-        .width
+        let page = core.read_page(chapter_id, 0).expect("page");
+        image::load_from_memory(&page).expect("decode page").width()
     };
     assert_eq!(page_width(&core), 8);
 
@@ -361,12 +356,14 @@ fn export_and_import_database_backup_replaces_active_database() {
         target.get_setting("app_locale").expect("imported locale"),
         Some("\"id\"".to_string())
     );
-    assert!(target_app_data
-        .read_dir()
-        .expect("target app data entries")
-        .any(|entry| entry
-            .expect("target app data entry")
-            .file_name()
-            .to_string_lossy()
-            .starts_with("comicrd.db.pre-import-")));
+    assert!(
+        target_app_data
+            .read_dir()
+            .expect("target app data entries")
+            .any(|entry| entry
+                .expect("target app data entry")
+                .file_name()
+                .to_string_lossy()
+                .starts_with("comicrd.db.pre-import-"))
+    );
 }

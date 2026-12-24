@@ -1,5 +1,5 @@
 //! Which chapter "Continue" goes to (`resume_chapter`).
-use comicrd_core::{resume_chapter, RawChapter};
+use comicrd_core::{RawChapter, resume_chapter};
 
 const COMIC: &str = "/library/Comic";
 
@@ -216,8 +216,7 @@ fn is_none_for_a_comic_with_no_chapters() {
     assert_eq!(resume(&[], None), None);
 }
 
-/// Not in the Dart tests, but part of the rule they were written for:
-/// chapters only marked as read from the chapter list (time 0) are not where
+/// Chapters only marked as read from the chapter list (time 0) are not where
 /// reading stopped, and with nothing else to go by the first unread one is.
 #[test]
 fn chapters_only_marked_as_read_are_not_where_reading_stopped() {

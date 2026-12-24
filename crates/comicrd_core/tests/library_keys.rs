@@ -139,10 +139,6 @@ fn assert_used(core: &ComicRdCore, library: &Path) {
     let favorites = core.list_favorites().expect("favorites");
     assert_eq!(favorites.len(), 1);
     assert_eq!(favorites[0].comic_source_path, text(&comic));
-    assert_eq!(
-        core.list_comics_with_progress().expect("with progress"),
-        [text(&comic)]
-    );
     let meta = core
         .get_comic_info(&text(&comic))
         .expect("info")
@@ -348,15 +344,17 @@ fn nothing_is_stored_or_shown_for_a_comic_outside_the_library() {
         assert_eq!(chapters.len(), 1);
         assert_eq!(chapters[0].source_path, text(&chapter));
         assert_eq!(chapters[0].last_page, 0);
-        assert!(core
-            .open_chapter_for_reading(OpenChapterPayload {
+        assert!(
+            core.open_chapter_for_reading(OpenChapterPayload {
                 comic_source_path: comic.clone(),
                 chapter_source_path: text(&chapter),
             })
-            .is_err());
-        assert!(core
-            .set_chapters_read(&comic, &[text(&chapter)], true)
-            .is_err());
+            .is_err()
+        );
+        assert!(
+            core.set_chapters_read(&comic, &[text(&chapter)], true)
+                .is_err()
+        );
         assert!(core.add_favorite(&comic).is_err());
         assert!(core.add_bookmark(&text(&chapter), &comic).is_err());
         core.remove_favorite(&comic).expect("remove favorite");
@@ -371,7 +369,6 @@ fn nothing_is_stored_or_shown_for_a_comic_outside_the_library() {
     check(&core);
     assert!(core.list_favorites().expect("favorites").is_empty());
     assert!(core.list_reading_history().expect("history").is_empty());
-    assert!(core.list_comics_with_progress().expect("read").is_empty());
     assert!(core.get_chapter_pages(1).is_err());
     assert!(core.get_chapter_context(1).is_err());
 
@@ -428,7 +425,13 @@ fn lists_agree_on_paths_however_the_library_folder_is_written() {
         };
         let expected = sorted(comics);
         assert_eq!(
-            sorted(core.list_comics_with_progress().expect("read")),
+            sorted(
+                core.list_reading_history()
+                    .expect("history")
+                    .into_iter()
+                    .map(|entry| entry.comic_source_path)
+                    .collect()
+            ),
             expected
         );
         assert_eq!(

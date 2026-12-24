@@ -32,16 +32,20 @@ fn page_bookmarks_round_trip() {
             note: Some("cover".to_string()),
         })
         .expect("add page bookmark");
-    let page_bookmarks = core.list_page_bookmarks(chapter_id).expect("list page bookmarks");
+    let page_bookmarks = core
+        .list_page_bookmarks(chapter_id)
+        .expect("list page bookmarks");
     assert_eq!(page_bookmarks.len(), 1);
     assert_eq!(page_bookmarks[0].id, bookmark_id);
     assert_eq!(page_bookmarks[0].note, "cover");
 
-    core.remove_page_bookmark(bookmark_id).expect("remove page bookmark");
-    assert!(core
-        .list_page_bookmarks(chapter_id)
-        .expect("list page bookmarks after remove")
-        .is_empty());
+    core.remove_page_bookmark(bookmark_id)
+        .expect("remove page bookmark");
+    assert!(
+        core.list_page_bookmarks(chapter_id)
+            .expect("list page bookmarks after remove")
+            .is_empty()
+    );
 }
 
 #[test]
@@ -130,22 +134,22 @@ fn favorites_round_trip() {
         .add_favorite(&comic.to_string_lossy())
         .expect("add favorite");
     assert!(favorite_id >= 0);
-    assert!(core
-        .is_favorited(&comic.to_string_lossy())
-        .expect("is favorited"));
+    assert!(
+        core.is_favorited(&comic.to_string_lossy())
+            .expect("is favorited")
+    );
     let favorites = core.list_favorites().expect("list favorites");
     assert_eq!(favorites.len(), 1);
-    assert_eq!(
-        favorites[0].comic_source_path,
-        comic.to_string_lossy()
-    );
+    assert_eq!(favorites[0].comic_source_path, comic.to_string_lossy());
     assert_eq!(favorites[0].comic_title, "Comic A");
 
     core.remove_favorite(&comic.to_string_lossy())
         .expect("remove favorite");
-    assert!(!core
-        .is_favorited(&comic.to_string_lossy())
-        .expect("is favorited after remove"));
+    assert!(
+        !core
+            .is_favorited(&comic.to_string_lossy())
+            .expect("is favorited after remove")
+    );
 }
 
 #[test]
@@ -205,8 +209,9 @@ fn chapter_bookmarks_round_trip() {
 
     core.remove_bookmark(&chapter.to_string_lossy())
         .expect("remove bookmark");
-    assert!(core
-        .list_bookmarks(&comic.to_string_lossy())
-        .expect("bookmarks after remove")
-        .is_empty());
+    assert!(
+        core.list_bookmarks(&comic.to_string_lossy())
+            .expect("bookmarks after remove")
+            .is_empty()
+    );
 }

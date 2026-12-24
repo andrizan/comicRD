@@ -1,3 +1,5 @@
+//! Covers: cut to shape from the first page, kept in memory and on disk.
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::Path;
@@ -5,15 +7,17 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
 use image::codecs::jpeg::JpegEncoder;
-use image::{imageops::FilterType, ColorType, DynamicImage};
+use image::imageops::FilterType;
+use image::{ColorType, DynamicImage};
 
-use crate::chapter::{
-    archive_image_bytes, archive_image_entries, discover_chapter_entries_for_comic,
-    image_entries_in_dir, image_entries_in_dir_shallow,
-};
-use crate::image_pipeline::fir_resize;
+use crate::ComicRdCore;
+use crate::archive::folder::{image_entries_in_dir, image_entries_in_dir_shallow};
+use crate::archive::{archive_image_bytes, archive_image_entries};
+use crate::comic::chapters::discover_chapter_entries_for_comic;
+use crate::imaging::resize::fir_resize;
 
 const THUMBNAIL_CACHE_CAP: usize = 64;
+
 const DEFAULT_THUMBNAIL_QUALITY: u8 = 85;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -144,6 +148,52 @@ impl ThumbnailCache {
     }
 }
 
+impl ComicRdCore {
+    pub fn get_comic_thumbnail(
+        &self,
+        source_path: &str,
+        max_width: u32,
+        max_height: u32,
+    ) -> Result<Arc<Vec<u8>>, String> {
+        if let Some(cached) = self.thumbnail_cache.get(source_path, max_width, max_height) {
+            return Ok(cached);
+        }
+
+        if let Some(bytes) =
+            read_disk_thumbnail(&self.thumbnail_dir, source_path, max_width, max_height)
+        {
+            let shared = Arc::new(bytes);
+            self.thumbnail_cache
+                .insert(source_path, max_width, max_height, Arc::clone(&shared))?;
+            return Ok(shared);
+        }
+
+        let bytes = generate_thumbnail_bytes(source_path, max_width, max_height)?;
+        if !bytes.is_empty() {
+            match write_disk_thumbnail(
+                &self.thumbnail_dir,
+                source_path,
+                max_width,
+                max_height,
+                &bytes,
+            ) {
+                Ok(()) => {
+                    if let Err(e) = self
+                        .thumbnail_cache
+                        .record_disk_write(&self.thumbnail_dir, bytes.len() as u64)
+                    {
+                        eprintln!("failed trimming thumbnail disk cache: {e}");
+                    }
+                }
+                Err(e) => eprintln!("failed writing thumbnail to disk cache: {e}"),
+            }
+            self.thumbnail_cache
+                .insert(source_path, max_width, max_height, Arc::clone(&bytes))?;
+        }
+        Ok(bytes)
+    }
+}
+
 /// Load the first suitable image bytes for a comic source.
 ///
 /// For folder comics this first tries root-level images. If the folder has no
@@ -159,22 +209,21 @@ pub(crate) fn load_cover_image_bytes(source_path: &str) -> Result<Vec<u8>, Strin
     if !path.exists() {
         // The comic source was moved or deleted after the library was listed.
         // Treat this as a silent fallback so the UI can show a placeholder
-        // thumbnail instead of bubbling an error up through the bridge.
+        // thumbnail instead of an error.
         return Ok(Vec::new());
     }
     if path.is_dir() {
         // Prefer a root-level cover image.
         let root_images = image_entries_in_dir_shallow(path);
         if let Some(first) = root_images.first() {
-            return std::fs::read(first)
-                .map_err(|e| format!("failed reading cover image: {e}"));
+            return std::fs::read(first).map_err(|e| format!("failed reading cover image: {e}"));
         }
 
         // Fall back to the first readable page of chapter 1 (or the first
         // chapter that actually contains images).
         let chapters = discover_chapter_entries_for_comic(source_path)?;
-        for (_, chapter_path, chapter_source_type, _) in chapters {
-            if let Ok(bytes) = first_page_bytes(&chapter_path, &chapter_source_type) {
+        for chapter in chapters {
+            if let Ok(bytes) = first_page_bytes(&chapter.source_path, &chapter.source_type) {
                 return Ok(bytes);
             }
         }
@@ -262,7 +311,12 @@ pub(crate) fn generate_thumbnail_bytes(
     let rgb = thumbnail.to_rgb8();
     let mut output = Vec::new();
     JpegEncoder::new_with_quality(&mut output, DEFAULT_THUMBNAIL_QUALITY)
-        .encode(rgb.as_raw(), rgb.width(), rgb.height(), ColorType::Rgb8.into())
+        .encode(
+            rgb.as_raw(),
+            rgb.width(),
+            rgb.height(),
+            ColorType::Rgb8.into(),
+        )
         .map_err(|e| format!("failed encoding thumbnail: {e}"))?;
 
     Ok(Arc::new(output))
@@ -312,8 +366,7 @@ pub(crate) fn write_disk_thumbnail(
     max_height: u32,
     bytes: &[u8],
 ) -> Result<(), String> {
-    fs::create_dir_all(thumbnail_dir)
-        .map_err(|e| format!("failed creating thumbnail dir: {e}"))?;
+    fs::create_dir_all(thumbnail_dir).map_err(|e| format!("failed creating thumbnail dir: {e}"))?;
     let path = thumbnail_dir.join(disk_cache_filename(source_path, max_width, max_height));
     fs::write(&path, bytes).map_err(|e| format!("failed writing thumbnail: {e}"))?;
     Ok(())
@@ -355,7 +408,7 @@ fn trim_disk_cache(thumbnail_dir: &Path, max_bytes: u64) -> Result<u64, String> 
         return Ok(total);
     }
 
-    entries.sort_by(|a, b| a.2.cmp(&b.2));
+    entries.sort_by_key(|entry| entry.2);
     for (path, size, _) in entries {
         if total <= max_bytes {
             break;
@@ -382,8 +435,8 @@ pub(crate) fn purge_orphan_thumbnails(
 
     let mut removed = 0usize;
     let mut freed_bytes = 0u64;
-    for entry in fs::read_dir(thumbnail_dir)
-        .map_err(|e| format!("failed reading thumbnail dir: {e}"))?
+    for entry in
+        fs::read_dir(thumbnail_dir).map_err(|e| format!("failed reading thumbnail dir: {e}"))?
     {
         let entry = entry.map_err(|e| format!("failed reading dir entry: {e}"))?;
         let name = entry.file_name();
@@ -447,12 +500,15 @@ mod tests {
     fn fill_thumbnail_shows_the_top_of_a_tall_page_and_the_middle_of_a_wide_one() {
         let red = image::Rgb([255u8, 0, 0]);
         let blue = image::Rgb([0u8, 0, 255]);
-        let tall = image::ImageBuffer::from_fn(100, 900, |_, y| {
-            if y < 200 { red } else { blue }
-        });
-        let wide = image::ImageBuffer::from_fn(900, 100, |x, _| {
-            if (300..600).contains(&x) { red } else { blue }
-        });
+        let tall = image::ImageBuffer::from_fn(100, 900, |_, y| if y < 200 { red } else { blue });
+        let wide =
+            image::ImageBuffer::from_fn(
+                900,
+                100,
+                |x, _| {
+                    if (300..600).contains(&x) { red } else { blue }
+                },
+            );
         for img in [tall, wide] {
             let thumb = fill_thumbnail(&DynamicImage::ImageRgb8(img), 50, 50).to_rgb8();
             assert!(thumb.pixels().all(|pixel| *pixel == red));
@@ -639,9 +695,11 @@ mod tests {
     #[test]
     fn generate_thumbnail_returns_empty_for_empty_folder() {
         let dir = tempdir();
-        let result =
-            generate_thumbnail_bytes(dir.to_str().unwrap(), 200, 300).unwrap();
-        assert!(result.is_empty(), "expected empty thumbnail for empty folder");
+        let result = generate_thumbnail_bytes(dir.to_str().unwrap(), 200, 300).unwrap();
+        assert!(
+            result.is_empty(),
+            "expected empty thumbnail for empty folder"
+        );
     }
 
     #[test]
@@ -658,10 +716,7 @@ mod tests {
 
         let (removed, freed) = purge_orphan_thumbnails(dir, &valid).unwrap();
         assert_eq!(removed, 2, "stale covers must be removed");
-        assert!(
-            freed > 0,
-            "freed bytes must count removed cover files"
-        );
+        assert!(freed > 0, "freed bytes must count removed cover files");
         assert!(
             read_disk_thumbnail(dir, keep_path, 200, 300).is_some(),
             "valid cover must be kept"

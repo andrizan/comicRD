@@ -30,7 +30,7 @@ gpui-kit = { version = "=1.1.0", default-features = false, features = [
 deprecated = "deny"
 
 [workspace.package]
-edition = "2021"
+edition = "2024"
 rust-version = "1.100"
 license = "MIT"
 

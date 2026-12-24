@@ -1,20 +1,39 @@
+//! Optimize Data: drops what is stored about files that are gone and shrinks
+//! the database.
+
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
 use rusqlite::{Connection, params_from_iter};
 
-use crate::chapter::is_archive;
-use crate::database::library_root;
-use crate::keys::{Key, LibraryRoot};
-use crate::library::{available_library_roots, library_entries, list_libraries_conn};
-use crate::thumbnail::purge_orphan_thumbnails;
-use crate::OptimizeDatabaseResult;
+use crate::ComicRdCore;
+use crate::archive::is_archive;
+use crate::db::keys::{Key, LibraryRoot};
+use crate::imaging::thumbnail::purge_orphan_thumbnails;
+use crate::library::{available_library_roots, library_entries, library_root, list_libraries_conn};
+use crate::model::OptimizeDatabaseResult;
+
+impl ComicRdCore {
+    pub fn database_size_bytes(&self) -> i64 {
+        database_size_bytes_on_disk(&self.db_path)
+    }
+
+    pub fn optimize_database(&self) -> Result<OptimizeDatabaseResult, String> {
+        let mut conn = self.db()?;
+        let result = optimize_database_conn(&mut conn, &self.db_path, &self.thumbnail_dir)?;
+        drop(conn);
+        // Deleting rows changes library counts and chapter availability.
+        self.clear_library_list_cache();
+        self.clear_chapter_discovery_cache();
+        // The orphan purge removed cover files; re-measure on next write.
+        self.thumbnail_cache.forget_disk_usage();
+        Ok(result)
+    }
+}
 
 pub(crate) fn database_size_bytes_on_disk(db_path: &Path) -> i64 {
-    let mut total = fs::metadata(db_path)
-        .map(|m| m.len() as i64)
-        .unwrap_or(0);
+    let mut total = fs::metadata(db_path).map(|m| m.len() as i64).unwrap_or(0);
     total += fs::metadata(db_path.with_extension("db-wal"))
         .map(|m| m.len() as i64)
         .unwrap_or(0);
@@ -67,7 +86,11 @@ pub(crate) fn optimize_database_conn(
             .map_err(|e| format!("failed preparing comics query: {e}"))?;
         let rows = stmt
             .query_map([], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, Key>(1)?, row.get::<_, i64>(2)?))
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, Key>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
             })
             .map_err(|e| format!("failed querying comics: {e}"))?;
         rows.collect::<Result<Vec<_>, _>>()
@@ -134,20 +157,18 @@ pub(crate) fn optimize_database_conn(
 
     // 3. Belt and suspenders: progress rows and page bookmarks whose chapter
     //    no longer exists.
-    removed_reading_progress += tx
-        .execute(
+    removed_reading_progress +=
+        tx.execute(
             "DELETE FROM reading_progress WHERE chapter_id NOT IN (SELECT id FROM chapters)",
             [],
         )
-        .map_err(|e| format!("failed purging orphan reading progress: {e}"))?
-        as i64;
-    removed_page_bookmarks += tx
-        .execute(
+        .map_err(|e| format!("failed purging orphan reading progress: {e}"))? as i64;
+    removed_page_bookmarks +=
+        tx.execute(
             "DELETE FROM page_bookmarks WHERE chapter_id NOT IN (SELECT id FROM chapters)",
             [],
         )
-        .map_err(|e| format!("failed purging orphan page bookmarks: {e}"))?
-        as i64;
+        .map_err(|e| format!("failed purging orphan page bookmarks: {e}"))? as i64;
     // Stored page lists leave with their chapter (ON DELETE CASCADE); this
     // only catches rows orphaned by a tool that edited the file directly.
     tx.execute(
@@ -166,13 +187,12 @@ pub(crate) fn optimize_database_conn(
         as i64;
 
     // 5. Favorites whose comic is gone.
-    let removed_favorites = tx
-        .execute(
+    let removed_favorites =
+        tx.execute(
             "DELETE FROM favorites WHERE comic_source_path NOT IN (SELECT source_path FROM comics)",
             [],
         )
-        .map_err(|e| format!("failed purging orphan favorites: {e}"))?
-        as i64;
+        .map_err(|e| format!("failed purging orphan favorites: {e}"))? as i64;
 
     tx.commit()
         .map_err(|e| format!("failed committing optimize transaction: {e}"))?;
@@ -225,10 +245,10 @@ fn valid_source_paths(conn: &Connection) -> Result<HashSet<String>, String> {
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("failed collecting libraries: {e}"))?
     };
-    if let Some(root) = &current {
-        if !library_paths.iter().any(|p| p == root.as_str()) {
-            library_paths.push(root.as_str().to_string());
-        }
+    if let Some(root) = &current
+        && !library_paths.iter().any(|p| p == root.as_str())
+    {
+        library_paths.push(root.as_str().to_string());
     }
 
     for library_path in &library_paths {
@@ -249,7 +269,9 @@ fn valid_source_paths(conn: &Connection) -> Result<HashSet<String>, String> {
         )
         .map_err(|e| format!("failed preparing comics query: {e}"))?;
     let rows = stmt
-        .query_map([], |row| Ok((row.get::<_, Key>(0)?, row.get::<_, String>(1)?)))
+        .query_map([], |row| {
+            Ok((row.get::<_, Key>(0)?, row.get::<_, String>(1)?))
+        })
         .map_err(|e| format!("failed querying comics: {e}"))?;
     for row in rows {
         let (key, home) = row.map_err(|e| format!("failed reading comic path: {e}"))?;
@@ -298,8 +320,10 @@ fn count_where_in(
     }
     let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
     let sql = format!("SELECT COUNT(*) FROM {table} WHERE {where_column} IN ({placeholders})");
-    conn.query_row(&sql, params_from_iter(ids.iter()), |row| row.get::<_, i64>(0))
-        .map_err(|e| format!("failed counting rows in: {e}"))
+    conn.query_row(&sql, params_from_iter(ids.iter()), |row| {
+        row.get::<_, i64>(0)
+    })
+    .map_err(|e| format!("failed counting rows in: {e}"))
 }
 
 fn delete_where_in(

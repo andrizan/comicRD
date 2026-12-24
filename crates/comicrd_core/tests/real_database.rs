@@ -103,7 +103,6 @@ fn a_real_database_changes_over_without_losing_anything() {
     // It has to work with the result as well.
     core.list_reading_history().expect("history");
     core.list_favorites().expect("favorites");
-    core.list_comics_with_progress().expect("comics read");
     drop(core);
 
     let conn = Connection::open(&db).expect("open the result");

@@ -39,12 +39,6 @@ fn reading_history_and_comics_with_progress() {
     assert_eq!(history[0].comic_title, "Comic A");
     assert_eq!(history[0].chapter_title, "Chapter 1");
     assert!(history[0].is_read);
-
-    assert_eq!(
-        core.list_comics_with_progress()
-            .expect("comics with progress"),
-        vec![comic.to_string_lossy().to_string()]
-    );
 }
 
 #[test]

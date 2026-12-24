@@ -7,12 +7,15 @@
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
-use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::Arc;
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+
+use crate::ComicRdCore;
+use crate::settings::get_library_source_setting;
 
 /// What changed under the library folder since the last report.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -31,12 +34,64 @@ pub type LibraryChangeCallback = Arc<dyn Fn(LibraryChange) + Send + Sync>;
 /// A burst of events (a download, a copy) is reported once it has been
 /// quiet this long...
 const SETTLE: Duration = Duration::from_millis(800);
+
 /// ...or after this long, so a long copy still shows up as it goes.
 const MAX_BATCH: Duration = Duration::from_secs(3);
 
 /// A running watch; dropping it stops the watch and its thread.
 pub(crate) struct LibraryWatch {
     _watcher: RecommendedWatcher,
+}
+
+impl ComicRdCore {
+    /// Reports changes under the library folder to `on_change` (on a
+    /// background thread) until the core is dropped, following the folder
+    /// when the setting changes. Caches the changes affect are cleared
+    /// before `on_change` runs.
+    pub fn watch_library(&self, on_change: LibraryChangeCallback) -> Result<(), String> {
+        *self
+            .library_change_callback
+            .lock()
+            .map_err(|_| "watch lock poisoned".to_string())? = Some(on_change);
+        self.restart_library_watch()
+    }
+
+    pub(crate) fn restart_library_watch(&self) -> Result<(), String> {
+        let mut watch = self
+            .library_watch
+            .lock()
+            .map_err(|_| "watch lock poisoned".to_string())?;
+        *watch = None;
+        let Some(on_change) = self
+            .library_change_callback
+            .lock()
+            .map_err(|_| "watch lock poisoned".to_string())?
+            .clone()
+        else {
+            return Ok(());
+        };
+        let root = {
+            let conn = self.db()?;
+            get_library_source_setting(&conn).unwrap_or_default()
+        };
+        if root.is_empty() || !Path::new(&root).is_dir() {
+            return Ok(());
+        }
+        let library_list_cache = Arc::clone(&self.library_list_cache);
+        let chapter_discovery_cache = Arc::clone(&self.chapter_discovery_cache);
+        *watch = Some(start_library_watch(Path::new(&root), move |change| {
+            if let Ok(mut cache) = library_list_cache.lock() {
+                *cache = None;
+            }
+            if let Ok(mut cache) = chapter_discovery_cache.lock() {
+                for comic in &change.comic_paths {
+                    cache.remove(comic);
+                }
+            }
+            on_change(change);
+        })?);
+        Ok(())
+    }
 }
 
 /// Starts watching `root` recursively. `on_change` runs on a background
@@ -55,10 +110,10 @@ pub(crate) fn start_library_watch(
     // symlinks); reported comics always use the configured `root`.
     let roots = {
         let mut roots = vec![root.to_path_buf()];
-        if let Ok(real) = root.canonicalize() {
-            if real != root {
-                roots.push(real);
-            }
+        if let Ok(real) = root.canonicalize()
+            && real != root
+        {
+            roots.push(real);
         }
         roots
     };
