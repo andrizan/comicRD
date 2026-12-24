@@ -136,7 +136,7 @@ Core integration tests, in `crates/comicrd_core/tests/`, are split by concern: `
 - The notification offers the update and "Ignore", which is stored (`ignored_release`): that version is not announced again, the next one is, and looking by hand finds both. Pressing the notification itself leads to the update in the settings, not to the top of the page.
 - Installing closes the app through the window's normal close path, never `exit()`, so progress is saved; the installer reopens the app through the `/RELAUNCH=1` entry in `packaging/windows/comicrd.iss`. Keep the two in step. The script needs Inno Setup 7.1.1 or later.
 - The installer keeps the `AppId` of 2.x and deletes the files 2.x installed, by name.
-- The version is the one in `crates/comicrd_app/Cargo.toml`. Set it, commit, and tag that commit `v<version>`; `rust-app.yml` refuses a tag that says something else, and one with a suffix (`v3.0.0-beta.1`) becomes a pre-release that stays out of the AUR.
+- The version is the one in `crates/comicrd_app/Cargo.toml`. Set it, commit, and tag that commit `v<version>`; `rust-app.yml` refuses a tag that says something else, and one with a suffix (`v3.0.0-beta.1`) becomes a pre-release that stays out of the AUR. Then set it back to `<next version>-dev`.
 - The version also picks the data folder (`platform/paths.rs`): one that ends in `-dev` keeps its own, every other takes over the folder of 2.x and changes its database for good. Start such a build with `--data-dir` when trying things out.
 
 ## Website

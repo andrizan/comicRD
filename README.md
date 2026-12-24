@@ -15,9 +15,10 @@ Linux, Windows and macOS (Apple Silicon).
 | ![The library in the Graphite style: flat, square cards on dark grey with a cyan accent](docs/screenshots/graphite.png) | ![The Graphite reader with controls in the corners and the list of chapters open](docs/screenshots/graphite-reader.png) |
 
 > [!NOTE]
-> This is version 3, a rewrite that is not released yet. The
-> [releases page](https://github.com/andrizan/comicRD/releases) still offers 2.x;
-> to try version 3, [build it from source](#build-from-source).
+> This is version 3, a rewrite. It is out as a beta on the
+> [releases page](https://github.com/andrizan/comicRD/releases); the latest release
+> there is still 2.x. The beta takes over the data of 2.x, which 2.x cannot read
+> afterwards, so export a backup first.
 
 ## Features
 
@@ -112,9 +113,9 @@ cd comicRD
 cargo run -p comicrd_app --profile perf -- --library /path/to/comics
 ```
 
-Until version 3 is released it keeps its data in a folder of its own, so it can run
-next to an installed 2.x. To take your progress along, export a backup there and
-import it here.
+A build from source keeps its data in a folder of its own, so it can run next to
+an installed version. To take your progress along, export a backup there and import
+it here.
 
 ## Documentation
 
