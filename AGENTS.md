@@ -140,6 +140,7 @@ Core integration tests, in `crates/comicrd_core/tests/`, are split by concern: `
 - A font, icon set or C library that comes in without a crate is added to the list in `xtask/src/licenses.rs`, so its terms and version are in `THIRD-PARTY-LICENSES.txt`. Crates get there by themselves.
 - The installer keeps the `AppId` of 2.x and deletes the files 2.x installed, by name.
 - The version is the one in `crates/comicrd_app/Cargo.toml`. Set it, commit, and tag that commit `v<version>`; `rust-app.yml` refuses a tag that says something else, and one with a suffix (`v3.0.0-beta.1`) becomes a pre-release that stays out of the AUR. What users have to know before updating goes into `.github/release-notes/v<version>.md`, which ends up above the list of changes. Then set it back to `<next version>-dev`.
+- `comicrd_core`, `comicrd_reader`, `comicrd_ui` and `xtask` have versions of their own, never below 1.0.0. Before a release, raise the version of each one that changed since the last tag (`git diff --stat v<last> -- crates/<name>`): the patch number for a fix, the minor one for something new, the major one when its callers had to change.
 - The version also picks the data folder (`platform/paths.rs`): one that ends in `-dev` keeps its own, every other takes over the folder of 2.x and changes its database for good. Start such a build with `--data-dir` when trying things out.
 
 ## Website
