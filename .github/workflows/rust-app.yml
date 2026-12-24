@@ -129,13 +129,43 @@ jobs:
             test -s "release-upload/comicrd-${VERSION}-${file}"
           done
 
-      - name: Generate release notes
+      # A pre-release lists what changed since the tag before it. A stable
+      # version lists everything since the last stable one: whoever updates to
+      # it has not seen the pre-releases.
+      - name: Choose which changes to list
+        id: changes
+        env:
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          ARGS="--latest --strip header"
+          if [ "$PRERELEASE" = false ]; then
+            PREVIOUS="$(git tag --list 'v*' --sort=-v:refname --merged HEAD | sed '/-/d' | sed -n 2p)"
+            test -n "$PREVIOUS"
+            ARGS="--strip header --ignore-tags=- $PREVIOUS..HEAD"
+          fi
+          echo "$ARGS"
+          echo "args=$ARGS" >> "$GITHUB_OUTPUT"
+
+      - name: Generate the list of changes
         uses: orhun/git-cliff-action@v4
         env:
-          OUTPUT: RELEASE_NOTES.md
+          OUTPUT: CHANGES.md
         with:
           config: cliff.toml
-          args: --latest --strip header
+          args: ${{ steps.changes.outputs.args }}
+
+      # What the commits cannot say, written by hand for the versions that need
+      # it.
+      - name: Put the introduction above it
+        run: |
+          set -euo pipefail
+          INTRO=".github/release-notes/$GITHUB_REF_NAME.md"
+          if [ -f "$INTRO" ]; then
+            { cat "$INTRO"; echo; cat CHANGES.md; } > RELEASE_NOTES.md
+          else
+            cp CHANGES.md RELEASE_NOTES.md
+          fi
 
       - name: Create release and upload assets
         uses: softprops/action-gh-release@v3

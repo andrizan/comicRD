@@ -1,5 +1,5 @@
-# git-cliff configuration: generates the GitHub release notes in
-# .github/workflows/rust-app.yml from Conventional Commits.
+# git-cliff configuration: the list of changes in the GitHub release notes, made
+# from Conventional Commits by .github/workflows/rust-app.yml.
 # Preview locally with: git cliff --latest --strip header
 
 [changelog]
