@@ -30,6 +30,14 @@ const TOOLS_TOP: f32 = 62.;
 /// From the right side to a panel: past the tools.
 const PANEL_RIGHT: f32 = 76.;
 const PANEL_WIDTH: f32 = 320.;
+/// How near to a group of controls the pointer brings them all back.
+const NEAR: f32 = 32.;
+/// The most room the groups take: the title, the chapters, the tools and the
+/// row at the bottom.
+const TITLE: (f32, f32) = (320., 42.);
+const CHAPTERS: (f32, f32) = (190., 40.);
+const TOOLS: (f32, f32) = (44., 254.);
+const BOTTOM: (f32, f32) = (324., 40.);
 /// How much one press zooms.
 const ZOOM_STEP: f32 = 0.1;
 
@@ -107,6 +115,26 @@ pub fn draw(
     drawn
 }
 
+/// Where the controls are when they show. Nearing any of these places brings
+/// them back, so nobody has to look for the edge that does.
+pub fn near_controls(cx: &Context<ReaderView>) -> [Stateful<Div>; 4] {
+    let place = |id, top: f32, (width, height): (f32, f32)| {
+        ReaderView::edge(id, cx)
+            .w(px(SIDE + width + NEAR))
+            .h(px(top + height + NEAR))
+    };
+    [
+        // Beside the rail of pages, which has the pointer for itself.
+        place("near-title", END, TITLE)
+            .right_auto()
+            .left(px(SIDE))
+            .top_0(),
+        place("near-chapters", END, CHAPTERS).top_0(),
+        place("near-tools", TOOLS_TOP, TOOLS).top_0(),
+        place("near-bottom", END, BOTTOM).bottom_0(),
+    ]
+}
+
 /// A group of controls on one surface.
 fn group() -> GlassPanel {
     GlassPanel::pill().flex().items_center().p(px(2.))
@@ -148,7 +176,7 @@ fn draw_title(chapter: Option<&ChapterInfo>, width: f32, cx: &Context<ReaderView
         |chapter| (chapter.comic_title.clone(), chapter.title.clone()),
     );
     group()
-        .max_w(px((width - 260.).min(320.)))
+        .max_w(px((width - 260.).min(TITLE.0)))
         .gap_1()
         .p(px(3.))
         .pr(px(14.))

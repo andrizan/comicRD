@@ -6,8 +6,9 @@ use std::sync::Arc;
 use comicrd_core::ComicRdCore;
 use comicrd_ui::Style;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Bounds, ElementId, Entity, ScrollDelta, SharedString,
-    TestAppContext, WindowBounds, WindowOptions, point, px, size, test::TestWindowExt as _,
+    AnyWindowHandle, AppContext as _, Bounds, ElementId, Entity, InputEvent as _, Modifiers,
+    MouseMoveEvent, Pixels, Point, ScrollDelta, SharedString, TestAppContext, WindowBounds,
+    WindowOptions, point, px, size, test::TestWindowExt as _,
 };
 
 use super::{
@@ -107,6 +108,27 @@ impl App {
         self.window
             .update(cx, |_, window, _| window.try_find(id).is_some())
             .expect("the window")
+    }
+
+    /// The middle of something on screen.
+    fn place(&self, id: impl Into<ElementId>, cx: &mut TestAppContext) -> Point<Pixels> {
+        self.window
+            .update(cx, |_, window, _| window.find(id).bounds().center())
+            .expect("the window")
+    }
+
+    fn point_at(&self, position: Point<Pixels>, cx: &mut TestAppContext) {
+        let event = MouseMoveEvent {
+            position,
+            pressed_button: None,
+            modifiers: Modifiers::default(),
+        };
+        self.window
+            .update(cx, |_, window, cx| {
+                window.dispatch_event(event.to_platform_input(), cx);
+            })
+            .expect("the window");
+        self.settle(cx);
     }
 
     fn route(&self, cx: &TestAppContext) -> Route {
@@ -462,6 +484,36 @@ fn the_controls_of_the_graphite_reader(cx: &mut TestAppContext) {
     app.press("escape", cx);
     app.press("escape", cx);
     assert_eq!(app.route(cx), Route::Comic(comic));
+}
+
+/// The controls come back where they are, for a pointer that nears them as
+/// for one that was there when scrolling sent them away.
+#[gpui_kit::test]
+fn the_graphite_controls_come_back_to_the_pointer(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let app = open(&library, cx);
+    read_in_graphite(&app, &comic, cx);
+    let ends = ["close", "previous-chapter", "chapters", "fullscreen"];
+    let places = ends.into_iter().chain(["previous-page", "zoom-in"]);
+    let places: Vec<_> = places.map(|id| (id, app.place(id, cx))).collect();
+    let middle = point(px(640.), px(500.));
+    for (id, place) in places {
+        app.point_at(middle, cx);
+        app.press("x", cx);
+        assert!(!app.shows("zoom-in", cx), "{id}: away");
+        app.point_at(middle + point(px(30.), px(30.)), cx);
+        assert!(!app.shows("zoom-in", cx), "{id}: reading");
+        app.point_at(place, cx);
+        assert!(app.shows("zoom-in", cx), "{id}: back");
+
+        app.press("x", cx);
+        let by = |distance| place + point(px(distance), px(0.));
+        app.point_at(by(1.), cx);
+        app.point_at(by(3.), cx);
+        assert!(!app.shows("zoom-in", cx), "{id}: a hand on the wheel");
+        app.point_at(by(12.), cx);
+        assert!(app.shows("zoom-in", cx), "{id}: back again");
+    }
 }
 
 /// The style is a setting like the others, and the keys of the Graphite

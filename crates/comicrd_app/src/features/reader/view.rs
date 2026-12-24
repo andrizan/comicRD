@@ -55,6 +55,9 @@ const EDGE_TOP: f32 = 22.;
 const EDGE_BOTTOM: f32 = 48.;
 /// The same for the right edge, where Graphite has its tools.
 const EDGE_RIGHT: f32 = 48.;
+/// How far the pointer has moved since the controls went when it brings them
+/// back in Graphite. Less is a hand on the wheel.
+const STIR: f64 = 8.;
 /// How much one press makes scrolling by itself faster or slower.
 const AUTO_STEP: f32 = 30.;
 
@@ -113,6 +116,8 @@ pub struct ReaderView {
     pub(super) marks: Option<(i64, Entity<Marks>)>,
     /// Whether the controls show.
     pub(super) bars: bool,
+    /// Where the pointer was as they went; `None` while they show.
+    pointer: Option<Point<Pixels>>,
     pub(super) panel: Option<Panel>,
     pub(super) page_bar: PageBarState,
     pub(super) rail: RailState,
@@ -152,6 +157,7 @@ impl ReaderView {
             session,
             marks: None,
             bars: true,
+            pointer: None,
             panel: None,
             page_bar: PageBarState::default(),
             rail: RailState::default(),
@@ -228,6 +234,7 @@ impl ReaderView {
     fn show_bars(&mut self, show: bool, cx: &mut Context<Self>) {
         if self.bars != show {
             self.bars = show;
+            self.pointer = None;
             if !show {
                 self.panel = None;
             }
@@ -376,16 +383,25 @@ impl ReaderView {
 
     /// A strip along an edge that brings the bars back, unless the pages
     /// scroll by themselves: then the pointer is somewhere by chance.
-    fn edge(id: &'static str, cx: &Context<Self>) -> Stateful<Div> {
-        div()
-            .id(id)
-            .absolute()
-            .right_0()
-            .on_hover(cx.listener(|this, entered: &bool, _, cx| {
+    pub(super) fn edge(id: &'static str, cx: &Context<Self>) -> Stateful<Div> {
+        let edge = div().id(id).absolute().right_0();
+        if style() == Style::Soft {
+            return edge.on_hover(cx.listener(|this, entered: &bool, _, cx| {
                 if *entered && !this.is_auto_scrolling(cx) {
                     this.show_bars(true, cx);
                 }
-            }))
+            }));
+        }
+        // Scrolling sends the controls away from under a pointer that then has
+        // nothing to enter. Soft leaves a button to press instead.
+        edge.on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+            let stirred = this
+                .pointer
+                .is_some_and(|from| (event.position - from).magnitude() >= STIR);
+            if stirred && !this.is_auto_scrolling(cx) {
+                this.show_bars(true, cx);
+            }
+        }))
     }
 
     /// Under an open panel: a press beside it closes it.
@@ -503,6 +519,9 @@ impl Focusable for ReaderView {
 
 impl Render for ReaderView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.bars && self.pointer.is_none() {
+            self.pointer = Some(window.mouse_position());
+        }
         let session = self.session.read(cx);
         let error = session.error().map(str::to_string);
         let opening = session.is_opening();
@@ -569,6 +588,7 @@ impl Render for ReaderView {
                         .bottom_0()
                         .w(px(EDGE_RIGHT)),
                 )
+                .children(graphite::near_controls(cx))
             })
             .children(error.map(|error| {
                 div()

@@ -428,7 +428,9 @@ engine and progress; only what lies over the pages differs. `features/reader/`
 holds what both use (session, strip, marks, sliders) and the bars of Soft,
 `features/reader/graphite/` the controls of Graphite: groups in the corners, a
 rail on the left edge with one segment per page (cyan is read, amber is
-bookmarked, a click goes there), and panels. Graphite also has
+bookmarked, a click goes there), and panels. Its controls come back when the
+pointer nears any place they stand at, also when it was there already as scrolling
+sent them away and then moves by 8 px. Graphite also has
 
 - a chapter list. It is loaded when it opens, centred on the chapter being read.
   A chapter in the strip is reached inside it, any other one is opened anew;
