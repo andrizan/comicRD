@@ -105,6 +105,7 @@ fn rendering_a_page_does_not_block_progress_writes() {
                         contain: false,
                     },
                     &AtomicBool::new(false),
+                    &mut |_| {},
                 )
                 .expect("render page");
             }

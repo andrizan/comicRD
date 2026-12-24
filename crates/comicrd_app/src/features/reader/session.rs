@@ -15,6 +15,7 @@ use comicrd_reader::{
     AutoScroll, ChapterId, ChapterMeta, Command, End, Engine, Input, Item, ItemKind, PageJob,
     PageKey, PageMeta, Position, ProgressWrite, StoredProgress, Target, Tiles, ViewSpec, When,
 };
+use futures::StreamExt as _;
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Instant, RenderImage, Task};
 
 use super::unreadable::Unreadable;
@@ -22,11 +23,14 @@ use crate::services::{
     ServicesExt as _,
     animation::frame_at,
     model::{ChapterContext, ChapterProblem, LoadedChapter, PageInfo, SaveProgressPayload},
-    tiles::{Cancel, DecodedPage, PageDecoder, PageRequest},
+    tiles::{Cancel, DecodedTile, PageDecoder, PageRequest},
 };
 
 /// How long reading has to pause on a page before it is stored.
 const SAVE_AFTER: Duration = Duration::from_millis(450);
+/// How long a jump may go on showing what was on screen before it. Decoding a
+/// large page takes about half of that; past it the wait has to show.
+const LINGER: Duration = Duration::from_millis(300);
 /// How long a scroll started from the keyboard takes.
 const GLIDE: Duration = Duration::from_millis(260);
 
@@ -76,14 +80,17 @@ struct HeldTile {
 }
 
 struct Job {
-    key: PageKey,
+    page: PageJob,
     cancel: Cancel,
+    /// The tiles decoded so far. All of them stay until the job is done: one
+    /// that scrolled out of reach can come into it again.
+    tiles: Vec<DecodedTile>,
 }
 
-/// A finished decode the engine is about to decide on.
+/// What a decode has in hand while the engine decides on it.
 struct Arrived {
     job: PageJob,
-    page: DecodedPage,
+    tiles: Vec<DecodedTile>,
 }
 
 /// A scroll on its way, started from the keyboard or a click on the scrollbar.
@@ -102,7 +109,16 @@ struct Auto {
     moved: Instant,
 }
 
+/// What was on screen before a jump, shown until there is something to show
+/// where it led.
+struct Lingering {
+    scene: Scene,
+    /// Ends it when that takes too long.
+    _limit: Task<()>,
+}
+
 /// A picture and where it goes, in device pixels from the viewport's corner.
+#[derive(Clone)]
 pub struct Placed {
     pub image: Arc<RenderImage>,
     /// Which picture of an animation.
@@ -114,6 +130,7 @@ pub struct Placed {
 }
 
 /// What is drawn in place of a page that has no picture.
+#[derive(Clone)]
 pub struct Blank {
     pub x: i64,
     pub y: i64,
@@ -123,6 +140,7 @@ pub struct Blank {
 }
 
 /// The header between two chapters.
+#[derive(Clone)]
 pub struct Break {
     pub finished: ChapterId,
     pub next: ChapterId,
@@ -131,6 +149,7 @@ pub struct Break {
 }
 
 /// Where the strip ends because of a chapter that cannot be read.
+#[derive(Clone)]
 pub struct Stop {
     pub chapter: ChapterId,
     pub end: End,
@@ -139,7 +158,7 @@ pub struct Stop {
 }
 
 /// Everything on screen, and the pictures just outside it.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Scene {
     pub pictures: Vec<Placed>,
     pub blanks: Vec<Blank>,
@@ -177,6 +196,7 @@ pub struct ReaderSession {
     loads: [Option<Task<()>>; 2],
     /// Pictures to take out of GPU memory on the next frame.
     dropped: Vec<Arc<RenderImage>>,
+    lingering: Option<Lingering>,
     /// Progress waiting for reading to pause, one write per chapter.
     waiting: HashMap<ChapterId, (ProgressWrite, Task<()>)>,
     wake: Option<(u64, Task<()>)>,
@@ -224,6 +244,7 @@ impl ReaderSession {
                 next_job: 0,
                 loads: [None, None],
                 dropped: Vec::new(),
+                lingering: None,
                 waiting: HashMap::new(),
                 wake: None,
                 glide: None,
@@ -327,6 +348,10 @@ impl ReaderSession {
 
     /// Pictures that left the window since the last call.
     pub fn take_dropped(&mut self) -> Vec<Arc<RenderImage>> {
+        if self.lingering.is_some() {
+            // Some of them are still on screen.
+            return Vec::new();
+        }
         std::mem::take(&mut self.dropped)
     }
 
@@ -400,9 +425,13 @@ impl ReaderSession {
     }
 
     /// The scene at this moment: animations on screen show the picture whose
-    /// turn it is.
+    /// turn it is, and a jump shows where it came from until the pictures of
+    /// where it led are there.
     pub fn scene_now(&self, margin: f64, cx: &App) -> Scene {
-        let mut scene = self.scene(margin);
+        let mut scene = match &self.lingering {
+            Some(lingering) => lingering.scene.clone(),
+            None => self.scene(margin),
+        };
         if cx.reduce_motion() {
             return scene;
         }
@@ -453,6 +482,7 @@ impl ReaderSession {
     pub fn set_view(&mut self, view: ViewSpec, cx: &mut Context<Self>) {
         if self.view != Some(view) {
             self.view = Some(view);
+            self.lingering = None;
             self.send(Input::Viewport(view), cx);
         }
     }
@@ -587,6 +617,7 @@ impl ReaderSession {
 
     /// Puts row `top` at the top of the screen.
     fn move_to(&mut self, top: i64, cx: &mut Context<Self>) {
+        self.lingering = None;
         let at_ms = self.now_ms(cx);
         self.send(Input::Scrolled { top, at_ms }, cx);
     }
@@ -608,7 +639,38 @@ impl ReaderSession {
             }
             return;
         }
+        let before = self.scene(0.);
         self.send(Input::Jump(target), cx);
+        self.linger(before, cx);
+    }
+
+    /// Whether a page on screen has no picture yet.
+    fn lacks_pictures(&self) -> bool {
+        let scene = self.scene(0.);
+        scene.blanks.iter().any(|blank| blank.error.is_none())
+    }
+
+    /// After a jump: goes on showing `before` while the pages it led to have no
+    /// pictures. For the few frames that takes they would flash up as empty
+    /// boxes.
+    fn linger(&mut self, before: Scene, cx: &mut Context<Self>) {
+        // Another jump meanwhile changes nothing: neither what is still on
+        // screen nor how long it may stay.
+        let jumped = self.lingering.is_none() && !self.is_over();
+        if jumped && !before.pictures.is_empty() && self.lacks_pictures() {
+            let limit = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(LINGER).await;
+                this.update(cx, |this, cx| {
+                    this.lingering = None;
+                    cx.notify();
+                })
+                .ok();
+            });
+            self.lingering = Some(Lingering {
+                scene: before,
+                _limit: limit,
+            });
+        }
     }
 
     /// Ends the session: the last page read is written, pictures and archives
@@ -620,6 +682,7 @@ impl ReaderSession {
 
     fn let_go(&mut self, cx: &mut Context<Self>) {
         self.flush(cx);
+        self.lingering = None;
         self.wake = None;
         self.glide = None;
         self.auto = None;
@@ -652,6 +715,9 @@ impl ReaderSession {
         }
         self.start_decodes(cx);
         self.plan_wake(cx);
+        if self.lingering.is_some() && !self.lacks_pictures() {
+            self.lingering = None;
+        }
         if self.announced != self.engine.position() {
             self.announced = self.engine.position();
             cx.emit(SessionEvent::Changed);
@@ -699,7 +765,7 @@ impl ReaderSession {
                 }
             }
             Command::Cancel { key } => {
-                for job in self.jobs.values().filter(|job| job.key == key) {
+                for job in self.jobs.values().filter(|job| job.page.key == key) {
                     job.cancel.set();
                 }
             }
@@ -788,7 +854,7 @@ impl ReaderSession {
             let number = self.next_job;
             self.next_job += 1;
             let cancel = Cancel::default();
-            let decoding = self.decoder.decode(
+            let mut decoding = self.decoder.decode(
                 slot,
                 PageRequest {
                     chapter: job.key.chapter,
@@ -804,13 +870,18 @@ impl ReaderSession {
             self.jobs.insert(
                 number,
                 Job {
-                    key: job.key,
+                    page: job,
                     cancel,
+                    tiles: Vec::new(),
                 },
             );
             cx.spawn(async move |this, cx| {
-                let decoded = decoding.await;
-                this.update(cx, |this, cx| this.decoded(number, job, decoded, cx))
+                while let Some(tile) = decoding.tiles.next().await {
+                    this.update(cx, |this, cx| this.tile_decoded(number, tile, cx))
+                        .ok();
+                }
+                let done = decoding.done.await;
+                this.update(cx, |this, cx| this.decoded(number, done, cx))
                     .ok();
             })
             .detach();
@@ -825,24 +896,40 @@ impl ReaderSession {
             .is_some_and(|page| page.animated)
     }
 
-    fn decoded(
-        &mut self,
-        number: u64,
-        job: PageJob,
-        decoded: Result<Option<DecodedPage>, String>,
-        cx: &mut Context<Self>,
-    ) {
-        self.jobs.remove(&number);
-        let (key, generation) = (job.key, job.generation);
-        match decoded {
-            Ok(Some(page)) => {
+    /// One more tile of a page is there, and the rest is on its way.
+    fn tile_decoded(&mut self, number: u64, tile: DecodedTile, cx: &mut Context<Self>) {
+        let Some(job) = self.jobs.get_mut(&number) else {
+            return;
+        };
+        job.tiles.push(tile);
+        let input = Input::TilesReady {
+            key: job.page.key,
+            generation: job.page.generation,
+            tiles: u32::try_from(job.tiles.len()).unwrap_or(u32::MAX),
+        };
+        self.arrived = Some(Arrived {
+            job: job.page.clone(),
+            tiles: job.tiles.clone(),
+        });
+        self.send(input, cx);
+        self.arrived = None;
+    }
+
+    /// A decode ended; `false` when it was cancelled.
+    fn decoded(&mut self, number: u64, done: Result<bool, String>, cx: &mut Context<Self>) {
+        let Some(Job { page, tiles, .. }) = self.jobs.remove(&number) else {
+            return;
+        };
+        let (key, generation) = (page.key, page.generation);
+        match done {
+            Ok(true) => {
                 self.errors.remove(&key);
-                self.arrived = Some(Arrived { job, page });
+                self.arrived = Some(Arrived { job: page, tiles });
                 self.send(Input::PageReady { key, generation }, cx);
                 self.arrived = None;
             }
             // Cancelled: the engine knows, but a slot is free again.
-            Ok(None) => self.start_decodes(cx),
+            Ok(false) => self.start_decodes(cx),
             Err(error) => {
                 log::warn!("page {} of chapter {}: {error}", key.page, key.chapter);
                 self.errors.insert(key, error);
@@ -852,7 +939,10 @@ impl ReaderSession {
     }
 
     fn keep(&mut self, key: PageKey, generation: u32, tiles: &[u32]) {
-        let Some(Arrived { job, page }) = self
+        let Some(Arrived {
+            job,
+            tiles: decoded,
+        }) = self
             .arrived
             .take_if(|arrived| arrived.job.key == key && arrived.job.generation == generation)
         else {
@@ -864,17 +954,16 @@ impl ReaderSession {
             let old = std::mem::replace(held, HeldPage::of(&job));
             self.dropped.extend(old.into_images());
         }
-        let fitted = page.fitted;
         let mut top = 0;
-        for (index, (image, &rows)) in (0..).zip(page.tiles.into_iter().zip(&job.tile_heights)) {
+        for (index, (tile, &rows)) in (0..).zip(decoded.into_iter().zip(&job.tile_heights)) {
             if tiles.contains(&index) {
                 let old = held.tiles.insert(
                     index,
                     HeldTile {
-                        image,
+                        image: tile.image,
                         top,
                         rows,
-                        fitted,
+                        fitted: tile.fitted,
                     },
                 );
                 self.dropped.extend(old.map(|tile| tile.image));

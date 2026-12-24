@@ -411,8 +411,32 @@ of rows.
 
 **From file to screen.** One job per page: read, decode once, shrink once to the
 exact size on screen, cut into tiles. A page is never enlarged on the CPU; the GPU
-does that. A JPEG shown at its original size is decoded straight into its tiles.
-Animated pages keep moving.
+does that. Animated pages keep moving.
+
+A JPEG, WebP or PNG hands its tiles out while it is being decoded, and each is
+shown at once (`Input::TilesReady`). Pages of 800x15000 are common, and only this
+keeps their beginning from waiting for their end. A page that has to be shrunk is
+shrunk tile by tile, each from its own rows and the few around it that the filter
+reaches, so that the tiles meet without a seam. WebP is decoded by libwebp, which
+gives the same pixels as the decoder of the `image` crate in a third of the time.
+
+Two kinds of pages still come as a whole: AVIF, because dav1d has no rows to give
+before the picture is done, and progressive JPEG, whose first scan covers the
+whole page. The time until the tiles of an 800x14950 page are there, on the laptop
+below, in ms:
+
+| | First tile | Whole page | First tile, shrunk | Whole page, shrunk |
+| --- | --- | --- | --- | --- |
+| JPEG | 5 | 46 | 12 | 111 |
+| WebP | 11 | 140 | 17 | 193 |
+| PNG | 12 | 120 | 20 | 177 |
+| AVIF | 148 | 151 | 217 | 220 |
+| JPEG, progressive | 175 | 177 | 227 | 229 |
+
+**Jumps.** A jump (the page buttons, a page in the bar, the start or end of a
+chapter) usually leads to pages that still have to be decoded. What was on screen
+stays there until they are, for 300 ms at the most, so that no empty boxes flash
+up. Position, bar and progress are the new ones at once.
 
 **Which page next.** Visible pages first, then the nearest in the direction of
 scrolling, then those behind. There is never a second job for the same page.
@@ -447,8 +471,9 @@ sent them away and then moves by 8 px. Graphite also has
 - the keys W, S, [, ], P, L, X, F, H and ?, listed in a panel of their own. They
   are bound to the key context `Reader && Graphite`, so Soft does not have them.
 
-SIMD comes from the decode and resize libraries (zune-jpeg, fast_image_resize),
-which choose AVX2, SSE4.1 or NEON at run time; the app is not compiled for one of
+SIMD comes from the decode and resize libraries (zune-jpeg, libwebp,
+fast_image_resize), which choose AVX2, SSE4.1 or NEON at run time (libwebp uses
+SSE2 or NEON, which every processor of its kind has); the app is not compiled for one of
 them. Without it decoding takes 1.6 times and resizing 3 times as long.
 
 ## Memory

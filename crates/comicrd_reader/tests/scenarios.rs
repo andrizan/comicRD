@@ -924,6 +924,91 @@ fn what_scrolls_out_of_the_window_is_dropped() {
     assert!(reader.engine.stats().held_rows <= reader.engine.stats().cap_rows);
 }
 
+/// A chapter of pages as tall as 14,000 rows: 16 tiles each on this screen.
+fn very_tall_pages() -> Reader {
+    let pages = vec![PageMeta::sized(800, 14_000); 3];
+    Reader::open(series(7, 7, &pages, in_progress(0)), 7, VIEW, false)
+}
+
+#[test]
+fn a_tall_page_shows_its_tiles_as_they_get_decoded() {
+    let mut reader = very_tall_pages();
+    reader.take_jobs();
+    let key = PageKey {
+        chapter: 7,
+        page: 0,
+    };
+    let job = reader.flying[0].clone();
+    assert_eq!(job.key, key);
+    let report = |reader: &mut Reader, tiles| {
+        reader.send(Input::TilesReady {
+            key,
+            generation: job.generation,
+            tiles,
+        })
+    };
+    let kept = |tiles: &[u32]| {
+        [Command::Keep {
+            key,
+            generation: job.generation,
+            tiles: tiles.to_vec(),
+        }]
+    };
+
+    // Each one is shown as it comes, and only once.
+    assert_eq!(report(&mut reader, 1), kept(&[0]));
+    assert!(reader.engine.is_held(key.tile(0)));
+    assert_eq!(report(&mut reader, 1), []);
+    assert_eq!(report(&mut reader, 3), kept(&[1, 2]));
+    // The page is not asked for again meanwhile.
+    reader.take_jobs();
+    assert_eq!(reader.requests_of(key), 1);
+
+    // Down to its end: the beginning goes, and what comes in there is not
+    // wanted yet.
+    reader.scroll_to(13_000);
+    assert!(!reader.engine.is_held(key.tile(0)));
+    assert_eq!(report(&mut reader, 4), []);
+    // Back up again: the job still has the tiles that were let go.
+    reader.scroll_to(0);
+    assert_eq!(report(&mut reader, 5), kept(&[0, 1]));
+    reader.assert_store_matches();
+
+    reader.finish_one();
+    assert!(reader.flying.iter().all(|job| job.key != key));
+    assert!(reader.engine.is_held(key.tile(1)));
+    reader.assert_store_matches();
+    assert_eq!(reader.requests_of(key), 1);
+}
+
+#[test]
+fn tiles_of_a_cancelled_or_outdated_job_are_not_shown() {
+    let mut reader = very_tall_pages();
+    reader.take_jobs();
+    let job = reader.flying[0].clone();
+    let ready = |generation| Input::TilesReady {
+        key: job.key,
+        generation,
+        tiles: 1,
+    };
+    reader.send(Input::Jump(Target::Page(2)));
+    assert!(reader.cancelled.contains(&job.key));
+    assert_eq!(reader.send(ready(job.generation)), []);
+
+    // Zoomed: the first tiles would replace pictures that cover the page.
+    let mut reader = very_tall_pages();
+    reader.pump();
+    reader.send(Input::Viewport(ViewSpec { zoom: 0.8, ..VIEW }));
+    reader.take_jobs();
+    let job = reader.flying[0].clone();
+    assert_eq!(reader.send(ready(job.generation - 1)), []);
+    assert_eq!(reader.send(ready(job.generation)), []);
+    assert_eq!(reader.engine.stats().held_tiles, 0);
+    reader.pump();
+    assert!(reader.engine.stats().held_tiles > 0);
+    reader.assert_store_matches();
+}
+
 #[test]
 fn a_new_zoom_keeps_the_old_pictures_until_the_new_ones_land() {
     let pages = vec![PageMeta::sized(900, 900); 40];

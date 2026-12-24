@@ -1,6 +1,6 @@
 //! The page source of a chapter (its file list, or its open archive) is made
 //! once and shared; the pages themselves are never kept.
-use comicrd_core::{ComicRdCore, OpenChapterPayload, PagePixels, PagePixelsRequest};
+use comicrd_core::{ComicRdCore, OpenChapterPayload, PagePixelsRequest, TilePixels};
 use image::{ImageBuffer, Rgba};
 use std::fs;
 use std::path::Path;
@@ -45,7 +45,7 @@ fn create_png(path: &Path, width: u32, height: u32) {
         .expect("save png");
 }
 
-fn render(core: &ComicRdCore, chapter_id: i64) -> PagePixels {
+fn render(core: &ComicRdCore, chapter_id: i64) -> Vec<TilePixels> {
     let request = PagePixelsRequest {
         chapter_id,
         page_index: 0,
@@ -54,9 +54,13 @@ fn render(core: &ComicRdCore, chapter_id: i64) -> PagePixels {
         tile_heights: vec![40],
         contain: false,
     };
-    core.render_page_pixels(request, &AtomicBool::new(false))
-        .expect("render page")
-        .expect("not cancelled")
+    let mut tiles = Vec::new();
+    core.render_page_pixels(request, &AtomicBool::new(false), &mut |tile| {
+        tiles.push(tile);
+    })
+    .expect("render page")
+    .expect("not cancelled");
+    tiles
 }
 
 #[test]

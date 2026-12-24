@@ -37,7 +37,14 @@ pub enum Input {
     /// A chapter asked for with [`Command::LoadChapter`] could not be
     /// loaded.
     ChapterFailed { id: ChapterId },
-    /// A [`PageJob`] finished and has the page's tiles in hand.
+    /// A [`PageJob`] still at work has the first `tiles` tiles of its page in
+    /// hand.
+    TilesReady {
+        key: PageKey,
+        generation: u32,
+        tiles: u32,
+    },
+    /// A [`PageJob`] finished and has all of the page's tiles in hand.
     PageReady { key: PageKey, generation: u32 },
     /// A [`PageJob`] failed for good. Not for one that was cancelled.
     PageFailed { key: PageKey, generation: u32 },
@@ -100,9 +107,9 @@ pub enum Command {
     ChapterEntered { chapter: ChapterId },
     /// Stop this page's job if it is still running. Its result is refused.
     Cancel { key: PageKey },
-    /// Show these tiles of the job that just reported back and let go of
-    /// the others it made. Pictures of the page cut for an older generation
-    /// go as well.
+    /// Show these tiles of the job that just reported back. Once it has
+    /// finished, let go of the others it made; until then they may still be
+    /// asked for. Pictures of the page cut for an older generation go as well.
     Keep {
         key: PageKey,
         generation: u32,
@@ -245,6 +252,14 @@ impl Engine {
             }
             Input::ChapterLoaded(chapter) => self.chapter_loaded(chapter, &mut turn),
             Input::ChapterFailed { id } => self.chapter_failed(id, &mut turn),
+            Input::TilesReady {
+                key,
+                generation,
+                tiles,
+            } => {
+                self.schedule
+                    .tiles_ready(key, generation, tiles, &mut turn.out);
+            }
             Input::PageReady { key, generation } => {
                 self.schedule.page_ready(key, generation, &mut turn.out);
             }

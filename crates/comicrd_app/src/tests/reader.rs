@@ -1,6 +1,6 @@
 //! The reader from opening a chapter to closing it, and what is stored then.
 
-use comicrd_reader::ViewSpec;
+use comicrd_reader::{Target, ViewSpec};
 use gpui_kit::{Entity, TestAppContext};
 
 use super::support::{Library, chapter_id, stored, wait};
@@ -266,6 +266,60 @@ fn an_unreadable_chapter_is_kept_with_its_reason(cx: &mut TestAppContext) {
         assert_eq!(chapter.beyond(stop.end), None);
         assert!(session.stuck().is_none());
     });
+}
+
+/// A jump leads to pages that still have to be decoded. What was on screen
+/// stays until they are, so that no empty boxes flash up.
+#[gpui_kit::test]
+fn a_jump_shows_the_old_page_until_the_new_one_is_there(cx: &mut TestAppContext) {
+    let library = Library::new();
+    let comic = library.comic_of("Paper Ocean", &[("Chapter 1", 12)], (80, 120));
+    std::fs::write(
+        std::path::Path::new(&comic).join("Chapter 1/011.png"),
+        "not a picture",
+    )
+    .unwrap();
+    let core = library.open(cx);
+    let session = open(chapter_id(&core, &comic, "Chapter 1"), cx);
+    let shown = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let scene = session.read(cx).scene_now(0., cx);
+            let pictures: Vec<_> = scene.pictures.iter().map(|at| at.image.id).collect();
+            (pictures, scene.blanks.len())
+        })
+    };
+    let before = shown(cx);
+    assert!(!before.0.is_empty() && before.1 == 0);
+
+    session.update(cx, |session, cx| {
+        session.take_dropped();
+        session.go(Target::Page(6), cx);
+        assert_eq!(session.position().unwrap().page, 6);
+        assert_eq!(session.probe().covered, 0.);
+        // Still on screen, so not to be taken out of GPU memory yet.
+        assert!(session.take_dropped().is_empty());
+    });
+    assert_eq!(shown(cx), before);
+    cx.run_until_parked();
+    let after = shown(cx);
+    assert!(after.1 == 0 && after.0.iter().all(|id| !before.0.contains(id)));
+    session.update(cx, |session, _| {
+        assert_eq!(session.probe().covered, 720.);
+        assert!(!session.take_dropped().is_empty());
+    });
+
+    // Scrolling on does not wait for anything.
+    session.update(cx, |session, cx| {
+        session.go(Target::Page(0), cx);
+        session.scroll_by(10., cx);
+    });
+    assert_ne!(shown(cx), after);
+    cx.run_until_parked();
+
+    // A page that cannot be decoded says so.
+    session.update(cx, |session, cx| session.go(Target::Page(10), cx));
+    cx.run_until_parked();
+    assert_eq!(shown(cx).1, 1);
 }
 
 /// A GIF moves: other pictures of it are shown as time passes, in the box of

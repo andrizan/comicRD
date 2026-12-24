@@ -103,6 +103,7 @@ The library listing (`list_library_comics_raw`) uses the **filesystem** as its s
 - The chapter in the middle of the screen is the active one; title, page bar, marks and progress follow it at once. Entering the next chapter writes the previous one as read and the new one immediately, even if a fast scroll skipped its last page.
 - On close only the active chapter is written, exactly once. The chapter a session was opened at is not necessarily the one being read: writing that one on close once sent Continue back to a chapter read days earlier.
 - Closing changes the page first and never waits for a save or a decode.
+- Tiles are shown as they get decoded, never only once the page is done: pages of 15,000 rows are common, and decoding one as a whole showed as a grey box. A jump keeps the old pictures on screen until the new ones are there, for 300 ms at the most (`LINGER`).
 - There is one unlimited-scroll switch, for both directions. A neighbour that cannot be read is not retried by itself; the strip ends with a notice that says why, and a chapter opened by itself says the same. Reading never just stops.
 - The scrollbar spans only the chapter in view and behaves like a stock one: a click on the track scrolls a screen towards it, and pressing the thumb only grabs it. Moving the page to the pointer on press made it jump.
 - The Mark button shows an amber dot while some of its three toggles (page bookmark, chapter bookmark, favorite) are on, and is solid amber without the dot once all three are.

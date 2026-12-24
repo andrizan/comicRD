@@ -46,6 +46,49 @@ pub(crate) fn fir_resize(
     }
 }
 
+/// How many rows of the result the filter reaches past each side of a pixel.
+pub(crate) const REACH: f64 = 2.;
+
+/// Scales some rows of a page down, as [`fir_resize`] would as part of the
+/// whole page.
+///
+/// `rows` are packed 8-bit samples: of the page's `width`, with so many
+/// channels, the last of them alpha or not. What is scaled starts `top` rows
+/// into them and is `span` rows tall; the rows around it, as far as the filter
+/// reaches, count as well.
+pub(crate) fn shrink_rows(
+    rows: &[u8],
+    (width, channels, alpha): (u32, usize, bool),
+    (top, span): (f64, f64),
+    (new_width, new_height): (u32, u32),
+) -> Option<Vec<u8>> {
+    use fast_image_resize::images::{Image, ImageRef};
+    use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+
+    let pixel_type = match channels {
+        1 => PixelType::U8,
+        2 => PixelType::U8x2,
+        3 => PixelType::U8x3,
+        _ => PixelType::U8x4,
+    };
+    let height = u32::try_from(rows.len() / (width as usize * channels)).ok()?;
+    // At the end of a page the sum can come out a hair past the last row, and
+    // that is refused.
+    let span = if top + span > f64::from(height) {
+        (f64::from(height) - top).next_down()
+    } else {
+        span
+    };
+    let from = ImageRef::new(width, height, rows, pixel_type).ok()?;
+    let mut to = Image::new(new_width, new_height, pixel_type);
+    let options = ResizeOptions::new()
+        .resize_alg(ResizeAlg::Convolution(FilterType::CatmullRom))
+        .use_alpha(alpha)
+        .crop(0., top, f64::from(width), span);
+    Resizer::new().resize(&from, &mut to, &options).ok()?;
+    Some(to.into_vec())
+}
+
 /// A page at exactly the given size: with SIMD (AVX2 or SSE4.1, picked at run
 /// time) for 8-bit pages, with the image crate for the rest.
 pub(crate) fn scaled(page: &image::DynamicImage, width: u32, height: u32) -> image::DynamicImage {
@@ -76,6 +119,22 @@ pub(crate) fn contained_size(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The last rows end where the page does, whatever the numbers round to.
+    #[test]
+    fn the_end_of_a_page_shrinks_at_any_height() {
+        for own in (900..1500_u32).step_by(7) {
+            for new in (300..900_u32).step_by(11) {
+                let scale = f64::from(own) / f64::from(new);
+                let start = f64::from(new - 100) * scale;
+                let from = (start - REACH * scale - 1.).floor().max(0.);
+                let rows = vec![9_u8; own as usize - from as usize];
+                let shrunk =
+                    shrink_rows(&rows, (1, 1, false), (start - from, 100. * scale), (1, 100));
+                assert_eq!(shrunk, Some(vec![9; 100]), "{own} to {new}");
+            }
+        }
+    }
 
     #[test]
     fn fir_resize_matches_image_crate_within_tolerance() {

@@ -38,6 +38,13 @@ fast_image_resize = { version = "6.2.0", features = ["image"] }
 # The decoder `image` reads JPEG with, called directly where it can write a
 # page as BGRA straight into its tiles. Keep it on the version `image` uses.
 zune-jpeg = "0.5.17"
+# WebP pages: three times as fast as the decoder of `image`, and it hands out
+# rows before the page is done. Built from source, linked in. Its features
+# `sse41` and `avx2` would demand such a processor, so they stay off.
+libwebp-sys = "0.14.5"
+# The decoder `image` reads PNG with, called directly for the same reason. Keep
+# it on the version `image` uses.
+png = "0.18.1"
 
 [dev-dependencies]
 image = { version = "0.25.10", default-features = false, features = ["avif"] }

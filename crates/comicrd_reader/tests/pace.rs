@@ -29,37 +29,66 @@ struct Outcome {
     held_screens: f64,
 }
 
+/// How long decoding takes on one worker.
+#[derive(Clone, Copy)]
+enum Decode {
+    /// So many ms for a page, whose tiles are there when it is done.
+    Page(u64),
+    /// So many ms for a tile, each there as soon as it is done.
+    Tile(u64),
+}
+
+impl Decode {
+    /// How many tiles of a job started `ms` ago are there.
+    fn tiles(self, job: &PageJob, ms: u64) -> usize {
+        let all = job.tile_heights.len();
+        match self {
+            Self::Page(page) if ms < page => 0,
+            Self::Page(_) => all,
+            Self::Tile(tile) => all.min((ms / tile) as usize),
+        }
+    }
+}
+
 /// Scrolls down at `speed` rows a second for `seconds`, one event every
-/// 16 ms. A page takes `decode_ms` on one of `workers`.
-fn run(pages: &[PageMeta], speed: i64, seconds: u64, workers: usize, decode_ms: u64) -> Outcome {
+/// 16 ms, with pages being decoded on `workers`.
+fn run(pages: &[PageMeta], speed: i64, seconds: u64, workers: usize, decode: Decode) -> Outcome {
     let mut reader = Reader::open(series(1, 40, pages, None), 1, VIEW, true);
     reader.pump();
-    let mut running: Vec<(u64, PageJob)> = Vec::new();
+    // When each job started, and how many of its tiles it has reported.
+    let mut running: Vec<(u64, usize, PageJob)> = Vec::new();
     let (mut shown, mut blank, mut held) = (0_i64, 0_i64, 0_i64);
     let end = reader.now + seconds * 1000;
     while reader.now < end {
         reader.scroll_by(speed * 16 / 1000);
-        // Jobs whose time has come report back, oldest first.
-        running.sort_by_key(|(done, _)| *done);
-        while let Some((done, _)) = running.first()
-            && *done <= reader.now
-        {
-            let (_, job) = running.remove(0);
-            reader.flying.retain(|flying| flying.key != job.key);
-            reader.send(Input::PageReady {
-                key: job.key,
-                generation: job.generation,
-            });
-        }
+        // Jobs report what they have by now, oldest first.
+        running.retain_mut(|(started, reported, job)| {
+            let (key, generation) = (job.key, job.generation);
+            let tiles = decode.tiles(job, reader.now - *started);
+            if tiles == job.tile_heights.len() {
+                reader.flying.retain(|flying| flying.key != key);
+                reader.send(Input::PageReady { key, generation });
+                return false;
+            }
+            if tiles > *reported {
+                *reported = tiles;
+                reader.send(Input::TilesReady {
+                    key,
+                    generation,
+                    tiles: tiles as u32,
+                });
+            }
+            true
+        });
         // Cancelled jobs free their worker.
-        running.retain(|(_, job)| reader.flying.iter().any(|flying| flying.key == job.key));
+        running.retain(|(_, _, job)| reader.flying.iter().any(|flying| flying.key == job.key));
         while running.len() < workers {
             let Some(job) = reader.engine.next_job() else {
                 break;
             };
             reader.requested.push(job.clone());
             reader.flying.push_back(job.clone());
-            running.push((reader.now + decode_ms, job));
+            running.push((reader.now, 0, job));
         }
         reader
             .engine
@@ -110,7 +139,7 @@ fn up_to_a_fast_scroll_every_page_is_decoded_once_and_nothing_shows_blank() {
     // workers, 50 ms a page.
     for (name, pages) in [("tall", tall()), ("short", short())] {
         for speed in [1_500, 8_000, 15_000] {
-            let outcome = run(&pages, speed, 10, 4, 50);
+            let outcome = run(&pages, speed, 10, 4, Decode::Page(50));
             report(name, speed, &outcome);
             assert_eq!(outcome.decodes, 1.0, "{name} at {speed}");
             assert_eq!(outcome.blank, 0.0, "{name} at {speed}");
@@ -124,7 +153,7 @@ fn a_slower_machine_still_decodes_every_page_once() {
     // Two workers, 80 ms a page.
     for (name, pages) in [("tall", tall()), ("short", short())] {
         for speed in [1_500, 8_000, 15_000] {
-            let outcome = run(&pages, speed, 10, 2, 80);
+            let outcome = run(&pages, speed, 10, 2, Decode::Page(80));
             report(name, speed, &outcome);
             assert_eq!(outcome.decodes, 1.0, "{name} at {speed}");
             assert_eq!(outcome.blank, 0.0, "{name} at {speed}");
@@ -138,7 +167,7 @@ fn at_a_very_fast_scroll_the_screen_still_fills() {
     // cap leaves no room to take a tall page to its end, so some pages are
     // decoded a second time; what counts here is what shows.
     for (name, pages) in [("tall", tall()), ("short", short())] {
-        let outcome = run(&pages, 31_250, 10, 4, 50);
+        let outcome = run(&pages, 31_250, 10, 4, Decode::Page(50));
         report(name, 31_250, &outcome);
         assert!(outcome.blank < 0.01, "{name}: {:.4}", outcome.blank);
         assert!(outcome.decodes < 2.0, "{name}: {:.2}", outcome.decodes);
@@ -154,10 +183,22 @@ fn a_page_taller_than_the_cap_is_decoded_in_few_passes() {
     // every tile that comes into reach (which made it 6.5 decodes a page).
     let huge = vec![PageMeta::sized(800, 12_000); 12];
     for speed in [1_500, 8_000] {
-        let outcome = run(&huge, speed, 10, 4, 200);
+        let outcome = run(&huge, speed, 10, 4, Decode::Page(200));
         report("huge", speed, &outcome);
         assert!(outcome.decodes <= 3.0, "at {speed}: {:.2}", outcome.decodes);
         assert!(outcome.blank < 0.001, "at {speed}: {:.4}", outcome.blank);
+        assert!(outcome.held_screens <= 8.0);
+    }
+}
+
+#[test]
+fn a_very_tall_page_that_comes_tile_by_tile_never_shows_blank() {
+    // 800x15000, as chapters come nowadays: 17 tiles, 10 ms each.
+    let huge = vec![PageMeta::sized(800, 15_000); 12];
+    for speed in [1_500, 8_000, 15_000] {
+        let outcome = run(&huge, speed, 10, 4, Decode::Tile(10));
+        report("tiles", speed, &outcome);
+        assert_eq!(outcome.blank, 0.0, "at {speed}");
         assert!(outcome.held_screens <= 8.0);
     }
 }

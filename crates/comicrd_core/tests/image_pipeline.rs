@@ -1,4 +1,4 @@
-use comicrd_core::{ComicRdCore, OpenChapterPayload, PagePixels, PagePixelsRequest};
+use comicrd_core::{ComicRdCore, OpenChapterPayload, PagePixelsRequest, TilePixels};
 use image::{ImageBuffer, Rgba};
 use std::fs;
 use std::io::Write;
@@ -343,8 +343,30 @@ fn page_request(
     }
 }
 
+/// A page with all of its tiles, as the app has them once it is done.
+#[derive(Debug, PartialEq, Eq)]
+struct PagePixels {
+    width: u32,
+    height: u32,
+    tiles: Vec<TilePixels>,
+}
+
+fn try_render(
+    core: &ComicRdCore,
+    request: PagePixelsRequest,
+    cancel: &AtomicBool,
+) -> Result<Option<PagePixels>, String> {
+    let mut tiles = Vec::new();
+    let size = core.render_page_pixels(request, cancel, &mut |tile| tiles.push(tile))?;
+    Ok(size.map(|(width, height)| PagePixels {
+        width,
+        height,
+        tiles,
+    }))
+}
+
 fn render_pixels(core: &ComicRdCore, request: PagePixelsRequest) -> PagePixels {
-    core.render_page_pixels(request, &AtomicBool::new(false))
+    try_render(core, request, &AtomicBool::new(false))
         .expect("render page pixels")
         .expect("not cancelled")
 }
@@ -508,11 +530,8 @@ fn render_page_pixels_of_every_kind_of_jpeg_are_those_of_the_picture() {
 fn render_page_pixels_stops_when_cancelled() {
     let (_temp, core, chapter_id) = open_single_page("png", |path| create_png(path, 800, 400));
 
-    let cancelled = core
-        .render_page_pixels(
-            page_request(chapter_id, 400, 200, &[200]),
-            &AtomicBool::new(true),
-        )
+    let request = page_request(chapter_id, 400, 200, &[200]);
+    let cancelled = try_render(&core, request, &AtomicBool::new(true))
         .expect("a cancelled render is not an error");
     assert_eq!(cancelled, None);
 }
@@ -550,7 +569,7 @@ fn render_page_pixels_contain_keeps_the_shape_and_never_scales_up() {
 #[test]
 fn render_page_pixels_refuses_tiles_that_do_not_add_up() {
     let (_temp, core, chapter_id) = open_single_page("png", |path| create_png(path, 800, 400));
-    let render = |request| core.render_page_pixels(request, &AtomicBool::new(false));
+    let render = |request| try_render(&core, request, &AtomicBool::new(false));
 
     assert!(render(page_request(chapter_id, 400, 200, &[100, 99])).is_err());
     assert!(render(page_request(chapter_id, 400, 200, &[200, 0])).is_err());
@@ -580,11 +599,8 @@ fn render_page_pixels_fails_on_a_corrupt_page() {
         fs::write(path, b"not an image at all").expect("write corrupt page")
     });
 
-    let error = core
-        .render_page_pixels(
-            page_request(chapter_id, 400, 200, &[200]),
-            &AtomicBool::new(false),
-        )
+    let request = page_request(chapter_id, 400, 200, &[200]);
+    let error = try_render(&core, request, &AtomicBool::new(false))
         .expect_err("a corrupt page cannot be rendered");
     assert!(error.contains("failed decoding page"), "{error}");
 }
@@ -684,16 +700,13 @@ fn assert_mixed_archive_reads(file_name: &str, create: fn(&std::path::Path, &Arc
     assert_eq!((pages[1].width, pages[1].height), (Some(200), Some(80)));
     assert_eq!((pages[2].width, pages[2].height), (Some(120), Some(60)));
 
-    let rendered = core
-        .render_page_pixels(
-            PagePixelsRequest {
-                page_index: 1,
-                ..page_request(chapter_id, 200, 80, &[80])
-            },
-            &AtomicBool::new(false),
-        )
-        .expect("render page")
-        .expect("not cancelled");
+    let rendered = render_pixels(
+        &core,
+        PagePixelsRequest {
+            page_index: 1,
+            ..page_request(chapter_id, 200, 80, &[80])
+        },
+    );
     assert_eq!((rendered.width, rendered.height), (200, 80), "{file_name}");
 
     // Closing the chapter deletes its extracted session.

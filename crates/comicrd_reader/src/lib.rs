@@ -16,8 +16,9 @@
 //!   The engine moves the list only through [`Command::Relayout`] and
 //!   [`Command::ScrollTo`].
 //! - Whenever a decode worker is free, ask [`Engine::next_job`]. A job
-//!   decodes its page once and cuts every tile; [`Input::PageReady`] is
-//!   answered with which of them to keep.
+//!   decodes its page once and cuts every tile; [`Input::TilesReady`], as
+//!   they come, and [`Input::PageReady`] are answered with which of them to
+//!   keep.
 //! - Send [`Input::Tick`] when [`Engine::next_wake`] says so, so the engine
 //!   notices that scrolling stopped.
 //!

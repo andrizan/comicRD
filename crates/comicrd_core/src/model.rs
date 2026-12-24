@@ -210,18 +210,6 @@ pub struct PagePixelsRequest {
     pub contain: bool,
 }
 
-/// The pixels of a page, cut into tiles from top to bottom.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PagePixels {
-    /// The size of the pixels returned, which the tiles add up to: the size
-    /// asked for when the page was scaled down, else the picture's own
-    /// (with `contain`, its own shape fitted into the box).
-    pub width: u32,
-    pub height: u32,
-    /// As many as were asked for, each as tall as its share of `height`.
-    pub tiles: Vec<TilePixels>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LibrarySourceStatus {
     pub configured: bool,

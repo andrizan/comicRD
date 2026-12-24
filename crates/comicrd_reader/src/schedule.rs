@@ -1,11 +1,12 @@
 //! Which page pictures are held, which are on their way, and which page to
 //! fetch next.
 //!
-//! The unit of work is a page: one decode yields every tile of it. The
-//! engine therefore never has two jobs for one page at a time, and decides
-//! which tiles to keep when the job comes back, by what the window wants
-//! then. A page that scrolled further into the window while it was being
-//! decoded keeps the tiles that came into reach meanwhile.
+//! The unit of work is a page: one decode yields every tile of it, top to
+//! bottom. The engine therefore never has two jobs for one page at a time, and
+//! decides which tiles to keep as they come, by what the window wants then: a
+//! page many screens tall shows its beginning long before its end is decoded. A
+//! page that scrolled further into the window meanwhile keeps the tiles that
+//! came into reach.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,7 +18,7 @@ use crate::window::Plan;
 /// One page to decode and cut into tiles.
 ///
 /// The job should produce every tile of the page: which of them are kept is
-/// decided when it reports back ([`Command::Keep`]).
+/// decided as it reports them ([`Command::Keep`]).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PageJob {
     pub key: PageKey,
@@ -176,6 +177,42 @@ impl Schedule {
             contain: page_box.contain,
             keep,
         })
+    }
+
+    /// A job still at work has the first `tiles` tiles of its page. Says which
+    /// of them to show already: the ones the window wants now. About the others
+    /// there is nothing to say yet.
+    ///
+    /// While the page is shown through pictures of an older generation they
+    /// stay until the job is done: they cover all of it, the first tiles do not.
+    pub fn tiles_ready(
+        &mut self,
+        key: PageKey,
+        generation: u32,
+        tiles: u32,
+        out: &mut Vec<Command>,
+    ) {
+        let Some(state) = self
+            .pages
+            .get_mut(&key)
+            .filter(|state| generation == self.generation && state.flying && !state.stale)
+        else {
+            return;
+        };
+        let keep: Vec<u32> = self
+            .plan
+            .tiles_of(key)
+            .map(|(tile, _)| tile.tile)
+            .filter(|tile| *tile < tiles && !state.held.contains(tile))
+            .collect();
+        if !keep.is_empty() {
+            state.held.extend(keep.iter().copied());
+            out.push(Command::Keep {
+                key,
+                generation,
+                tiles: keep,
+            });
+        }
     }
 
     /// A job came back with the page's tiles. Says which of them to keep:

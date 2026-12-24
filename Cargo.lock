@@ -1214,7 +1214,9 @@ version = "1.6.1"
 dependencies = [
  "fast_image_resize",
  "image",
+ "libwebp-sys",
  "notify",
+ "png",
  "roxmltree",
  "rusqlite",
  "serde",
@@ -4338,6 +4340,17 @@ dependencies = [
  "pkg-config",
  "sqlite-wasm-rs",
  "vcpkg",
+]
+
+[[package]]
+name = "libwebp-sys"
+version = "0.14.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e9f5fb44f18054c7f3ceaab5c75ee33077edc79a25de3420eb8d7efda7b3de0e"
+dependencies = [
+ "cc",
+ "glob",
+ "pkg-config",
 ]
 
 [[package]]

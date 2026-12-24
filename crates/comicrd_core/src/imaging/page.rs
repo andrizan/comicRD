@@ -4,9 +4,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::ComicRdCore;
 use crate::archive::page_source::{PageCache, get_or_load_page_source, read_page_bytes};
-use crate::imaging::decode::{cut_bgra_tiles, jpeg_page_into_tiles};
+use crate::imaging::decode::{
+    cut_bgra_tiles, decode_page, jpeg_page_into_tiles, png_page_into_tiles, webp_page_into_tiles,
+};
 use crate::imaging::resize::{contained_size, scaled};
-use crate::model::{PagePixels, PagePixelsRequest};
+use crate::model::{PagePixelsRequest, TilePixels};
 use crate::reading::pages::chapter_source;
 
 impl ComicRdCore {
@@ -30,13 +32,19 @@ impl ComicRdCore {
     /// for: read once, decoded once and scaled down at most once, then cut,
     /// so the tiles meet without a seam. A picture that is not larger than
     /// asked for is returned as it is (see [`PagePixelsRequest`]). The caller
-    /// keeps the pictures: nothing is cached here. `cancel` is checked between
-    /// the steps; `Ok(None)` when it was set.
+    /// keeps the pictures: nothing is cached here.
+    ///
+    /// `tile_ready` is given the tiles, top to bottom, each as soon as it is
+    /// done: a page can be many screens tall, and its beginning is there long
+    /// before its end. The answer is the size of the page's pixels, which the
+    /// tiles add up to. `cancel` is checked between the steps; `Ok(None)` when
+    /// it was set.
     pub fn render_page_pixels(
         &self,
         request: PagePixelsRequest,
         cancel: &AtomicBool,
-    ) -> Result<Option<PagePixels>, String> {
+        tile_ready: &mut dyn FnMut(TilePixels),
+    ) -> Result<Option<(u32, u32)>, String> {
         // Short scoped lock for the DB row; IO, decode and resize run lock-free.
         let (source_path, source_type) = {
             let conn = self.db()?;
@@ -48,6 +56,7 @@ impl ComicRdCore {
             &source_type,
             &request,
             cancel,
+            tile_ready,
         )
     }
 
@@ -91,7 +100,8 @@ pub(crate) fn render_page_pixels_conn(
     source_type: &str,
     request: &PagePixelsRequest,
     cancel: &AtomicBool,
-) -> Result<Option<PagePixels>, String> {
+    tile_ready: &mut dyn FnMut(TilePixels),
+) -> Result<Option<(u32, u32)>, String> {
     check_page_pixels_request(request)?;
     let cancelled = || cancel.load(Ordering::Relaxed);
     if cancelled() {
@@ -102,12 +112,23 @@ pub(crate) fn render_page_pixels_conn(
     if cancelled() {
         return Ok(None);
     }
-    if let Some(page) = jpeg_page_into_tiles(&bytes, request) {
-        return Ok((!cancelled()).then_some(page));
+    let mut handed_out = 0;
+    let mut hand_out = |tile| {
+        handed_out += 1;
+        tile_ready(tile);
+        !cancelled()
+    };
+    let size = jpeg_page_into_tiles(&bytes, request, &mut hand_out)
+        .or_else(|| webp_page_into_tiles(&bytes, request, &mut hand_out))
+        .or_else(|| png_page_into_tiles(&bytes, request, &mut hand_out));
+    if cancelled() {
+        return Ok(None);
+    }
+    if size.is_some() {
+        return Ok(size);
     }
     let page = {
-        let decoded =
-            image::load_from_memory(&bytes).map_err(|e| format!("failed decoding page: {e}"))?;
+        let decoded = decode_page(&bytes)?;
         drop(bytes);
         let own = (decoded.width(), decoded.height());
         if own.0 == 0 || own.1 == 0 {
@@ -129,11 +150,12 @@ pub(crate) fn render_page_pixels_conn(
     }
     let (width, height) = (page.width(), page.height());
     let tile_heights = outgoing_tiles(request, height)?;
-    Ok(Some(PagePixels {
-        width,
-        height,
-        tiles: cut_bgra_tiles(&page, &tile_heights),
-    }))
+    // A damaged file can have given its first tiles already.
+    cut_bgra_tiles(&page, &tile_heights)
+        .into_iter()
+        .skip(handed_out)
+        .for_each(tile_ready);
+    Ok(Some((width, height)))
 }
 
 /// The size a picture of `own` size goes out at: scaled down to what was
