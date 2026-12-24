@@ -314,19 +314,7 @@ impl ChapterRow {
             .type_style(TypeStyle::new(14., 20., weight))
             .text_color(ink)
             .child(self.chapter.title.clone());
-        let mut content = Vec::with_capacity(5);
-        if current {
-            // Over the border, along the edge.
-            let edge = div()
-                .absolute()
-                .left(-ring())
-                .top(-ring())
-                .bottom(-ring())
-                .w(px(2.))
-                .rounded_l(radius::tile())
-                .bg(palette.primary);
-            content.push(edge.into_any_element());
-        }
+        let mut content = Vec::with_capacity(4);
         content.extend(
             self.selected
                 .map(|selected| Self::tick(selected, cx).into_any_element()),

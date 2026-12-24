@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use comicrd_ui::{
-    AppIcon, BrandMark, PaletteExt as _, Pressable, SoftIconButton, SpacedText, TypeStyle,
-    TypeStyled as _, motion, shadow, tokens::radius,
+    AppIcon, BrandMark, PaletteExt as _, Pressable, SoftIconButton, SpacedText, Style, TypeStyle,
+    TypeStyled as _, motion, shadow, style, tokens::radius,
 };
 use gpui_kit::{prelude::*, *};
 
@@ -196,7 +196,8 @@ impl Sidebar {
         base.w_full()
             .px(px(14.))
             .gap_3()
-            .when(item.selected, |this| {
+            // In Graphite the fill alone says which page is open.
+            .when(item.selected && style() == Style::Soft, |this| {
                 this.child(
                     div()
                         .absolute()
