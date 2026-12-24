@@ -24,7 +24,7 @@ Setiap tugas baru selesai bila:
 
 ## Posisi sekarang (24 Desember 2026)
 
-Selesai dan terverifikasi: 65 dari 73 tugas. Semua layar dan fitur 2.11 sudah
+Selesai dan terverifikasi: 66 dari 73 tugas. Semua layar dan fitur 2.11 sudah
 ada di app Rust, berjalan di atas core asli.
 
 - **Tes:** `xtask check` bersih, juga di PC Windows; di CI, tes Linux, Windows,
@@ -391,9 +391,9 @@ Butuh: G2.
   uninstall bersih. Skripnya sekarang menolak Inno Setup di bawah 7.1.1, dan CI
   mengunduh versi itu dari rilis resminya (hash diperiksa). Belum dicoba: installer
   dengan `AppId` asli di atas 2.x yang terpasang, dan bundle macOS di Mac.
-- [ ] **T7.3 (M) Alur rilis CI.** Build dan unggah artefak dengan nama yang sama
-  seperti sekarang. Sudah ditulis (`rust-app.yml`); baru terbukti pada tag
-  pra-rilis pertama (T7.7).
+- [x] **T7.3 (M) Alur rilis CI.** Build dan unggah artefak dengan nama yang sama
+  seperti sekarang. Terbukti pada `v3.0.0-beta.1`: terbit sebagai pra-rilis, tidak
+  masuk AUR, dan rilis terbaru tetap 2.11.2.
 - [x] **T7.4 (S) Ukuran app.** Ukur dengan profil `release`; kurangi fitur Kit
   yang tidak dipakai.
 
@@ -438,7 +438,12 @@ Butuh: G2.
   kode tidak lagi merujuk `docs/gpui`. Sisanya: catatan "belum dirilis" di README
   dihapus dan `docs/gpui` dihapus saat 3.0.0 dirilis (T7.8).
 - [ ] **T7.7 (S) Beta.** Rilis pra-rilis dan kumpulkan masalah. *Selesai jika:* G4
-  diputuskan.
+  diputuskan. `v3.0.0-beta.1` terbit 24 Desember 2026. Di Windows dipasang dengan
+  installer di atas 2.x: berkas Flutter terhapus, favorit dan pengaturan lama
+  terbawa, dan 66 dari 67 posisi baca juga. Dua bug ditemukan dan diperbaiki
+  di `v3.0.0-beta.2`: posisi baca gambar lepas yang pindah ke
+  chapter lain, dan jendela maksimal yang lupa keadaannya bila ditutup saat
+  layar penuh, diminimalkan, atau Windows dimatikan. Belum dicoba di Linux.
 - [ ] **T7.8 (S) Rilis 3.0.0.**
 - [x] **T7.9 (M) Lepas dari Flutter.** `app_flutter`, `comicrd_bridge`,
   konfigurasi FRB, skrip dan langkah CI-nya dihapus dari branch ini; `AGENTS.md`
