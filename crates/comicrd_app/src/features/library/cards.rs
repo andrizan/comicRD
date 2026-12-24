@@ -201,7 +201,7 @@ impl RenderOnce for GridCard {
             div()
                 .absolute()
                 .right_0p5()
-                .bottom(px(if card.has_progress() { 18. } else { 2. }))
+                .bottom(px(if card.begun { 18. } else { 2. }))
                 .child(shield(
                     "actions",
                     SoftMenu::new("card-menu", trigger)
@@ -210,7 +210,7 @@ impl RenderOnce for GridCard {
                         .items(menu_items(&card)),
                 ))
         });
-        let progress = card.has_progress().then(|| {
+        let progress = card.begun.then(|| {
             div().absolute().left_3().right_3().bottom_3().child(
                 SoftProgressBar::new(card.progress())
                     .height(px(5.))
@@ -354,7 +354,7 @@ impl RenderOnce for RowCard {
         let Self { card, wide } = self;
         let cover = row_cover(&card.path, window, cx);
         let (text, palette) = (cx.strings(), *cx.palette());
-        let share = if card.has_progress() {
+        let share = if card.begun {
             div()
                 .type_style(TypeStyle::new(14., 20., FontWeight::EXTRA_BOLD))
                 .text_color(palette.secondary_foreground)
@@ -375,7 +375,7 @@ impl RenderOnce for RowCard {
                     .items_baseline()
                     .justify_between()
                     .child(share)
-                    .when(card.has_progress(), |this| {
+                    .when(card.begun, |this| {
                         this.child(
                             div()
                                 .type_style(TypeStyle::SMALL)

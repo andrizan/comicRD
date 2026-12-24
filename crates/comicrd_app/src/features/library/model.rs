@@ -171,8 +171,10 @@ pub struct Card {
     pub title: String,
     pub path: String,
     pub chapters: usize,
-    /// Chapters read or begun.
-    pub touched: usize,
+    /// Finished chapters.
+    pub read: usize,
+    /// Whether any chapter was opened, finished or not.
+    pub begun: bool,
     pub modified: i64,
     pub size: i64,
     pub favorite: bool,
@@ -188,8 +190,8 @@ impl Card {
             title: comic.title.clone(),
             path: comic.source_path.clone(),
             chapters,
-            touched: (count(comic.read_chapter_count) + count(comic.in_progress_chapter_count))
-                .min(chapters),
+            read: count(comic.read_chapter_count).min(chapters),
+            begun: !is_unread(comic),
             modified: comic.date_modified,
             size: comic.size_bytes,
             favorite: favorites.contains(&comic.source_path),
@@ -212,7 +214,8 @@ impl Card {
                 title: favorite.comic_title.clone(),
                 path: favorite.comic_source_path.clone(),
                 chapters: 0,
-                touched: 0,
+                read: 0,
+                begun: false,
                 modified: 0,
                 size: 0,
                 favorite: true,
@@ -221,16 +224,12 @@ impl Card {
         }
     }
 
-    pub fn has_progress(&self) -> bool {
-        self.touched > 0
-    }
-
-    /// Share of the chapters read or begun, 0 to 1.
+    /// Share of the chapters that are finished, 0 to 1.
     pub fn progress(&self) -> f32 {
         if self.chapters == 0 {
             0.
         } else {
-            self.touched as f32 / self.chapters as f32
+            self.read as f32 / self.chapters as f32
         }
     }
 
@@ -242,8 +241,8 @@ impl Card {
     pub fn summary(&self, text: &Strings) -> String {
         if self.chapters == 0 {
             text.unread.to_string()
-        } else if self.has_progress() {
-            (text.chapters_read_template)(self.touched, self.chapters)
+        } else if self.begun {
+            (text.chapters_read_template)(self.read, self.chapters)
         } else {
             (text.chapters_count_template)(self.chapters)
         }
@@ -397,13 +396,18 @@ mod tests {
     }
 
     #[test]
-    fn a_card_counts_begun_chapters_as_progress_and_never_past_the_end() {
+    fn a_card_counts_the_finished_chapters_and_never_past_the_end() {
         let none = HashSet::new();
-        let card = Card::of_comic(&comic("A", 30, 25, 1), &none, None);
-        assert_eq!((card.touched, card.percent()), (26, 87));
+        let card = Card::of_comic(&comic("A", 30, 26, 1), &none, None);
+        assert_eq!((card.read, card.percent()), (26, 87));
         assert_eq!(card.summary(&EN), "26 of 30 chapters");
-        let over = Card::of_comic(&comic("B", 3, 3, 2), &none, None);
+        let over = Card::of_comic(&comic("B", 3, 4, 0), &none, None);
         assert_eq!(over.progress(), 1.);
+        // The first chapter is open: that is not one finished, but not the
+        // same as never begun either.
+        let begun = Card::of_comic(&comic("E", 22, 0, 1), &none, None);
+        assert_eq!((begun.begun, begun.percent()), (true, 0));
+        assert_eq!(begun.summary(&EN), "0 of 22 chapters");
         let fresh = Card::of_comic(&comic("C", 18, 0, 0), &none, None);
         assert_eq!(fresh.summary(&EN), "18 chapters");
         let unknown = Card::of_comic(&comic("D", 0, 0, 0), &none, None);

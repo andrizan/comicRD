@@ -384,10 +384,7 @@ pub fn progress_card(store: &Entity<ComicStore>, width: f32, cx: &App) -> impl I
                 .mt(px(10.))
                 .type_style(TypeStyle::CAPTION)
                 .text_color(palette.muted_foreground)
-                .child((text.chapters_done_template)(
-                    stats.touched(),
-                    stats.chapters,
-                )),
+                .child((text.chapters_done_template)(stats.read, stats.chapters)),
         );
     let last = div().min_w_0().child(label(text.last_read)).child(
         div()

@@ -18,9 +18,8 @@ pub enum ChapterTab {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
     pub chapters: usize,
+    /// Finished ones; a chapter that was only begun does not count.
     pub read: usize,
-    /// Begun but not finished.
-    pub reading: usize,
     pub size: i64,
 }
 
@@ -29,17 +28,8 @@ impl Stats {
         Self {
             chapters: chapters.len(),
             read: chapters.iter().filter(|chapter| chapter.is_read).count(),
-            reading: chapters
-                .iter()
-                .filter(|chapter| is_being_read(chapter))
-                .count(),
             size: chapters.iter().map(|chapter| chapter.size_bytes).sum(),
         }
-    }
-
-    /// Chapters read or begun.
-    pub fn touched(&self) -> usize {
-        self.read + self.reading
     }
 
     /// 0 to 1.
@@ -47,7 +37,7 @@ impl Stats {
         if self.chapters == 0 {
             0.
         } else {
-            self.touched() as f32 / self.chapters as f32
+            self.read as f32 / self.chapters as f32
         }
     }
 }
@@ -189,10 +179,13 @@ mod tests {
     }
 
     #[test]
-    fn stats_count_begun_chapters_apart_from_finished_ones() {
-        let stats = Stats::of(&comic());
-        assert_eq!((stats.read, stats.reading, stats.touched()), (1, 1, 2));
-        assert_eq!((stats.size, stats.progress()), (20, 0.5));
+    fn stats_count_the_finished_chapters() {
+        // One is finished, another one begun.
+        let chapters = comic();
+        assert!(chapters.iter().any(is_being_read));
+        let stats = Stats::of(&chapters);
+        assert_eq!((stats.read, stats.chapters), (1, 4));
+        assert_eq!((stats.size, stats.progress()), (20, 0.25));
         assert_eq!(Stats::default().progress(), 0.);
     }
 

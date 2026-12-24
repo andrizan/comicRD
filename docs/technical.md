@@ -305,6 +305,9 @@ every such image as a chapter, one that also held the pages of the folders besid
 it. It is removed when the comic is scanned or its page is visited, and the place
 and the marked pages in it move to the chapters they belong to.
 
+**Read counts** on the library's cards and the comic's page are of finished
+chapters. One that was only begun makes the comic "Reading", nothing more.
+
 **Chapters** are sorted naturally by their name without the extension: `06.5`
 comes after `06` and before `07`, `10` after `9`, whatever the archive type.
 
