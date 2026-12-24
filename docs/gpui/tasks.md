@@ -24,7 +24,7 @@ Setiap tugas baru selesai bila:
 
 ## Posisi sekarang (24 Desember 2026)
 
-Selesai dan terverifikasi: 62 dari 73 tugas. Semua layar dan fitur 2.11 sudah
+Selesai dan terverifikasi: 64 dari 73 tugas. Semua layar dan fitur 2.11 sudah
 ada di app Rust, berjalan di atas core asli.
 
 - **Tes:** `xtask check` bersih, juga di PC Windows; di CI, tes Linux dan
@@ -40,8 +40,7 @@ ada di app Rust, berjalan di atas core asli.
 
 Yang tersisa untuk G3:
 
-- Sisa T7.5 yang perlu dilihat orang: skala 100% dan 150%, layar penuh, dan
-  notifikasi rilis baru.
+- Sisa T7.5 yang perlu dilihat orang: layar penuh dan notifikasi rilis baru.
 - Perbaikan yang muncul dari uji Windows belum dicoba di Linux (tes dan bench).
 - Tes macOS di CI (T0.4). Paket untuk ketiga OS sudah jadi dan tes Linux dan
   Windows lulus. Di macOS satu tes core gagal pada `f22bba5`: tes itu bergantung
@@ -319,12 +318,17 @@ API publiknya tetap memakai path lengkap, jadi app tidak perlu berubah.
   dengan komik yang foldernya hilang lewat nama dan ukuran file bab; bila cocok
   kuat, datanya dipindahkan. *Selesai jika:* tes ganti nama memindahkan progres,
   bookmark, dan favorit; komik berbeda dengan nama bab serupa tidak tertukar.
-- [ ] **TC.4 (S) Core: pengawas pustaka tidak menahan jalur tulis.** Di Linux,
+- [x] **TC.4 (S) Core: pengawas pustaka tidak menahan jalur tulis.** Di Linux,
   menyalakan pengawas berarti menelusuri semua folder komik. Saat app dibuka itu
   sudah berjalan di latar, tetapi mengganti folder pustaka atau mengimpor backup
   masih menunggunya di jalur tulis: daftar baru muncul terlambat, dan progres
   yang disimpan saat itu ikut antre. *Selesai jika:* `set_setting` dan impor
   kembali sebelum penelusuran selesai, dan tes pengawas tetap lulus.
+
+  Hasil (24 Desember 2026): pengawas baru dinyalakan di thread sendiri. Isi folder
+  dicatat sebelum dan dibandingkan sesudahnya, jadi komik yang datang atau hilang
+  di sela itu tetap dilaporkan, dan pengawas yang terlambat menyala tidak
+  menggantikan yang lebih baru.
 
 ## Fase 5: reader lengkap
 
@@ -421,8 +425,10 @@ Butuh: G2.
   - Pengaturan menghitung judul dari database, jadi komik yang belum pernah
     dibuka tidak terhitung. Sekarang dari isi folder.
 
-  Belum diperiksa: skala 100% dan 150%, layar penuh, notifikasi rilis baru, dan
-  macOS.
+  Skala 100%, 125%, dan 150% juga digambar di memori untuk pustaka, halaman komik,
+  dan reader di kedua gaya: ukuran, garis, dan teksnya benar.
+
+  Belum diperiksa: layar penuh, notifikasi rilis baru, dan macOS.
 - [ ] **T7.6 (M) Dokumen dan situs.** `README.md`, `docs/technical.md`,
   tangkapan layar, teks situs dua bahasa. Semua isi teknis dan hasil benchmark
   yang perlu bertahan pindah ke `docs/technical.md`, lalu `docs/gpui` dihapus.

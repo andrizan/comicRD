@@ -47,7 +47,7 @@ The library listing (`list_library_comics_raw`) uses the **filesystem** as its s
 
 - A cached chapter discovery is reused only while the comic folder's modified time still matches, and for at most 60 s. The Refresh button clears the caches and lists again.
 - A modified time less than 1 s old, or in the future, is never trusted and never stored: the kernel stamps it from a coarse clock, so a second change in the same tick keeps the same time (git's racily clean rule).
-- `watch_library` watches the library folder recursively. A burst is reported after 0.8 s of quiet, at the latest every 3 s, clears the listing cache and the changed comics' chapter discovery, and says what changed. The watch moves when `library_source_input` changes. Network shares and some FUSE mounts send no events, so the Refresh button stays.
+- `watch_library` watches the library folder recursively. A burst is reported after 0.8 s of quiet, at the latest every 3 s, clears the listing cache and the changed comics' chapter discovery, and says what changed. The watch moves when `library_source_input` changes, on a thread of its own: starting it walks the whole library on Linux, and neither a setting nor an import may wait for that. Network shares and some FUSE mounts send no events, so the Refresh button stays.
 
 ### ComicInfo.xml
 

@@ -38,7 +38,7 @@ use crate::db::schema::run_migrations;
 use crate::imaging::thumbnail::ThumbnailCache;
 use crate::library::listing::LibraryListCache;
 use crate::library::scan::LibraryScanState;
-use crate::library::watch::LibraryWatch;
+use crate::library::watch::WatchState;
 
 pub struct ComicRdCore {
     db_path: PathBuf,
@@ -51,10 +51,8 @@ pub struct ComicRdCore {
     library_list_cache: Arc<Mutex<Option<LibraryListCache>>>,
     chapter_discovery_cache: Arc<Mutex<HashMap<String, ChapterDiscoveryCache>>>,
     cancel_token: AtomicBool,
-    /// Who hears about library changes, and the watch reporting them; the
-    /// watch is started again whenever the library folder changes.
-    library_change_callback: Mutex<Option<LibraryChangeCallback>>,
-    library_watch: Mutex<Option<LibraryWatch>>,
+    // Shared with the thread that starts a watch.
+    library_watch: Arc<Mutex<WatchState>>,
     /// What the change from absolute paths to keys did, when this opening of
     /// the database was the one to make it.
     key_migration: Option<KeyMigrationReport>,
@@ -92,8 +90,7 @@ impl ComicRdCore {
             library_list_cache: Arc::new(Mutex::new(None)),
             chapter_discovery_cache: Arc::new(Mutex::new(HashMap::new())),
             cancel_token: AtomicBool::new(false),
-            library_change_callback: Mutex::new(None),
-            library_watch: Mutex::new(None),
+            library_watch: Arc::default(),
             key_migration,
         })
     }

@@ -7,14 +7,15 @@
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::ComicRdCore;
+use crate::library::library_entries;
 use crate::settings::get_library_source_setting;
 
 /// What changed under the library folder since the last report.
@@ -43,55 +44,137 @@ pub(crate) struct LibraryWatch {
     _watcher: RecommendedWatcher,
 }
 
+/// Who hears about library changes, and the watch reporting them; the watch
+/// is started again whenever the library folder changes.
+#[derive(Default)]
+pub(crate) struct WatchState {
+    on_change: Option<LibraryChangeCallback>,
+    watch: Option<LibraryWatch>,
+    /// How many watches were asked for. One that took long to start must not
+    /// replace a later one.
+    asked: u64,
+}
+
+/// A watch that is still to be started, which takes as long as walking the
+/// whole library on Linux.
+struct WatchStart {
+    number: u64,
+    root: PathBuf,
+    /// What the folder held when the watch was asked for.
+    entries: Vec<PathBuf>,
+    on_change: LibraryChangeCallback,
+    state: Arc<Mutex<WatchState>>,
+}
+
 impl ComicRdCore {
     /// Reports changes under the library folder to `on_change` (on a
     /// background thread) until the core is dropped, following the folder
     /// when the setting changes. Caches the changes affect are cleared
     /// before `on_change` runs.
+    ///
+    /// Returns once the watch is up; see [`WatchStart`] for how long that
+    /// takes.
     pub fn watch_library(&self, on_change: LibraryChangeCallback) -> Result<(), String> {
-        *self
-            .library_change_callback
+        self.library_watch
             .lock()
-            .map_err(|_| "watch lock poisoned".to_string())? = Some(on_change);
-        self.restart_library_watch()
+            .map_err(|_| "watch lock poisoned".to_string())?
+            .on_change = Some(on_change);
+        self.next_watch()?.map_or(Ok(()), WatchStart::run)
     }
 
+    /// Moves the watch to the library folder now in the settings, without
+    /// waiting for it: whoever changed the folder has a list to show and
+    /// progress to save meanwhile.
     pub(crate) fn restart_library_watch(&self) -> Result<(), String> {
-        let mut watch = self
+        let Some(start) = self.next_watch()? else {
+            return Ok(());
+        };
+        thread::Builder::new()
+            .name("library-watch-start".to_string())
+            // A folder that cannot be watched is not an error: Refresh works.
+            .spawn(move || start.run().ok())
+            .map(drop)
+            .map_err(|e| format!("failed starting library watcher thread: {e}"))
+    }
+
+    /// Stops the watch there is and prepares the next one, if anyone listens
+    /// and there is a folder.
+    fn next_watch(&self) -> Result<Option<WatchStart>, String> {
+        // Held while the folder is read, so that the last one to ask is also
+        // the one with the latest folder.
+        let mut state = self
             .library_watch
             .lock()
             .map_err(|_| "watch lock poisoned".to_string())?;
-        *watch = None;
-        let Some(on_change) = self
-            .library_change_callback
-            .lock()
-            .map_err(|_| "watch lock poisoned".to_string())?
-            .clone()
-        else {
-            return Ok(());
+        state.watch = None;
+        state.asked += 1;
+        let Some(report) = state.on_change.clone() else {
+            return Ok(None);
         };
         let root = {
             let conn = self.db()?;
             get_library_source_setting(&conn).unwrap_or_default()
         };
         if root.is_empty() || !Path::new(&root).is_dir() {
-            return Ok(());
+            return Ok(None);
         }
+        let root = PathBuf::from(root);
         let library_list_cache = Arc::clone(&self.library_list_cache);
         let chapter_discovery_cache = Arc::clone(&self.chapter_discovery_cache);
-        *watch = Some(start_library_watch(Path::new(&root), move |change| {
-            if let Ok(mut cache) = library_list_cache.lock() {
-                *cache = None;
-            }
-            if let Ok(mut cache) = chapter_discovery_cache.lock() {
-                for comic in &change.comic_paths {
-                    cache.remove(comic);
+        Ok(Some(WatchStart {
+            number: state.asked,
+            entries: library_entries(&root),
+            root,
+            on_change: Arc::new(move |change| {
+                if let Ok(mut cache) = library_list_cache.lock() {
+                    *cache = None;
                 }
+                if let Ok(mut cache) = chapter_discovery_cache.lock() {
+                    for comic in &change.comic_paths {
+                        cache.remove(comic);
+                    }
+                }
+                report(change);
+            }),
+            state: Arc::clone(&self.library_watch),
+        }))
+    }
+}
+
+impl WatchStart {
+    fn run(self) -> Result<(), String> {
+        let on_change = Arc::clone(&self.on_change);
+        let watch = start_library_watch(&self.root, move |change| on_change(change))?;
+        {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| "watch lock poisoned".to_string())?;
+            if state.asked != self.number {
+                // The folder changed again while this one was starting.
+                return Ok(());
             }
-            on_change(change);
-        })?);
+            state.watch = Some(watch);
+        }
+        // What came or went before the watch was up sent no event.
+        let now = library_entries(&self.root);
+        let missed = summarize_changes(
+            std::slice::from_ref(&self.root),
+            only_in(&self.entries, &now).chain(only_in(&now, &self.entries)),
+        );
+        if missed.listing_changed {
+            (self.on_change)(missed);
+        }
         Ok(())
     }
+}
+
+/// What is in `these` and not in `those`, both sorted.
+fn only_in(these: &[PathBuf], those: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
+    these
+        .iter()
+        .filter(|path| those.binary_search(path).is_err())
+        .cloned()
 }
 
 /// Starts watching `root` recursively. `on_change` runs on a background
@@ -199,7 +282,76 @@ pub(crate) fn summarize_changes(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::sync::mpsc::Receiver;
+
     use super::*;
+
+    /// A core whose library is `folder`, and what its watch reports. The watch
+    /// itself is left to the test.
+    fn core_of(data: &Path, folder: &Path) -> (ComicRdCore, Receiver<LibraryChange>) {
+        let core = ComicRdCore::open(data).expect("open core");
+        point_at(&core, folder);
+        let (sender, changes) = channel();
+        core.library_watch.lock().unwrap().on_change = Some(Arc::new(move |change| {
+            let _ = sender.send(change);
+        }));
+        (core, changes)
+    }
+
+    fn point_at(core: &ComicRdCore, folder: &Path) {
+        let folder = serde_json::to_string(folder).expect("a path");
+        core.set_setting("library_source_input", &folder)
+            .expect("set library source");
+    }
+
+    #[test]
+    fn what_changed_while_the_watch_was_starting_is_reported() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let library = temp.path().join("library");
+        fs::create_dir_all(library.join("Gone")).expect("a comic");
+        let (core, changes) = core_of(&temp.path().join("data"), &library);
+
+        let start = core.next_watch().expect("a watch").expect("a folder");
+        fs::remove_dir(library.join("Gone")).expect("remove");
+        fs::create_dir(library.join("New")).expect("a comic");
+        start.run().expect("the watch starts");
+        let path = |name: &str| library.join(name).to_string_lossy().to_string();
+        assert_eq!(
+            changes.try_recv(),
+            Ok(LibraryChange {
+                listing_changed: true,
+                comic_paths: vec![path("Gone"), path("New")],
+            })
+        );
+
+        // Nothing changed: nothing to say.
+        let start = core.next_watch().expect("a watch").expect("a folder");
+        start.run().expect("the watch starts");
+        assert!(changes.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_watch_that_started_late_does_not_replace_the_one_after_it() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let (first, second) = (temp.path().join("first"), temp.path().join("second"));
+        fs::create_dir_all(&first).expect("first library");
+        fs::create_dir_all(&second).expect("second library");
+        let (core, changes) = core_of(&temp.path().join("data"), &first);
+
+        let late = core.next_watch().expect("a watch").expect("a folder");
+        point_at(&core, &second);
+        fs::create_dir(first.join("Unseen")).expect("a comic");
+        late.run().expect("the watch starts");
+        fs::create_dir(second.join("Seen")).expect("a comic");
+        let change = changes
+            .recv_timeout(Duration::from_secs(10))
+            .expect("a change");
+        assert_eq!(
+            change.comic_paths,
+            vec![second.join("Seen").to_string_lossy().to_string()]
+        );
+    }
 
     #[test]
     fn summarize_groups_paths_by_comic_and_flags_listing_changes() {

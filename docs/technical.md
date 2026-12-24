@@ -288,7 +288,12 @@ discovers its chapters on demand. A comic that is an archive is one chapter.
 **The library folder is watched** (`notify`). A burst of changes is reported after
 0.8 s of quiet, at the latest every 3 s, and the pages concerned reload. Network
 shares and some FUSE mounts send no events, which is what the Refresh button is
-for. A comic's chapter list is reused only while the folder's modified time still
+for. On Linux starting the watch means walking every folder, so when the library
+folder changes or a backup is imported it starts in the background, and nothing
+waits for it. The entries of the folder are noted before and compared after, so a
+comic that came or went meanwhile is reported too.
+
+A comic's chapter list is reused only while the folder's modified time still
 matches, for at most 60 s. A modified time younger than 1 s is never trusted: a
 second change in the same clock tick would not show.
 
