@@ -127,6 +127,17 @@ impl Backend {
         self.read(cx, move |core| core.list_library_comics_raw(by, dir))
     }
 
+    /// The listing of the last time, if there is one: shown until the disk has
+    /// answered.
+    pub fn last_library_comics(
+        &self,
+        by: SortBy,
+        dir: SortDir,
+        cx: &App,
+    ) -> Reply<Option<Vec<RawComic>>> {
+        self.read(cx, move |core| core.last_library_comics(by, dir))
+    }
+
     /// Makes `folder` the library. An empty one only forgets the current.
     /// Go through `ServicesExt::set_library_folder`, which also updates the
     /// settings in use.

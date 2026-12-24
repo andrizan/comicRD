@@ -439,3 +439,103 @@ fn size_bytes_preserved_after_rescan() {
         .expect("list after second scan");
     assert_eq!(after_second[0].size_bytes, 2048 + 4096);
 }
+
+fn list_names(core: &ComicRdCore) -> Vec<String> {
+    core.list_library_comics_raw(SortBy::Name, SortDir::Asc)
+        .expect("listing")
+        .into_iter()
+        .map(|comic| comic.title)
+        .collect()
+}
+
+fn choose_library(core: &ComicRdCore, library: &std::path::Path) {
+    core.set_setting(
+        "library_source_input",
+        &serde_json::to_string(library).unwrap(),
+    )
+    .expect("set library source");
+}
+
+/// What the next start shows while the disk is still being read.
+#[test]
+fn the_last_listing_needs_no_disk_and_has_todays_progress() {
+    let temp = tempdir().expect("tempdir");
+    let app_data = temp.path().join("app-data");
+    let library = temp.path().join("library");
+    let comic = library.join("Vol. 1 Extra");
+    let chapter = comic.join("Chapter 1");
+    fs::create_dir_all(&chapter).expect("chapter");
+    fs::write(chapter.join("001.png"), b"").expect("page");
+    fs::write(library.join("Zed.Comic.cbz"), vec![0u8; 64]).expect("cbz");
+    fs::write(library.join("notes.txt"), b"not a comic").expect("notes");
+
+    let core = ComicRdCore::open(&app_data).expect("open core");
+    let last = |core: &ComicRdCore, dir| {
+        core.last_library_comics(SortBy::Name, dir)
+            .expect("last listing")
+    };
+    assert_eq!(last(&core, SortDir::Asc), None, "no library yet");
+    choose_library(&core, &library);
+    assert_eq!(last(&core, SortDir::Asc), None, "never listed");
+
+    assert_eq!(list_names(&core), ["Vol. 1 Extra", "Zed.Comic"]);
+    let chapter_id = core
+        .open_chapter_for_reading(OpenChapterPayload {
+            comic_source_path: comic.to_string_lossy().to_string(),
+            chapter_source_path: chapter.to_string_lossy().to_string(),
+        })
+        .expect("open chapter");
+    core.save_progress(SaveProgressPayload {
+        chapter_id,
+        last_page: 1,
+        total_pages: 1,
+        is_read: true,
+    })
+    .expect("save progress");
+    let listed = core
+        .list_library_comics_raw(SortBy::Name, SortDir::Asc)
+        .expect("listing");
+    drop(core);
+
+    // The next start, with the disk not even there.
+    fs::rename(&library, temp.path().join("elsewhere")).expect("move the library away");
+    let core = ComicRdCore::open(&app_data).expect("open core again");
+    let mut shown = last(&core, SortDir::Asc).expect("the listing of the last time");
+    assert_eq!(shown, listed);
+    assert_eq!(shown[0].read_chapter_count, 1);
+    assert_eq!(shown[1].size_bytes, 64);
+    shown.reverse();
+    assert_eq!(last(&core, SortDir::Desc), Some(shown));
+}
+
+#[test]
+fn the_last_listing_is_that_of_the_library_in_use() {
+    let temp = tempdir().expect("tempdir");
+    let app_data = temp.path().join("app-data");
+    let (first, second) = (temp.path().join("first"), temp.path().join("second"));
+    fs::create_dir_all(first.join("Comic A")).expect("comic a");
+    fs::create_dir_all(second.join("Comic B")).expect("comic b");
+    let core = ComicRdCore::open(&app_data).expect("open core");
+    let last = || {
+        core.last_library_comics(SortBy::Name, SortDir::Asc)
+            .expect("last listing")
+            .map(|comics| comics.into_iter().map(|c| c.title).collect::<Vec<_>>())
+    };
+    choose_library(&core, &first);
+    assert_eq!(list_names(&core), ["Comic A"]);
+    choose_library(&core, &second);
+    assert_eq!(last(), None);
+    assert_eq!(list_names(&core), ["Comic B"]);
+    assert_eq!(last(), Some(vec!["Comic B".to_string()]));
+
+    // It follows the disk, and a damaged file is only a missing one.
+    fs::create_dir_all(second.join("Comic C")).expect("comic c");
+    core.purge_caches();
+    assert_eq!(list_names(&core).len(), 2);
+    assert_eq!(last().map(|comics| comics.len()), Some(2));
+    fs::write(app_data.join("library-list.json"), b"{\"library_path\":").expect("damage it");
+    assert_eq!(last(), None);
+    core.purge_caches();
+    assert_eq!(list_names(&core).len(), 2);
+    assert_eq!(last().map(|comics| comics.len()), Some(2));
+}

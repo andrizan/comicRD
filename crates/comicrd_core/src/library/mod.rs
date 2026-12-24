@@ -1,5 +1,6 @@
 //! The library folder in use, and the folders used before.
 
+pub(crate) mod last_listing;
 pub(crate) mod listing;
 pub(crate) mod scan;
 pub(crate) mod source;

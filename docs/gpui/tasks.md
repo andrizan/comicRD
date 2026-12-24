@@ -24,7 +24,7 @@ Setiap tugas baru selesai bila:
 
 ## Posisi sekarang (24 Desember 2026)
 
-Selesai dan terverifikasi: 68 dari 73 tugas. Semua layar dan fitur 2.11 sudah
+Selesai dan terverifikasi: 69 dari 73 tugas. Semua layar dan fitur 2.11 sudah
 ada di app Rust, berjalan di atas core asli.
 
 - **Tes:** `xtask check` bersih, juga di PC Windows; di CI, tes Linux, Windows,
@@ -192,10 +192,13 @@ Butuh: Fase 1.
 - [x] **T2.7 (S) Perubahan di disk.** Pengawas pustaka ke event, tombol Segarkan,
   status scan di sidebar. *Selesai jika:* tes dari `library_watch_test.dart`
   terwakili.
-- [ ] **T2.8 (S, opsional) Daftar terakhir untuk mulai cepat.** Simpan daftar
+- [x] **T2.8 (S, opsional) Daftar terakhir untuk mulai cepat.** Simpan daftar
   pustaka terakhir dan tampilkan sebelum disk selesai dibaca. Dikerjakan hanya
   bila terukur lebih cepat saat HDD dingin. Terukur 24 Desember 2026: membaca
-  daftar pustaka dari HDD dingin 2,2 detik, dari cache 8 ms.
+  daftar pustaka dari HDD dingin 2,2 detik, dari cache 8 ms. Hasil: daftar
+  terakhir disimpan di `library-list.json` di folder data dan siap dalam ±45 ms
+  tanpa menyentuh disk pustaka, lengkap dengan progres terbaru. Sekalian
+  dibetulkan: database tidak lagi terkunci selama disk pustaka dibaca.
 - [x] **T2.9 (S) Perbandingan desain.** Tangkapan layar Pustaka berdampingan
   dengan tangkapan layar versi Flutter yang sudah ada di `docs/screenshots`, tema
   terang dan gelap, ditambah daftar perbedaannya

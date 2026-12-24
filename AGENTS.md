@@ -37,6 +37,7 @@ The library listing (`list_library_comics_raw`) uses the **filesystem** as its s
 - Other loose images are "Chapter 1", stored under the comic's own key with the type `images` (`LOOSE_PAGES`): only what lies in the folder itself, because the folders beside it are chapters of their own. Never list the pages of a comic's folder as a "folder". A row that 2.x stored that way is read that way until `settle_loose_pages` (scan, visit, opening) moves its progress and page marks to the chapters they belong to; it also removes the row once there are no loose pages.
 - Chapter counts and read progress come from the database only for comics it already knows; others show `0/0/0`.
 - The entries are cached for 30 seconds, for one library folder. The counts are not: they are read from the database for every listing. Whatever changes the entries or invalidates what is known about them must clear that cache: a scan, an imported backup, Optimize, a change seen by the library watch, the Refresh button.
+- The last listing is also kept in `library-list.json` next to the database, and the page shows it at the start until the disk has answered (`last_library_comics`): a hard disk that was just switched on takes seconds. It is a stopgap, never a source: it is not used once there has been an answer, and nothing else may read it.
 
 ### Database
 

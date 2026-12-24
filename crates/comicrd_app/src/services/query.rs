@@ -54,6 +54,17 @@ impl<T: 'static> Query<T> {
         self.value = Some(value);
     }
 
+    /// Shows `value` until the running request answers. Once there has been an
+    /// answer it is too late: what was loaded is never replaced by this.
+    /// Returns whether it is shown.
+    pub fn show_meanwhile(&mut self, value: T) -> bool {
+        let shown = self.is_first_load();
+        if shown {
+            self.value = Some(value);
+        }
+        shown
+    }
+
     /// Loads the query `field` of the store from `reply` and notifies the
     /// store when it arrives. `then` runs after a successful load.
     pub fn load<S: 'static>(
@@ -136,6 +147,23 @@ mod tests {
             assert_eq!(store.number.value(), Some(&2));
             assert_eq!(store.loads, 1);
             assert!(!store.number.is_loading());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_stopgap_is_shown_until_the_answer_and_never_after_it(cx: &mut TestAppContext) {
+        let store = cx.new(|_| Store::default());
+        ask(&store, 100, Ok(2), cx);
+        store.update(cx, |store, _| {
+            assert!(store.number.show_meanwhile(1));
+            assert_eq!(store.number.value(), Some(&1));
+            assert!(store.number.is_loading(), "the request goes on");
+        });
+        wait(200, cx);
+        store.update(cx, |store, _| {
+            assert_eq!(store.number.value(), Some(&2));
+            assert!(!store.number.show_meanwhile(1));
+            assert_eq!(store.number.value(), Some(&2));
         });
     }
 

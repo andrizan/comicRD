@@ -53,6 +53,7 @@ impl LibraryStore {
             this.subscriptions
                 .push(events.subscribe(cx, Self::on_event));
             this.reload(cx);
+            this.show_last_listing(cx);
             this
         })
     }
@@ -211,6 +212,28 @@ impl LibraryStore {
                 },
             );
         }
+    }
+
+    /// Fills the page with the listing of the last time until the disk has
+    /// answered: a hard disk that was just switched on takes seconds.
+    fn show_last_listing(&self, cx: &mut Context<Self>) {
+        let (by, dir) = cx.prefs().library_sort;
+        let last = cx.backend().last_library_comics(by, dir, cx);
+        let last = cx
+            .background_executor()
+            .spawn(async move { last.await.map(|last| last.map(Comics::new)) });
+        cx.spawn(async move |this, cx| {
+            let Ok(Some(comics)) = last.await else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                if this.comics.show_meanwhile(comics) {
+                    this.refilter(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Lists the comics once the folder is known to be readable.

@@ -111,7 +111,7 @@ cargo run -p xtask -- shot --out library.png --title ComicRD -- target/debug/com
 - Data lives in the folder 2.x used: `%APPDATA%\Andrizan\ComicRD` (Windows),
   `com.andrizan.comicrd` under `$XDG_DATA_HOME` or `~/.local/share` (Linux) and
   under `~/Library/Application Support` (macOS). It holds the database, covers,
-  extracted archives and logs. A version that ends in `-dev` uses
+  the last library listing, extracted archives and logs. A version that ends in `-dev` uses
   `comicrd-gpui-prototype` instead, so that trying it never changes the database
   of an installed 2.x (`platform/paths.rs`).
 
@@ -174,7 +174,7 @@ src/
 ├── lib.rs           # ComicRdCore: opening it, and what the modules share
 ├── model.rs         # the types it hands out
 ├── db/              # schema, keys, the change from absolute paths to keys
-├── library/         # listing, scan, source, watch
+├── library/         # listing (and the last one), scan, source, watch
 ├── comic/           # chapters, ComicInfo.xml, renames, resume, marking
 ├── reading/         # page lists, progress, history, bookmarks, favorites
 ├── archive/         # folder, zip, rar, 7z, tar, extraction sessions, natural sort
@@ -282,6 +282,12 @@ the reader leaves nothing behind.
 one level deep: every folder or archive in it is one comic. Subfolders are never
 opened for it. The entries are cached for 30 seconds or until a change on disk is
 noticed.
+
+The last listing is also kept in `library-list.json` next to the database. When
+the app starts, the page shows it, with the progress of now, until the disk has
+answered: a large library on a hard disk that was just switched on takes about
+two seconds to list. The file is written only when the listing changed and may be
+deleted at any time.
 
 **The database keeps what was learned and read**: chapters, progress, bookmarks,
 favorites, history, settings. A comic that was never scanned or opened is listed

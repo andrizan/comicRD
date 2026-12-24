@@ -36,6 +36,7 @@ use crate::db::key_migration::migrate_to_keys;
 use crate::db::open_database_file;
 use crate::db::schema::run_migrations;
 use crate::imaging::thumbnail::ThumbnailCache;
+use crate::library::last_listing;
 use crate::library::listing::LibraryListCache;
 use crate::library::scan::LibraryScanState;
 use crate::library::watch::WatchState;
@@ -43,6 +44,7 @@ use crate::library::watch::WatchState;
 pub struct ComicRdCore {
     db_path: PathBuf,
     thumbnail_dir: PathBuf,
+    last_listing_file: PathBuf,
     conn: Mutex<Connection>,
     page_cache: PageCache,
     thumbnail_cache: ThumbnailCache,
@@ -83,6 +85,7 @@ impl ComicRdCore {
         Ok(Self {
             db_path,
             thumbnail_dir,
+            last_listing_file: app_data_dir.join(last_listing::FILE),
             conn: Mutex::new(conn),
             page_cache: PageCache::with_session_base(session_base),
             thumbnail_cache: ThumbnailCache::default(),

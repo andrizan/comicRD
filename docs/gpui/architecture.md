@@ -481,7 +481,7 @@ bila hasil ukurnya tidak lebih baik, pilihan itu dibuang.
 | 14 | Kisi sampul | baris seragam tervirtualisasi; sampul diminta saat terlihat, LRU berbatas byte | O(yang terlihat) | pola bawaan GPUI |
 | 15 | Menyimpan progres | digabung di jalur tulis, dikosongkan saat tutup | 1 tulis kecil | terbukti sebagian |
 | 16 | Perubahan di disk | pengawas di core -> event -> muat ulang, data lama tetap tampil | — | sudah ada di core |
-| 17 | Mulai cepat | jendela dulu, data menyusul; opsional: simpan daftar terakhir | — | opsional |
+| 17 | Mulai cepat | jendela dulu, data menyusul; daftar pustaka terakhir tampil sampai disk menjawab | 1 berkas kecil | sudah ada (T2.8); daftar dari HDD dingin 2,2 detik |
 | 18 | SIMD (AVX2, SSE4.1, NEON) | dipilih saat berjalan oleh pustaka decode dan resize; tidak ada AVX wajib saat kompilasi | — | terukur aktif: tanpa SIMD decode 1,6 kali dan resize 3 kali lebih lama |
 
 Catatan untuk nomor 9: sekarang `get_chapter_pages` membuka arsip dan membaca

@@ -8,8 +8,9 @@ use crate::settings::get_library_source_setting;
 
 impl ComicRdCore {
     pub fn check_library_source(&self) -> Result<LibrarySourceStatus, String> {
-        let conn = self.db()?;
-        let path = get_library_source_setting(&conn).unwrap_or_default();
+        // The database is free again before the disk is asked: one that sleeps
+        // takes seconds to answer.
+        let path = get_library_source_setting(&*self.db()?).unwrap_or_default();
         Ok(library_source_status_for(&path))
     }
 }

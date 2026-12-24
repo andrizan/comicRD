@@ -1,9 +1,11 @@
 //! The library page's state over a real library.
 
+use std::{cell::RefCell, rc::Rc};
+
 use comicrd_core::SaveProgressPayload;
 use gpui_kit::{Entity, TestAppContext};
 
-use super::support::{Library, chapter_id};
+use super::support::{self, Library, chapter_id};
 use crate::{
     features::library::store::LibraryStore,
     prefs::{LibraryFilter, LibraryTab},
@@ -132,6 +134,47 @@ fn a_change_on_disk_lists_again(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(titles(&store, cx).len(), 4);
+}
+
+/// The listing of the last time is there first, and the disk has the last word.
+#[gpui_kit::test]
+fn the_last_listing_is_shown_until_the_disk_answers(cx: &mut TestAppContext) {
+    let library = shelf();
+    let core = library.core();
+    core.list_library_comics_raw(SortBy::Name, SortDir::Asc)
+        .expect("the listing of the last time");
+    core.purge_caches();
+    std::fs::remove_dir_all(library.folder().join("Paper Ocean")).expect("a comic goes");
+    library.comic("A New One", &[("Chapter 1", 1)]);
+    support::start(&core, cx);
+
+    let store = cx.update(LibraryStore::new);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let _watching = cx.update(|cx| {
+        let seen = Rc::clone(&seen);
+        cx.observe(&store, move |store, cx| {
+            let store = store.read(cx);
+            let titles: Vec<_> = store
+                .shown()
+                .iter()
+                .filter_map(|&at| store.comics().value()?.get(at))
+                .map(|comic| comic.title.clone())
+                .collect();
+            let mut seen = seen.borrow_mut();
+            if !titles.is_empty() && seen.last() != Some(&titles) {
+                seen.push(titles);
+            }
+        })
+    });
+    cx.run_until_parked();
+    let now = ["A New One", "City Beneath the Rain", "Twilight Keeper"];
+    assert_eq!(titles(&store, cx), now);
+    let seen = seen.borrow();
+    assert_eq!(seen.last().expect("a listing"), &now);
+    assert_eq!(
+        seen.first().expect("a listing"),
+        &["City Beneath the Rain", "Paper Ocean", "Twilight Keeper"]
+    );
 }
 
 #[gpui_kit::test]

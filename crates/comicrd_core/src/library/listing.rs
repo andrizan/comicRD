@@ -1,25 +1,66 @@
 //! The library page: what is in the folder, with what is stored about it.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
 
 use crate::ComicRdCore;
-use crate::archive::{chapter_size_bytes, is_archive, source_type_for_path};
-use crate::comic::chapters::comic_title_for_path;
+use crate::archive::{is_archive, source_type_for_path};
 use crate::comic::info::load_genres;
 use crate::db::file_modified_ts;
 use crate::db::keys::{Key, LibraryRoot};
-use crate::library::{library_entries, library_root};
+use crate::library::{last_listing, library_entries, library_root};
 use crate::model::{RawComic, SortBy, SortDir};
 
 pub(crate) struct LibraryListCache {
     library_path: String,
-    entries: Arc<Vec<PathBuf>>,
+    entries: Arc<Vec<ListedEntry>>,
     updated_at: Instant,
+}
+
+/// What the disk says about one comic of the library.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ListedEntry {
+    /// The name in the library folder.
+    name: String,
+    /// "folder", or the kind of archive.
+    source_type: String,
+    date_modified: i64,
+    /// Of an archive. How large a folder is only the database knows.
+    size_bytes: i64,
+}
+
+impl ListedEntry {
+    /// `None` for what is not a comic.
+    fn read(entry: &Path) -> Option<Self> {
+        let meta = fs::metadata(entry).ok()?;
+        if !meta.is_dir() && !(meta.is_file() && is_archive(entry)) {
+            return None;
+        }
+        Some(Self {
+            name: entry.file_name()?.to_string_lossy().into_owned(),
+            source_type: source_type_for_path(entry),
+            date_modified: file_modified_ts(entry),
+            size_bytes: if meta.is_dir() { 0 } else { meta.len() as i64 },
+        })
+    }
+
+    fn is_folder(&self) -> bool {
+        self.source_type == "folder"
+    }
+
+    fn title(&self) -> String {
+        let stem = Path::new(&self.name).file_stem();
+        match stem.and_then(|stem| stem.to_str()) {
+            Some(stem) if !self.is_folder() => stem.to_string(),
+            _ => self.name.clone(),
+        }
+    }
 }
 
 impl ComicRdCore {
@@ -51,7 +92,13 @@ impl ComicRdCore {
                 None => true,
             };
             if needs_refresh {
-                let shared = Arc::new(library_entries(base));
+                let shared: Arc<Vec<_>> = Arc::new(
+                    library_entries(base)
+                        .iter()
+                        .filter_map(|entry| ListedEntry::read(entry))
+                        .collect(),
+                );
+                last_listing::store(&self.last_listing_file, library_path, &shared);
                 *cache_guard = Some(LibraryListCache {
                     library_path: library_path.to_string(),
                     entries: Arc::clone(&shared),
@@ -63,31 +110,29 @@ impl ComicRdCore {
             }
         };
 
-        let mut comics = {
-            let conn = self.db()?;
-            let mut comics = Vec::new();
-            comics_from_fs_entries(&conn, &root, &entries, &mut comics)?;
-            comics
+        // Everything about the disk is known by now: a cold hard disk takes
+        // seconds, and nothing else could use the database meanwhile.
+        let comics = comics_from_entries(&*self.db()?, &root, &entries)?;
+        Ok(sorted(comics, sort_by, sort_dir))
+    }
+
+    /// The listing of the last time, with today's progress and without
+    /// touching the disk the library is on: something to show until
+    /// [`Self::list_library_comics_raw`] has read it. `None` when there is
+    /// none for the library in use.
+    pub fn last_library_comics(
+        &self,
+        sort_by: SortBy,
+        sort_dir: SortDir,
+    ) -> Result<Option<Vec<RawComic>>, String> {
+        let Ok(root) = library_root(&*self.db()?) else {
+            return Ok(None);
         };
-        let direction = |ord: std::cmp::Ordering| match sort_dir {
-            SortDir::Desc => ord.reverse(),
-            SortDir::Asc => ord,
+        let Some(entries) = last_listing::load(&self.last_listing_file, root.as_str()) else {
+            return Ok(None);
         };
-        match sort_by {
-            SortBy::FolderDate => {
-                comics.sort_by(|a, b| direction(a.date_modified.cmp(&b.date_modified)));
-            }
-            SortBy::Name => {
-                // Lowercase each title once instead of twice per comparison.
-                let mut keyed: Vec<(String, RawComic)> = comics
-                    .into_iter()
-                    .map(|comic| (comic.title.to_lowercase(), comic))
-                    .collect();
-                keyed.sort_by(|a, b| direction(a.0.cmp(&b.0)));
-                comics = keyed.into_iter().map(|(_, comic)| comic).collect();
-            }
-        }
-        Ok(comics)
+        let comics = comics_from_entries(&*self.db()?, &root, &entries)?;
+        Ok(Some(sorted(comics, sort_by, sort_dir)))
     }
 
     pub(crate) fn clear_library_list_cache(&self) {
@@ -97,35 +142,53 @@ impl ComicRdCore {
     }
 }
 
-pub(crate) fn comics_from_fs_entries(
+fn sorted(mut comics: Vec<RawComic>, sort_by: SortBy, sort_dir: SortDir) -> Vec<RawComic> {
+    let direction = |ord: std::cmp::Ordering| match sort_dir {
+        SortDir::Desc => ord.reverse(),
+        SortDir::Asc => ord,
+    };
+    match sort_by {
+        SortBy::FolderDate => {
+            comics.sort_by(|a, b| direction(a.date_modified.cmp(&b.date_modified)));
+            comics
+        }
+        SortBy::Name => {
+            // Lowercase each title once instead of twice per comparison.
+            let mut keyed: Vec<(String, RawComic)> = comics
+                .into_iter()
+                .map(|comic| (comic.title.to_lowercase(), comic))
+                .collect();
+            keyed.sort_by(|a, b| direction(a.0.cmp(&b.0)));
+            keyed.into_iter().map(|(_, comic)| comic).collect()
+        }
+    }
+}
+
+/// Adds what the database knows about each entry. No file access in here: the
+/// database is held.
+fn comics_from_entries(
     conn: &Connection,
     root: &LibraryRoot,
-    entries: &[PathBuf],
-    comics: &mut Vec<RawComic>,
-) -> Result<(), String> {
-    comics.reserve(entries.len());
-
+    entries: &[ListedEntry],
+) -> Result<Vec<RawComic>, String> {
+    let base = Path::new(root.as_str());
     let mut listed = Vec::with_capacity(entries.len());
     let mut folder_keys = Vec::new();
     let mut archive_keys = Vec::new();
     let mut all_comic_keys = Vec::with_capacity(entries.len());
     for entry in entries {
-        let is_folder = entry.is_dir();
-        if !is_folder && !(entry.is_file() && is_archive(entry)) {
-            continue;
-        }
-        let source_path = entry.to_string_lossy().to_string();
+        let source_path = base.join(&entry.name).to_string_lossy().to_string();
         // Never none: an entry is the library folder with a name added.
         let Some(key) = root.key_of(&source_path) else {
             continue;
         };
-        if is_folder {
+        if entry.is_folder() {
             folder_keys.push(key.clone());
         } else {
             archive_keys.push(key.clone());
         }
         all_comic_keys.push(key.clone());
-        listed.push((entry, source_path, key, is_folder));
+        listed.push((entry, source_path, key));
     }
 
     let folder_counts = batch_comic_counts_from_db(conn, &folder_keys)?;
@@ -133,49 +196,28 @@ pub(crate) fn comics_from_fs_entries(
     let comic_sizes = batch_comic_size_from_db(conn, &all_comic_keys)?;
     let mut comic_genres = load_genres(conn, &all_comic_keys)?;
 
-    let mut folder_idx = 0usize;
-    let mut archive_idx = 0usize;
-    for (entry, source_path, key, is_folder) in listed {
-        let genres = comic_genres.remove(&key).unwrap_or_default();
-        if is_folder {
-            let (chapter_count, read_chapter_count, in_progress_chapter_count) =
-                folder_counts.get(folder_idx).copied().unwrap_or((0, 0, 0));
-            folder_idx += 1;
-            let size_bytes = comic_sizes.get(&key).copied().unwrap_or(0);
-            comics.push(RawComic {
-                title: comic_title_for_path(entry),
-                source_path,
-                source_type: "folder".to_string(),
-                date_modified: file_modified_ts(entry),
-                chapter_count,
-                read_chapter_count,
-                in_progress_chapter_count,
-                size_bytes,
-                genres,
-            });
+    let mut folder_counts = folder_counts.into_iter();
+    let mut archive_progress = archive_progress.into_iter();
+    let comics = listed.into_iter().map(|(entry, source_path, key)| {
+        let (chapter_count, read_chapter_count, in_progress_chapter_count) = if entry.is_folder() {
+            folder_counts.next().unwrap_or_default()
         } else {
-            let source_type = source_type_for_path(entry);
-            let (read_chapter_count, in_progress_chapter_count) =
-                archive_progress.get(archive_idx).copied().unwrap_or((0, 0));
-            archive_idx += 1;
-            let size_bytes = comic_sizes
-                .get(&key)
-                .copied()
-                .unwrap_or_else(|| chapter_size_bytes(entry, &source_type));
-            comics.push(RawComic {
-                title: comic_title_for_path(entry),
-                source_path,
-                source_type,
-                date_modified: file_modified_ts(entry),
-                chapter_count: 1,
-                read_chapter_count,
-                in_progress_chapter_count,
-                size_bytes,
-                genres,
-            });
+            let (read, in_progress) = archive_progress.next().unwrap_or_default();
+            (1, read, in_progress)
+        };
+        RawComic {
+            title: entry.title(),
+            source_path,
+            source_type: entry.source_type.clone(),
+            date_modified: entry.date_modified,
+            chapter_count,
+            read_chapter_count,
+            in_progress_chapter_count,
+            size_bytes: comic_sizes.get(&key).copied().unwrap_or(entry.size_bytes),
+            genres: comic_genres.remove(&key).unwrap_or_default(),
         }
-    }
-    Ok(())
+    });
+    Ok(comics.collect())
 }
 
 fn batch_comic_counts_from_db(
