@@ -210,24 +210,35 @@ fn first_page_bytes(source_path: &str, source_type: &str) -> Result<Vec<u8>, Str
     }
 }
 
-/// Resize a decoded image so it fits inside `max_width` x `max_height` while
-/// preserving aspect ratio. If the image is already smaller than both bounds,
-/// it is returned without upscaling.
-fn fit_thumbnail(img: &DynamicImage, max_width: u32, max_height: u32) -> DynamicImage {
-    let (orig_w, orig_h) = (img.width(), img.height());
-    let scale_x = max_width as f32 / orig_w as f32;
-    let scale_y = max_height as f32 / orig_h as f32;
-    let scale = scale_x.min(scale_y).min(1.0);
+/// `img` cut to the shape of `max_width` x `max_height`, scaled down to that
+/// size and never up. A page that is too tall keeps its top, where a webtoon
+/// begins; one that is too wide keeps its middle. With covers at 2:3, that top
+/// is as long as one ordinary page, which is 1.42 to 1.5 times as high as wide.
+///
+/// A card fills itself with the cover and hides what sticks out. Fitting the
+/// whole page into the box instead left the first page of a webtoon, 720 x
+/// 5360, only 40 pixels wide, and the card stretched those.
+fn fill_thumbnail(img: &DynamicImage, max_width: u32, max_height: u32) -> DynamicImage {
+    let (orig_w, orig_h) = (u64::from(img.width()), u64::from(img.height()));
+    let (box_w, box_h) = (u64::from(max_width.max(1)), u64::from(max_height.max(1)));
+    let (crop_w, crop_h) = if orig_w * box_h > orig_h * box_w {
+        ((orig_h * box_w / box_h).max(1), orig_h)
+    } else {
+        (orig_w, (orig_w * box_h / box_w).max(1))
+    };
+    // Neither side is larger than the image's own, so they fit a u32.
+    let (crop_w, crop_h) = (crop_w as u32, crop_h as u32);
+    let cut = img.crop_imm((img.width() - crop_w) / 2, 0, crop_w, crop_h);
 
-    if scale >= 1.0 {
-        return img.clone();
+    let new_w = crop_w.min(max_width.max(1));
+    let new_h = crop_h.min(max_height.max(1));
+    if (new_w, new_h) == (crop_w, crop_h) {
+        return cut;
     }
-
-    let new_w = ((orig_w as f32 * scale).round() as u32).max(1);
-    let new_h = ((orig_h as f32 * scale).round() as u32).max(1);
     // SIMD fast path shared with the reader (5x cheaper than the image
     // crate); exotic pixel types (16-bit) keep the image-crate fallback.
-    fir_resize(img, new_w, new_h).unwrap_or_else(|| img.resize(new_w, new_h, FilterType::Triangle))
+    fir_resize(&cut, new_w, new_h)
+        .unwrap_or_else(|| cut.resize_exact(new_w, new_h, FilterType::Triangle))
 }
 
 /// Generate a JPEG thumbnail for a comic source.
@@ -246,7 +257,7 @@ pub(crate) fn generate_thumbnail_bytes(
     }
     let img = image::load_from_memory(&cover_bytes)
         .map_err(|e| format!("failed decoding cover image: {e}"))?;
-    let thumbnail = fit_thumbnail(&img, max_width, max_height);
+    let thumbnail = fill_thumbnail(&img, max_width, max_height);
 
     let rgb = thumbnail.to_rgb8();
     let mut output = Vec::new();
@@ -270,9 +281,11 @@ fn fnv1a_64(data: &str) -> u64 {
     hash
 }
 
+/// The `c` (cropped) keeps covers written before they were cut to shape from
+/// being served; those go when the cache is trimmed.
 fn disk_cache_filename(source_path: &str, max_width: u32, max_height: u32) -> String {
     format!(
-        "{}x{}-{:016x}.jpg",
+        "{}x{}c-{:016x}.jpg",
         max_width,
         max_height,
         fnv1a_64(source_path)
@@ -417,40 +430,81 @@ mod tests {
     }
 
     #[test]
-    fn fit_thumbnail_preserves_aspect_ratio() {
-        let img = DynamicImage::new_rgb8(400, 200);
-        let thumb = fit_thumbnail(&img, 100, 100);
-        assert_eq!(thumb.width(), 100);
-        assert_eq!(thumb.height(), 50);
+    fn fill_thumbnail_is_as_large_as_the_box_whatever_the_page_looks_like() {
+        // A webtoon's first page, a spread, a square and an ordinary cover.
+        for (width, height) in [(720, 5360), (1200, 576), (1080, 1080), (850, 1277)] {
+            let img = DynamicImage::new_rgb8(width, height);
+            let thumb = fill_thumbnail(&img, 200, 300);
+            assert_eq!(
+                (thumb.width(), thumb.height()),
+                (200, 300),
+                "{width}x{height}"
+            );
+        }
     }
 
     #[test]
-    fn fit_thumbnail_does_not_upscale() {
+    fn fill_thumbnail_shows_the_top_of_a_tall_page_and_the_middle_of_a_wide_one() {
+        let red = image::Rgb([255u8, 0, 0]);
+        let blue = image::Rgb([0u8, 0, 255]);
+        let tall = image::ImageBuffer::from_fn(100, 900, |_, y| {
+            if y < 200 { red } else { blue }
+        });
+        let wide = image::ImageBuffer::from_fn(900, 100, |x, _| {
+            if (300..600).contains(&x) { red } else { blue }
+        });
+        for img in [tall, wide] {
+            let thumb = fill_thumbnail(&DynamicImage::ImageRgb8(img), 50, 50).to_rgb8();
+            assert!(thumb.pixels().all(|pixel| *pixel == red));
+        }
+    }
+
+    #[test]
+    fn fill_thumbnail_keeps_the_proportions() {
+        // A square of 400 pixels at the top, centred, on a tall page and on a
+        // wide one. It has to come out as a square, not squeezed or stretched.
+        for (width, height, side) in [(800, 5360, 100), (1200, 600, 200)] {
+            let left = (width - 400) / 2;
+            let img = image::ImageBuffer::from_fn(width, height, |x, y| {
+                let inside = (left..left + 400).contains(&x) && y < 400;
+                image::Rgb([if inside { 255u8 } else { 0 }; 3])
+            });
+            let thumb = fill_thumbnail(&DynamicImage::ImageRgb8(img), 200, 300).to_rgb8();
+            let bright = |x, y| thumb.get_pixel(x, y).0[0] > 127;
+            let across = (0..200).filter(|x| bright(*x, 10)).count();
+            let down = (0..300).filter(|y| bright(100, *y)).count();
+            assert_eq!((across, down), (side, side), "{width}x{height}");
+        }
+    }
+
+    #[test]
+    fn fill_thumbnail_does_not_upscale() {
         let img = DynamicImage::new_rgb8(50, 50);
-        let thumb = fit_thumbnail(&img, 100, 100);
-        assert_eq!(thumb.width(), 50);
-        assert_eq!(thumb.height(), 50);
+        let thumb = fill_thumbnail(&img, 100, 100);
+        assert_eq!((thumb.width(), thumb.height()), (50, 50));
+        let thumb = fill_thumbnail(&img, 200, 300);
+        assert_eq!((thumb.width(), thumb.height()), (33, 50));
     }
 
     #[test]
-    fn fit_thumbnail_falls_back_for_16bit_pixels() {
+    fn fill_thumbnail_falls_back_for_16bit_pixels() {
         let img = DynamicImage::ImageRgb16(image::ImageBuffer::from_pixel(
             400,
             200,
             image::Rgb([1000u16, 2000, 3000]),
         ));
-        let thumb = fit_thumbnail(&img, 100, 100);
-        assert_eq!((thumb.width(), thumb.height()), (100, 50));
+        let thumb = fill_thumbnail(&img, 100, 100);
+        assert_eq!((thumb.width(), thumb.height()), (100, 100));
     }
 
     #[test]
-    fn fit_thumbnail_keeps_solid_color() {
+    fn fill_thumbnail_keeps_solid_color() {
         let img = DynamicImage::ImageRgb8(image::ImageBuffer::from_pixel(
             400,
             200,
             image::Rgb([10u8, 20, 30]),
         ));
-        let thumb = fit_thumbnail(&img, 100, 100).to_rgb8();
+        let thumb = fill_thumbnail(&img, 100, 100).to_rgb8();
         assert!(thumb.pixels().all(|p| {
             p.0.iter()
                 .zip([10u8, 20, 30])
@@ -459,10 +513,13 @@ mod tests {
     }
 
     #[test]
-    fn fit_thumbnail_never_yields_zero_dimension() {
-        let img = DynamicImage::new_rgb8(1000, 1);
-        let thumb = fit_thumbnail(&img, 100, 100);
-        assert_eq!((thumb.width(), thumb.height()), (100, 1));
+    fn fill_thumbnail_never_yields_zero_dimension() {
+        for (width, height) in [(1000, 1), (1, 1000)] {
+            let img = DynamicImage::new_rgb8(width, height);
+            let thumb = fill_thumbnail(&img, 200, 300);
+            assert_eq!(thumb.width(), 1);
+            assert_eq!(thumb.height(), 1);
+        }
     }
 
     #[test]

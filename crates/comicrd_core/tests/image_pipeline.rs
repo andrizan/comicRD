@@ -342,7 +342,7 @@ fn get_chapter_pages_skips_non_images_and_keeps_undecodable_entries() {
 }
 
 #[test]
-fn get_comic_thumbnail_fits_cover_and_caches_on_disk_and_in_memory() {
+fn get_comic_thumbnail_fills_the_box_and_caches_on_disk_and_in_memory() {
     let temp = tempdir().expect("tempdir");
     let app_data = temp.path().join("app-data");
     let library = temp.path().join("library");
@@ -361,10 +361,10 @@ fn get_comic_thumbnail_fits_cover_and_caches_on_disk_and_in_memory() {
         .to_rgb8();
     assert_eq!(
         (decoded.width(), decoded.height()),
-        (100, 50),
-        "fits inside 100x100 keeping aspect"
+        (100, 100),
+        "cut to the shape of the box"
     );
-    let center = decoded.get_pixel(50, 25);
+    let center = decoded.get_pixel(50, 50);
     for (channel, expected) in center.0.iter().zip([10u8, 20, 30]) {
         assert!(
             (*channel as i32 - expected as i32).abs() <= 4,
