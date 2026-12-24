@@ -263,6 +263,74 @@ fn an_older_place_among_loose_pages_does_not_replace_a_newer_one() {
     assert_eq!((history[0].last_page, history[0].is_read), (2, true));
 }
 
+/// The comic was one loose picture when it was read in 2.x; its chapters came
+/// later. "Page 1 of 1" is that picture, not the first page of the chapters.
+#[test]
+fn a_place_among_loose_pages_is_not_counted_in_folders_that_came_later() {
+    for (picture, chapters) in [("vol5.jpg", 2), ("cover.jpg", 1)] {
+        let temp = tempdir().expect("tempdir");
+        let app_data = temp.path().join("app-data");
+        let library = temp.path().join("library");
+        let comic = library.join("Comic A");
+        fs::create_dir_all(&comic).expect("comic");
+        fs::write(comic.join(picture), b"").expect("a loose picture");
+        let core = ComicRdCore::open(&app_data).expect("open core");
+        core.set_setting(
+            "library_source_input",
+            &serde_json::to_string(&library).unwrap(),
+        )
+        .expect("set library source");
+        let comic_path = comic.to_string_lossy().to_string();
+        let loose = core
+            .open_chapter_for_reading(OpenChapterPayload {
+                comic_source_path: comic_path.clone(),
+                chapter_source_path: comic_path.clone(),
+            })
+            .expect("open a chapter");
+        core.save_progress(SaveProgressPayload {
+            chapter_id: loose,
+            last_page: 0,
+            total_pages: 1,
+            is_read: true,
+        })
+        .expect("save progress");
+        core.add_page_bookmark(SavePageBookmarkPayload {
+            chapter_id: loose,
+            page: 0,
+            note: None,
+        })
+        .expect("mark a page");
+        store_loose_pages_like_2x(&app_data);
+        drop(core);
+        fs::create_dir(comic.join("Chapter 2")).expect("chapter 2");
+        for page in ["1.jpg", "2.jpg"] {
+            fs::write(comic.join("Chapter 2").join(page), b"").expect("a page");
+        }
+
+        let core = ComicRdCore::open(&app_data).expect("open core again");
+        core.scan_libraries().expect("scan");
+        let listed = core.list_comic_chapters_raw(&comic_path).expect("list");
+        assert_eq!(listed.len(), chapters, "{picture}");
+        let chapter = listed.last().expect("chapter 2");
+        assert_eq!(chapter.title, "Chapter 2");
+        assert!(!chapter.is_read, "{picture}");
+        assert_eq!(chapter.progress_updated_at, 0, "{picture}");
+        let bookmarks = core.list_bookmarks(&comic_path).expect("bookmarks");
+        assert!(!bookmarks.contains(&chapter.source_path), "{picture}");
+        let history = core.list_reading_history().expect("history");
+        if chapters == 2 {
+            assert!(listed[0].is_read);
+            assert_eq!(history.len(), 1);
+            assert_eq!(history[0].chapter_source_path, comic_path);
+            assert_eq!((history[0].last_page, history[0].total_pages), (0, 1));
+            assert_eq!(core.list_page_bookmarks(loose).expect("marks").len(), 1);
+        } else {
+            // A cover is no chapter, and nothing else was read.
+            assert!(history.is_empty());
+        }
+    }
+}
+
 /// "Chapter 1" once had the pages of the chapters beside it as well, and they
 /// were read twice.
 #[test]

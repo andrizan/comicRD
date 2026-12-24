@@ -14,7 +14,8 @@
 //!   pages.
 //!
 //! Either way the place and the marked pages move to the chapter that has the
-//! page.
+//! page. Folders that came after the comic was read are not in what its page
+//! numbers count: how many pages there were then tells.
 
 use std::path::{Path, PathBuf};
 
@@ -30,6 +31,9 @@ use crate::db::keys::{Key, LibraryRoot};
 struct Stored {
     id: i64,
     source_type: String,
+    /// How many pages it had when it was read, or else when it was scanned.
+    counted: i64,
+    is_read: bool,
     /// The page it was read to, and when. A chapter that was only marked as
     /// read has none.
     read_to: Option<(i64, i64)>,
@@ -77,8 +81,15 @@ impl ComicRdCore {
         let marked = marked_pages(&*self.db()?, stored.id)?;
         let comic_dir = Path::new(comic_source_path);
         let (mut pages, mut chapters) = (Vec::new(), Vec::new());
+        // Nothing but the loose pages was there when it was read.
+        let mut alone = false;
         if stored.read_to.is_some() || !marked.is_empty() {
             pages = chapter_images(comic_dir, &stored.source_type);
+            if pages.len() as i64 != stored.counted {
+                let loose = chapter_images(comic_dir, LOOSE_PAGES);
+                alone = loose.len() as i64 == stored.counted;
+                pages = if alone { loose } else { pages };
+            }
             chapters = entries
                 .into_iter()
                 .filter_map(|entry| {
@@ -110,6 +121,7 @@ impl ComicRdCore {
             let read = stored.read_to.and_then(|(page, _)| index(page));
             place.chapter != comic && last < read
         });
+        let is_read = is_read || (alone && stored.is_read);
         let now = is_chapter.then(|| {
             (
                 chapter_images(comic_dir, LOOSE_PAGES).len() as i64,
@@ -169,7 +181,8 @@ fn place_of(page: &Path, chapters: &[Chapter]) -> Option<Place> {
 fn stored_loose_pages(conn: &Connection, comic: &Key) -> Result<Option<Stored>, String> {
     conn.query_row(
         r#"
-      SELECT ch.id, ch.source_type, r.last_page, r.updated_at
+      SELECT ch.id, ch.source_type, r.last_page, r.updated_at,
+        COALESCE(r.total_pages, ch.page_count), COALESCE(r.is_read, 0)
       FROM chapters ch
       LEFT JOIN reading_progress r ON r.chapter_id = ch.id AND r.updated_at > 0
       WHERE ch.source_path = ?1 AND ch.source_type IN ('folder', ?2)
@@ -179,6 +192,8 @@ fn stored_loose_pages(conn: &Connection, comic: &Key) -> Result<Option<Stored>, 
             Ok(Stored {
                 id: row.get(0)?,
                 source_type: row.get(1)?,
+                counted: row.get(4)?,
+                is_read: row.get(5)?,
                 read_to: row.get::<_, Option<i64>>(2)?.zip(row.get(3)?),
             })
         },
