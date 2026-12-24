@@ -7,10 +7,10 @@
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
 use comicrd_core::{
-    ChapterContext, ComicMeta, ComicRdCore, Favorite, LibraryScanStatus, LibrarySourceStatus,
-    OpenChapterPayload, OptimizeDatabaseResult, PageBookmark, PageInfo, RawChapter, RawComic,
-    ReadingHistoryEntry, ReadingProgress, SavePageBookmarkPayload, SaveProgressPayload, SortBy,
-    SortDir,
+    ChapterContext, ComicMeta, ComicRdCore, Favorite, FileKind, LibraryScanStatus,
+    LibrarySourceStatus, OpenChapterPayload, OptimizeDatabaseResult, PageBookmark, PageInfo,
+    RawChapter, RawComic, ReadingHistoryEntry, ReadingProgress, SavePageBookmarkPayload,
+    SaveProgressPayload, SortBy, SortDir,
 };
 use futures::channel::oneshot;
 use gpui_kit::{App, Task};
@@ -27,6 +27,17 @@ pub struct LoadedChapter {
     pub context: ChapterContext,
     pub pages: Vec<PageInfo>,
     pub progress: Option<ReadingProgress>,
+    /// Why there are no pages.
+    pub problem: Option<ChapterProblem>,
+}
+
+/// Why a chapter cannot be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChapterProblem {
+    /// Nothing in it is a page. These are the kinds of files it holds.
+    NoPages(Vec<FileKind>),
+    /// Its pages could not be listed.
+    Failed(String),
 }
 
 #[derive(Clone)]
@@ -261,12 +272,24 @@ impl Backend {
 
     pub fn load_chapter(&self, id: i64, cx: &App) -> Reply<LoadedChapter> {
         self.read(cx, move |core| {
+            let context = core
+                .get_chapter_context(id)?
+                .ok_or_else(|| "chapter not found".to_string())?;
+            let (pages, problem) = match core.get_chapter_pages(id) {
+                Ok(pages) if pages.is_empty() => {
+                    let kinds = core.chapter_file_kinds(id);
+                    let problem =
+                        kinds.map_or_else(ChapterProblem::Failed, ChapterProblem::NoPages);
+                    (pages, Some(problem))
+                }
+                Ok(pages) => (pages, None),
+                Err(error) => (Vec::new(), Some(ChapterProblem::Failed(error))),
+            };
             Ok(LoadedChapter {
-                context: core
-                    .get_chapter_context(id)?
-                    .ok_or_else(|| "chapter not found".to_string())?,
-                pages: core.get_chapter_pages(id)?,
+                context,
+                pages,
                 progress: core.get_progress(id)?,
+                problem,
             })
         })
     }

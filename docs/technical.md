@@ -400,8 +400,12 @@ inserted or removed above) restores the position from the anchor in the same
 frame.
 
 **Chaining.** A neighbour's page list is loaded once the viewport is within three
-screens of that end, or passes the middle of the last chapter. One that failed is
-not tried again by itself. A chapter more than eight screens away is dropped from
+screens of that end, or passes the middle of the last chapter. One that cannot be
+read is not tried again by itself: the strip ends there with a notice
+(`ItemKind::Stop`, drawn by `features/reader/unreadable.rs`) that says which
+chapter it is and why, and leads to the one after it. When nothing in the chapter
+is a page, the reason names the kinds of files it holds instead
+(`chapter_file_kinds`). A chapter more than eight screens away is dropped from
 the strip: GPUI's positions are `f32` and lose whole pixels in strips of millions
 of rows.
 

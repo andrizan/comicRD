@@ -10,13 +10,16 @@
 
 use std::ops::Range;
 
-use crate::model::{ChapterId, PageKey, PageMeta, TileKey, ViewSpec};
+use crate::model::{ChapterId, End, PageKey, PageMeta, TileKey, ViewSpec};
 use crate::sizing::page_size;
 use crate::tiles::{self, TileSpan};
 
 /// Height of the "finished / next chapter" header that stands before every
 /// chapter but the first, in logical pixels.
 pub const BREAK_HEIGHT: f32 = 168.0;
+/// Height of the notice that stands where the strip ends because the chapter
+/// that would follow cannot be read, in logical pixels.
+pub const STOP_HEIGHT: f32 = 264.0;
 
 /// The size a page is drawn at, in device pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -175,6 +178,12 @@ pub enum ItemKind {
         finished: ChapterId,
         next: ChapterId,
     },
+    /// The notice about a chapter that cannot be read, at the end of the strip
+    /// it would have been chained to.
+    Stop {
+        chapter: ChapterId,
+        end: End,
+    },
     Page(PageKey),
 }
 
@@ -195,12 +204,17 @@ pub struct PlacedTile {
 }
 
 /// The whole strip: a pad, the chapters with a break before every chapter
-/// but the first, and a pad.
+/// but the first, and a pad. Where a chapter that cannot be read would go on,
+/// a stop stands between the pad and the pages.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StripLayout {
     pad_top: u32,
     pad_bottom: u32,
     header: u32,
+    /// Rows of a stop.
+    stop: u32,
+    /// The chapter that cannot be read at each end.
+    stops: [Option<ChapterId>; 2],
     ids: Vec<ChapterId>,
     chapters: Vec<ChapterLayout>,
     /// Where each chapter's stretch begins: its break, or its first page for
@@ -242,6 +256,27 @@ impl StripLayout {
         self.pad_top = view.device(view.pad_top);
         self.pad_bottom = view.device(view.pad_bottom);
         self.header = view.device(BREAK_HEIGHT);
+        self.stop = view.device(STOP_HEIGHT);
+    }
+
+    /// Rows of the stop at `end`, none where the strip can go on.
+    const fn stop_rows(&self, end: End) -> u32 {
+        if self.stops[end as usize].is_some() {
+            self.stop
+        } else {
+            0
+        }
+    }
+
+    /// Says which chapters cannot be read before the first one and after the
+    /// last. Answers whether that changed anything.
+    pub fn set_stops(&mut self, stops: [Option<ChapterId>; 2]) -> bool {
+        let changed = self.stops != stops;
+        if changed {
+            self.stops = stops;
+            self.reindex();
+        }
+        changed
     }
 
     /// Chapter starts and item numbers, from the chapters' own heights.
@@ -249,8 +284,9 @@ impl StripLayout {
         self.starts.clear();
         self.ends.clear();
         self.item_starts.clear();
-        let mut y = i64::from(self.pad_top);
-        let mut item = usize::from(self.pad_top > 0);
+        let (above, below) = (self.stop_rows(End::Top), self.stop_rows(End::Bottom));
+        let mut y = i64::from(self.pad_top) + i64::from(above);
+        let mut item = usize::from(self.pad_top > 0) + usize::from(above > 0);
         for (slot, chapter) in self.chapters.iter().enumerate() {
             self.starts.push(y);
             self.item_starts.push(item);
@@ -262,8 +298,8 @@ impl StripLayout {
             item += chapter.len();
             self.ends.push(y);
         }
-        self.total = y + i64::from(self.pad_bottom);
-        self.items = item + usize::from(self.pad_bottom > 0);
+        self.total = y + i64::from(below) + i64::from(self.pad_bottom);
+        self.items = item + usize::from(below > 0) + usize::from(self.pad_bottom > 0);
     }
 
     /// Chains a chapter after the last one. Nothing before it moves.
@@ -449,6 +485,17 @@ impl StripLayout {
                 extent: self.pad_bottom,
             });
         }
+        for end in [End::Top, End::Bottom] {
+            if let Some(chapter) = self.stops[end as usize]
+                && index == self.stop_item(end)
+            {
+                return Some(Item {
+                    kind: ItemKind::Stop { chapter, end },
+                    top: self.stop_top(end),
+                    extent: self.stop,
+                });
+            }
+        }
         let slot = self
             .item_starts
             .partition_point(|&start| start <= index)
@@ -478,6 +525,22 @@ impl StripLayout {
         })
     }
 
+    /// Where the stop at `end` begins, if there is one.
+    fn stop_top(&self, end: End) -> i64 {
+        match end {
+            End::Top => i64::from(self.pad_top),
+            End::Bottom => self.total - i64::from(self.pad_bottom) - i64::from(self.stop),
+        }
+    }
+
+    /// The list item the stop at `end` is, if there is one.
+    fn stop_item(&self, end: End) -> usize {
+        match end {
+            End::Top => usize::from(self.pad_top > 0),
+            End::Bottom => self.items - 1 - usize::from(self.pad_bottom > 0),
+        }
+    }
+
     /// The rows of every list item, in order.
     pub fn extents(&self) -> impl Iterator<Item = u32> + '_ {
         (0..self.items).filter_map(|index| self.item(index).map(|item| item.extent))
@@ -499,6 +562,12 @@ impl StripLayout {
         }
         if self.pad_bottom > 0 && y >= self.total - i64::from(self.pad_bottom) {
             return Some(last);
+        }
+        if self.stop_rows(End::Top) > 0 && y < self.region_top(0) {
+            return Some(self.stop_item(End::Top));
+        }
+        if self.stop_rows(End::Bottom) > 0 && y >= self.stop_top(End::Bottom) {
+            return Some(self.stop_item(End::Bottom));
         }
         let Some(slot) = self
             .starts
@@ -730,6 +799,57 @@ mod tests {
         let layout = StripLayout::new(&VIEW, [(10, ten.as_slice()), (11, eleven.as_slice())]);
         assert_eq!(layout.chapter_span(0), (0, 2088));
         assert_eq!(layout.chapter_span(1), (2088, layout.total()));
+    }
+
+    #[test]
+    fn a_stop_stands_between_the_pages_and_the_pad() {
+        let two = pages(2, 900, 900);
+        let mut layout = StripLayout::new(&VIEW, [(10, two.as_slice())]);
+        let plain = layout.clone();
+
+        assert!(layout.set_stops([None, Some(11)]));
+        assert!(!layout.set_stops([None, Some(11)]));
+        // Nothing before it moves, and the strip can be scrolled past it.
+        assert_eq!(layout.content_bottom(0), plain.content_bottom(0));
+        assert_eq!(layout.total(), plain.total() + 264);
+        assert_eq!(
+            layout.item(3),
+            Some(Item {
+                kind: ItemKind::Stop {
+                    chapter: 11,
+                    end: End::Bottom
+                },
+                top: 2088,
+                extent: 264
+            })
+        );
+        // Reading stays at the last page, and the scrollbar takes it in.
+        assert_eq!(layout.page_at(2088 + 200), Some((0, 1)));
+        assert_eq!(layout.chapter_span(0), (0, layout.total()));
+
+        assert!(layout.set_stops([Some(9), Some(11)]));
+        assert_eq!(layout.content_top(0), 78 + 264);
+        assert_eq!(layout.page_at(100), Some((0, 0)));
+        let kinds: Vec<ItemKind> = (0..layout.item_count())
+            .filter_map(|index| layout.item(index))
+            .map(|item| item.kind)
+            .collect();
+        let page = |page| ItemKind::Page(PageKey { chapter: 10, page });
+        let stop = |chapter, end| ItemKind::Stop { chapter, end };
+        assert_eq!(
+            kinds,
+            [
+                ItemKind::Pad,
+                stop(9, End::Top),
+                page(0),
+                page(1),
+                stop(11, End::Bottom),
+                ItemKind::Pad,
+            ]
+        );
+
+        assert!(layout.set_stops([None, None]));
+        assert_eq!(layout, plain);
     }
 
     #[test]

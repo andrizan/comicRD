@@ -15,6 +15,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use crate::ComicRdCore;
+use crate::archive::contents::file_kinds;
 use crate::archive::folder::{LOOSE_PAGES, chapter_images};
 use crate::archive::session::ensure_session;
 use crate::archive::uses_extract_session;
@@ -23,7 +24,7 @@ use crate::db::file_modified_ts;
 use crate::db::keys::LibraryRoot;
 use crate::imaging::probe::image_dimensions_from_path;
 use crate::library::library_root;
-use crate::model::PageInfo;
+use crate::model::{FileKind, PageInfo};
 
 impl ComicRdCore {
     pub fn get_chapter_pages(&self, chapter_id: i64) -> Result<Vec<PageInfo>, String> {
@@ -68,6 +69,13 @@ impl ComicRdCore {
             }
         }
         Ok(pages)
+    }
+
+    /// The kinds of files in a chapter, the most frequent first: what to tell
+    /// about one that has no pages.
+    pub fn chapter_file_kinds(&self, chapter_id: i64) -> Result<Vec<FileKind>, String> {
+        let (source_path, source_type) = chapter_source(&*self.db()?, chapter_id)?;
+        file_kinds(Path::new(&source_path), &source_type)
     }
 }
 

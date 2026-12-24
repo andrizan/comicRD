@@ -6,7 +6,10 @@ use gpui_kit::{Entity, TestAppContext};
 use super::support::{Library, chapter_id, stored, wait};
 use crate::{
     features::reader::session::{ReaderSession, SessionEvent},
-    services::{ServicesExt as _, model::resume_chapter},
+    services::{
+        ServicesExt as _,
+        model::{ChapterProblem, resume_chapter},
+    },
 };
 
 const VIEW: ViewSpec = ViewSpec {
@@ -242,6 +245,26 @@ fn a_broken_page_is_reported_and_the_rest_goes_on(cx: &mut TestAppContext) {
     wait(300, cx);
     session.read_with(cx, |session, _| {
         assert_eq!(session.probe().covered, 720.);
+    });
+}
+
+/// The reason comes from what is in the chapter, or from what went wrong.
+#[gpui_kit::test]
+fn an_unreadable_chapter_is_kept_with_its_reason(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let broken = std::path::Path::new(&comic).join("Chapter 4.cbz");
+    std::fs::write(broken, b"not a zip").unwrap();
+    let core = library.open(cx);
+    unlimited(cx);
+    let session = open(chapter_id(&core, &comic, "Chapter 3"), cx);
+    read_on(&session, cx, |session| !session.scene(0.).stops.is_empty());
+    session.read_with(cx, |session, _| {
+        let stop = &session.scene(0.).stops[0];
+        let chapter = session.unreadable(stop.chapter).unwrap();
+        assert_eq!(chapter.context.title, "Chapter 4");
+        assert!(matches!(&chapter.problem, ChapterProblem::Failed(why) if why.contains("zip")));
+        assert_eq!(chapter.beyond(stop.end), None);
+        assert!(session.stuck().is_none());
     });
 }
 

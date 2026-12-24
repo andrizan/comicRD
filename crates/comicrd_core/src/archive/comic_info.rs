@@ -13,7 +13,7 @@ use crate::archive::zip::open_zip;
 use crate::archive::{is_rar_archive, is_sevenz_archive, is_tar_archive, is_zip_archive};
 use crate::db::normalize_slashes;
 
-fn is_comic_info_name(name: &str) -> bool {
+pub(crate) fn is_comic_info_name(name: &str) -> bool {
     Path::new(name)
         .file_name()
         .is_some_and(|file| file.eq_ignore_ascii_case("ComicInfo.xml"))

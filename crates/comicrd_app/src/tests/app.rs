@@ -430,6 +430,72 @@ fn the_pages_scroll_by_themselves_until_they_are_stopped(cx: &mut TestAppContext
     assert!(!app.shows("pause", cx));
 }
 
+/// The second chapter is a zip with files that are no pages, the way some
+/// sites name them.
+fn library_with_an_unreadable_chapter() -> (Library, String) {
+    let library = Library::new();
+    let comic = library.comic_of(
+        "Paper Ocean",
+        &[("Chapter 1", 3), ("Chapter 3", 3)],
+        (80, 120),
+    );
+    let file = std::fs::File::create(std::path::Path::new(&comic).join("Chapter 2.cbz")).unwrap();
+    let mut archive = zip::ZipWriter::new(file);
+    for name in ["ComicInfo.xml", "01.bin", "02.bin"] {
+        archive
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+    }
+    archive.finish().unwrap();
+    (library, comic)
+}
+
+/// Reading comes to a chapter that cannot be read: the strip ends with the
+/// reason, and a press goes on after it.
+#[gpui_kit::test]
+fn a_chapter_that_cannot_be_read_says_why_and_lets_reading_go_on(cx: &mut TestAppContext) {
+    let (library, comic) = library_with_an_unreadable_chapter();
+    let app = open(&library, cx);
+    cx.update(|cx| cx.update_prefs(|prefs| prefs.unlimited_scroll = true));
+    app.click(comic_id(&comic), cx);
+    app.click("start", cx);
+    assert!(!app.shows("past-next", cx));
+    for _ in 0..12 {
+        app.press("pagedown", cx);
+    }
+    assert!(app.shows("past-next", cx) && !app.shows("past-previous", cx));
+    app.click("past-next", cx);
+    assert_eq!(reading(&app, cx).0, "Chapter 3");
+    app.press("escape", cx);
+    assert!(stored(&app.core, &comic, "Chapter 1").is_read);
+    let skipped = stored(&app.core, &comic, "Chapter 2");
+    assert!(!skipped.is_read && skipped.progress_updated_at == 0);
+}
+
+/// Opened by itself it says the same, and leads to both sides and back to its
+/// comic.
+#[gpui_kit::test]
+fn an_unreadable_chapter_opened_by_itself_is_no_dead_end(cx: &mut TestAppContext) {
+    let (library, comic) = library_with_an_unreadable_chapter();
+    let app = open(&library, cx);
+    app.click(comic_id(&comic), cx);
+    let row = chapter_row(&comic, "Chapter 2.cbz");
+    app.click(row.clone(), cx);
+    assert!(app.shows("past-next", cx) && app.shows("past-previous", cx));
+    app.press("escape", cx);
+    assert_eq!(app.route(cx), Route::Comic(comic.clone()));
+    app.click(row, cx);
+    // In the middle of the window, not somewhere below it.
+    let (before, after) = (app.place("past-previous", cx), app.place("past-next", cx));
+    assert!(before.x < px(640.) && after.x > px(640.));
+    assert!(before.y == after.y && before.y > px(400.) && before.y < px(600.));
+    app.click("past-previous", cx);
+    assert_eq!(reading(&app, cx).0, "Chapter 1");
+    app.press("right", cx);
+    app.press("right", cx);
+    assert_eq!(reading(&app, cx).0, "Chapter 3");
+}
+
 /// Left alone it reads through every chapter, stops at the end, and all of
 /// them are stored as read.
 #[gpui_kit::test]

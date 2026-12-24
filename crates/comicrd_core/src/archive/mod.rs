@@ -1,6 +1,7 @@
 //! The sources chapters are read from: folders and archives.
 
 pub(crate) mod comic_info;
+pub(crate) mod contents;
 pub(crate) mod folder;
 pub(crate) mod natural_sort;
 pub(crate) mod page_source;
@@ -65,14 +66,11 @@ pub(crate) fn source_type_for_path(path: &Path) -> String {
         .unwrap_or_else(|| "zip".to_string())
 }
 
+/// The extensions a page is told by, in lower case.
+pub const PAGE_FORMATS: [&str; 7] = ["jpg", "jpeg", "png", "webp", "gif", "bmp", "avif"];
+
 pub(crate) fn is_image(path: &Path) -> bool {
-    ext_eq(path, "jpg")
-        || ext_eq(path, "jpeg")
-        || ext_eq(path, "png")
-        || ext_eq(path, "webp")
-        || ext_eq(path, "gif")
-        || ext_eq(path, "bmp")
-        || ext_eq(path, "avif")
+    PAGE_FORMATS.iter().any(|format| ext_eq(path, format))
 }
 
 pub(crate) fn chapter_size_bytes(path: &Path, source_type: &str) -> i64 {

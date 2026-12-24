@@ -4,7 +4,7 @@
 
 use std::{collections::HashSet, time::Duration};
 
-use comicrd_reader::{Target, ViewSpec};
+use comicrd_reader::{End, Target, ViewSpec};
 use comicrd_ui::{
     AppIcon, EmptyState, GlassIconButton, GlassPanel, Style, motion, pick, reader_palette, style,
 };
@@ -19,6 +19,7 @@ use super::{
     session::{ReaderSession, SessionEvent},
     strip::StripView,
     top_bar::TopBar,
+    unreadable,
 };
 use crate::{
     nav::{Navigate as _, Route},
@@ -359,11 +360,11 @@ impl ReaderView {
     /// Back to the comic being read. The page changes at once; what is left to
     /// store lands afterwards.
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let comic = self
-            .session
-            .read(cx)
-            .current()
-            .map(|chapter| chapter.comic.clone());
+        let session = self.session.read(cx);
+        let comic = match session.stuck() {
+            Some(chapter) => Some(chapter.context.comic_source_path.clone()),
+            None => session.current().map(|chapter| chapter.comic.clone()),
+        };
         self.end(window, cx);
         cx.go(comic.map_or(Route::Library, Route::Comic));
     }
@@ -524,6 +525,11 @@ impl Render for ReaderView {
         }
         let session = self.session.read(cx);
         let error = session.error().map(str::to_string);
+        let stuck = session.stuck().map(|chapter| {
+            unreadable::draw(chapter, &[End::Top, End::Bottom], &self.session, cx)
+                .absolute()
+                .inset_0()
+        });
         let opening = session.is_opening();
         let soft = style() == Style::Soft;
         let bars = if soft {
@@ -593,9 +599,10 @@ impl Render for ReaderView {
             .children(error.map(|error| {
                 div()
                     .absolute()
-                    .size_full()
+                    .inset_0()
                     .child(EmptyState::new(error).error())
             }))
+            .children(stuck)
             .when(opening, |this| {
                 this.child(
                     div()

@@ -17,10 +17,11 @@ use comicrd_reader::{
 };
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Instant, RenderImage, Task};
 
+use super::unreadable::Unreadable;
 use crate::services::{
     ServicesExt as _,
     animation::frame_at,
-    model::{LoadedChapter, PageInfo, SaveProgressPayload},
+    model::{ChapterContext, ChapterProblem, LoadedChapter, PageInfo, SaveProgressPayload},
     tiles::{Cancel, DecodedPage, PageDecoder, PageRequest},
 };
 
@@ -129,12 +130,21 @@ pub struct Break {
     pub height: u32,
 }
 
+/// Where the strip ends because of a chapter that cannot be read.
+pub struct Stop {
+    pub chapter: ChapterId,
+    pub end: End,
+    pub y: i64,
+    pub height: u32,
+}
+
 /// Everything on screen, and the pictures just outside it.
 #[derive(Default)]
 pub struct Scene {
     pub pictures: Vec<Placed>,
     pub blanks: Vec<Blank>,
     pub breaks: Vec<Break>,
+    pub stops: Vec<Stop>,
     /// When an animation on screen moves on.
     pub changes_in: Option<Duration>,
 }
@@ -177,6 +187,10 @@ pub struct ReaderSession {
     announced: Option<Position>,
     opening: Option<Task<()>>,
     error: Option<String>,
+    /// The chapters met so far that cannot be read.
+    unreadable: HashMap<ChapterId, Unreadable>,
+    /// The chapter to open, when it is one of them: there is nothing to read.
+    stuck: Option<ChapterId>,
 }
 
 impl EventEmitter<SessionEvent> for ReaderSession {}
@@ -218,6 +232,8 @@ impl ReaderSession {
                 announced: None,
                 opening: Some(opening),
                 error: None,
+                unreadable: HashMap::new(),
+                stuck: None,
             }
         })
     }
@@ -229,8 +245,13 @@ impl ReaderSession {
         cx: &mut Context<Self>,
     ) {
         match loaded {
-            Ok(loaded) if loaded.pages.is_empty() => {
-                self.error = Some(cx.strings().no_pages.to_string());
+            Ok(LoadedChapter {
+                context,
+                problem: Some(problem),
+                ..
+            }) => {
+                self.stuck = Some(context.chapter_id);
+                self.cannot_read(context, problem);
             }
             Ok(loaded) => {
                 let (id, info) = (loaded.context.chapter_id, info_of(&loaded));
@@ -252,6 +273,21 @@ impl ReaderSession {
     /// Why there is nothing to read.
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
+    }
+
+    /// The chapter that was to be opened, when it cannot be read.
+    pub fn stuck(&self) -> Option<&Unreadable> {
+        self.unreadable(self.stuck?)
+    }
+
+    pub fn unreadable(&self, id: ChapterId) -> Option<&Unreadable> {
+        self.unreadable.get(&id)
+    }
+
+    fn cannot_read(&mut self, context: ChapterContext, problem: ChapterProblem) {
+        log::warn!("chapter {} cannot be read: {problem:?}", context.chapter_id);
+        let id = context.chapter_id;
+        self.unreadable.insert(id, Unreadable { context, problem });
     }
 
     pub fn is_opening(&self) -> bool {
@@ -322,6 +358,16 @@ impl ReaderSession {
                         scene.breaks.push(Break {
                             finished,
                             next,
+                            y,
+                            height: extent,
+                        });
+                    }
+                }
+                ItemKind::Stop { chapter, end } => {
+                    if on_screen(y, extent) {
+                        scene.stops.push(Stop {
+                            chapter,
+                            end,
                             y,
                             height: extent,
                         });
@@ -548,6 +594,20 @@ impl ReaderSession {
     pub fn go(&mut self, target: Target, cx: &mut Context<Self>) {
         self.glide = None;
         self.remainder = 0.;
+        // Nothing is open here to jump in, but there are chapters beside it.
+        if let Some(stuck) = self.stuck() {
+            let beside = |end| stuck.beyond(end).map(|(id, _)| id);
+            let to = match target {
+                Target::Chapter(id) => Some(id),
+                Target::PrevChapter => beside(End::Top),
+                Target::NextChapter => beside(End::Bottom),
+                _ => None,
+            };
+            if let Some(id) = to {
+                cx.emit(SessionEvent::OpenChapter(id));
+            }
+            return;
+        }
         self.send(Input::Jump(target), cx);
     }
 
@@ -660,6 +720,14 @@ impl ReaderSession {
             this.update(cx, |this, cx| {
                 this.loads[end as usize] = None;
                 match loaded {
+                    Ok(LoadedChapter {
+                        context,
+                        problem: Some(problem),
+                        ..
+                    }) => {
+                        this.cannot_read(context, problem);
+                        this.send(Input::ChapterFailed { id }, cx);
+                    }
                     Ok(loaded) => {
                         this.chapters.insert(id, info_of(&loaded));
                         this.send(Input::ChapterLoaded(meta_of(&loaded)), cx);

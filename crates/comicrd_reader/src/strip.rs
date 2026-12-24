@@ -111,6 +111,17 @@ impl Strip {
         self.loading[index(end)]
     }
 
+    /// Has the strip say where it ends because the chapter that would follow
+    /// cannot be read. Answers whether such a notice came or went.
+    fn mark_stops(&mut self) -> bool {
+        let unreadable = |id: Option<ChapterId>| id.filter(|id| self.failed.contains(id));
+        let stops = [
+            unreadable(self.entries.first().and_then(|entry| entry.meta.prev)),
+            unreadable(self.entries.last().and_then(|entry| entry.meta.next)),
+        ];
+        self.layout.set_stops(stops)
+    }
+
     /// Whether the middle of chapter `slot` is at or above row `centre`.
     fn past_middle(&self, slot: usize, centre: i64) -> bool {
         let Some(entry) = self.entries.get(slot) else {
@@ -174,7 +185,7 @@ impl Strip {
         };
         self.loading[index(end)] = None;
         if chapter.pages.is_empty() {
-            self.failed.insert(id);
+            self.load_failed(id);
             return Chained::Refused;
         }
         let edge = match end {
@@ -189,7 +200,7 @@ impl Strip {
             initial_page: initial_page(chapter.progress, chapter.pages.len()),
             meta: chapter,
         };
-        match end {
+        let chained = match end {
             End::Top => {
                 self.layout.push_front(id, layout);
                 self.entries.insert(0, entry);
@@ -200,17 +211,21 @@ impl Strip {
                 self.entries.push(entry);
                 Chained::Appended
             }
-        }
+        };
+        self.mark_stops();
+        chained
     }
 
-    /// A chapter could not be loaded. It is not asked for again.
-    pub fn load_failed(&mut self, id: ChapterId) {
+    /// A chapter could not be loaded. It is not asked for again. Answers
+    /// whether the strip now ends with a notice about it.
+    pub fn load_failed(&mut self, id: ChapterId) -> bool {
         for slot in &mut self.loading {
             if *slot == Some(id) {
                 *slot = None;
             }
         }
         self.failed.insert(id);
+        self.mark_stops()
     }
 
     /// The end whose chapter lies entirely more than [`TRIM_SCREENS`] from
@@ -230,17 +245,20 @@ impl Strip {
 
     /// Takes the chapter at `end` out of the strip.
     pub fn trim(&mut self, end: End) -> Option<ChapterId> {
-        match end {
+        let id = match end {
             End::Top => {
                 let id = self.layout.pop_front()?;
                 self.entries.remove(0);
-                Some(id)
+                id
             }
             End::Bottom => {
+                let id = self.layout.pop_back()?;
                 self.entries.pop();
-                self.layout.pop_back()
+                id
             }
-        }
+        };
+        self.mark_stops();
+        Some(id)
     }
 }
 

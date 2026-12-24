@@ -28,7 +28,13 @@ pub static EN: Strings = Strings {
     english: "English",
     indonesian: "Indonesian",
     // Reader
-    no_pages: "No Pages",
+    unreadable_chapter: "This chapter cannot be read",
+    unreadable_empty: "There are no files in it.",
+    unreadable_formats_template: |found| {
+        format!("ComicRD does not support the format of its files: {found}")
+    },
+    supported_formats_template: |formats| format!("Supported: {formats}"),
+    no_extension: "no extension",
     close: "Close",
     previous_chapter: "Previous Chapter",
     previous_page: "Previous Page",

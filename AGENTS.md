@@ -103,7 +103,7 @@ The library listing (`list_library_comics_raw`) uses the **filesystem** as its s
 - The chapter in the middle of the screen is the active one; title, page bar, marks and progress follow it at once. Entering the next chapter writes the previous one as read and the new one immediately, even if a fast scroll skipped its last page.
 - On close only the active chapter is written, exactly once. The chapter a session was opened at is not necessarily the one being read: writing that one on close once sent Continue back to a chapter read days earlier.
 - Closing changes the page first and never waits for a save or a decode.
-- There is one unlimited-scroll switch, for both directions. A neighbour that failed to load is not retried by itself.
+- There is one unlimited-scroll switch, for both directions. A neighbour that cannot be read is not retried by itself; the strip ends with a notice that says why, and a chapter opened by itself says the same. Reading never just stops.
 - The scrollbar spans only the chapter in view and behaves like a stock one: a click on the track scrolls a screen towards it, and pressing the thumb only grabs it. Moving the page to the pointer on press made it jump.
 - The Mark button shows an amber dot while some of its three toggles (page bookmark, chapter bookmark, favorite) are on, and is solid amber without the dot once all three are.
 - The Graphite style has controls of its own (`features/reader/graphite/`) over the same session and strip. Its extras, the chapter list, automatic scrolling, dimmed pages and more keys, belong to that style only. Automatic scrolling moves the strip the way the wheel does, never by setting a position, so progress and chaining stay one code path.

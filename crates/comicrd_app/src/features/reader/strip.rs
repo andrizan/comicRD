@@ -9,7 +9,10 @@
 use comicrd_ui::{AppIcon, TypeStyle, TypeStyled as _, pick, reader_palette};
 use gpui_kit::{prelude::*, *};
 
-use super::session::{Blank, Break, ReaderSession, Scene};
+use super::{
+    session::{Blank, Break, ReaderSession, Scene, Stop},
+    unreadable,
+};
 use crate::services::ServicesExt as _;
 
 /// Pictures this many screens outside the viewport are painted too (clipped
@@ -99,6 +102,20 @@ impl StripView {
             )
     }
 
+    /// Where the strip ends at a chapter that cannot be read: which and why.
+    fn draw_stop(&self, at: &Stop, scale: f32, cx: &App) -> Div {
+        let chapter = self.session.read(cx).unreadable(at.chapter);
+        div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .top(px(at.y as f32 / scale))
+            .h(px(at.height as f32 / scale))
+            .children(
+                chapter.map(|chapter| unreadable::draw(chapter, &[at.end], &self.session, cx)),
+            )
+    }
+
     /// A page without a picture: still decoding, or broken.
     fn draw_blank(at: &Blank, scale: f32) -> Div {
         div()
@@ -148,6 +165,11 @@ impl Render for StripView {
             .iter()
             .map(|at| self.draw_break(at, scale, cx))
             .collect();
+        let stops: Vec<_> = scene
+            .stops
+            .iter()
+            .map(|at| self.draw_stop(at, scale, cx))
+            .collect();
         let errors: Vec<_> = scene
             .blanks
             .iter()
@@ -175,6 +197,7 @@ impl Render for StripView {
             )
             .children(errors)
             .children(breaks)
+            .children(stops)
     }
 }
 

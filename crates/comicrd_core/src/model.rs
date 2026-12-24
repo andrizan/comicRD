@@ -97,6 +97,14 @@ pub struct PageInfo {
     pub height: Option<u32>,
 }
 
+/// The files of one kind in a chapter, told by their extension.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileKind {
+    /// In lower case and without the dot; empty for files that have none.
+    pub extension: String,
+    pub files: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ChapterContext {
     pub chapter_id: i64,

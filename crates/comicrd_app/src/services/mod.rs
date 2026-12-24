@@ -36,12 +36,12 @@ use watch::Scan;
 #[allow(unused_imports)] // the screens that use the last ones are on their way
 pub mod model {
     pub use comicrd_core::{
-        ChapterContext, ComicMeta, Favorite, LibraryScanStatus, LibrarySourceStatus,
-        OptimizeDatabaseResult, PageBookmark, PageInfo, RawChapter, RawComic, ReadingHistoryEntry,
-        ReadingProgress, SaveProgressPayload, SortBy, SortDir, resume_chapter,
+        ChapterContext, ComicMeta, Favorite, FileKind, LibraryScanStatus, LibrarySourceStatus,
+        OptimizeDatabaseResult, PAGE_FORMATS, PageBookmark, PageInfo, RawChapter, RawComic,
+        ReadingHistoryEntry, ReadingProgress, SaveProgressPayload, SortBy, SortDir, resume_chapter,
     };
 
-    pub use super::backend::LoadedChapter;
+    pub use super::backend::{ChapterProblem, LoadedChapter};
 }
 
 /// How long closing the app may wait for queued writes.

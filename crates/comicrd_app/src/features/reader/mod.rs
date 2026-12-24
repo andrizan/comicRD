@@ -9,6 +9,7 @@ mod scrollbar;
 pub mod session;
 mod strip;
 mod top_bar;
+mod unreadable;
 pub mod view;
 
 pub use view::bind_keys;

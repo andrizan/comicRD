@@ -57,8 +57,11 @@ pub(crate) fn chapter_images(path: &Path, source_type: &str) -> Vec<PathBuf> {
     }
 }
 
+/// How deep a folder chapter may nest its pages.
+pub(crate) const FOLDER_DEPTH: usize = 3;
+
 pub(crate) fn image_entries_in_dir(path: &Path) -> Vec<PathBuf> {
-    image_entries_in_dir_with_depth(path, 3)
+    image_entries_in_dir_with_depth(path, FOLDER_DEPTH)
 }
 
 pub(crate) fn image_entries_in_dir_shallow(path: &Path) -> Vec<PathBuf> {
@@ -83,7 +86,7 @@ pub(crate) fn is_cover(path: &Path) -> bool {
 pub(crate) fn dir_has_images(path: &Path) -> bool {
     WalkDir::new(path)
         .min_depth(1)
-        .max_depth(3)
+        .max_depth(FOLDER_DEPTH)
         .into_iter()
         .filter_map(|e| e.ok())
         .any(|entry| {

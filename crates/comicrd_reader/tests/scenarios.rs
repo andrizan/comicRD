@@ -4,8 +4,8 @@
 mod support;
 
 use comicrd_reader::{
-    ChapterMeta, Command, End, Engine, Input, PageKey, PageMeta, ProgressWrite, Target, Tiles,
-    ViewSpec, When,
+    ChapterMeta, Command, End, Engine, Input, ItemKind, PageKey, PageMeta, ProgressWrite, Target,
+    Tiles, ViewSpec, When,
 };
 use support::{Reader, VIEW, chapter, in_progress, series};
 
@@ -80,6 +80,60 @@ fn a_chapter_that_fails_to_load_is_skipped_not_retried() {
     assert_eq!(reader.loads, [8]);
     assert_eq!(reader.chapters(), [7]);
     assert_eq!(reader.at().0, 7);
+}
+
+#[test]
+fn a_chapter_that_cannot_be_read_ends_the_strip_with_a_notice() {
+    let mut reader = Reader::new(series(6, 8, &spreads(6), in_progress(0)), true);
+    reader.failing.insert(8);
+    reader.send(Input::Viewport(VIEW));
+    let opened = reader.library[&7].clone();
+    reader.send(Input::Opened(opened));
+
+    // The room it takes can be scrolled into, past the last page.
+    let layout = reader.engine.layout();
+    let bottom = layout.content_bottom(1);
+    assert_eq!(layout.total(), bottom + 264 + 90);
+    let stop = reader.engine.item(reader.engine.item_count() - 2);
+    assert_eq!(
+        stop.map(|item| (item.kind, item.top)),
+        Some((
+            ItemKind::Stop {
+                chapter: 8,
+                end: End::Bottom
+            },
+            bottom
+        ))
+    );
+    // Reading ends at the chapter before it, which counts as read, and
+    // nothing is written about the one that was never seen.
+    reader.scroll_to(reader.engine.max_top());
+    reader.send(Input::Close);
+    assert_eq!(reader.at(), (7, 5));
+    assert_eq!(reader.written().last(), Some(&(7, 5, true)));
+    assert!(reader.written().iter().all(|write| write.0 != 8));
+}
+
+#[test]
+fn a_notice_above_the_first_page_leaves_what_is_on_screen_in_place() {
+    let mut reader = Reader::new(series(6, 7, &spreads(6), in_progress(3)), true);
+    reader.auto_load = false;
+    reader.send(Input::Viewport(VIEW));
+    let opened = reader.library[&7].clone();
+    reader.send(Input::Opened(opened));
+    let place = |reader: &Reader| reader.engine.layout().image_top(0, 3) - reader.top;
+    let before = (place(&reader), reader.at(), reader.written());
+
+    reader.send(Input::ChapterFailed { id: 6 });
+    assert_eq!(reader.relayouts.last().map(|it| it.2), Some(264));
+    assert_eq!((place(&reader), reader.at(), reader.written()), before);
+    assert_eq!(
+        reader.engine.item(1).map(|item| item.kind),
+        Some(ItemKind::Stop {
+            chapter: 6,
+            end: End::Top
+        })
+    );
 }
 
 #[test]

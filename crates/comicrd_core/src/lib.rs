@@ -15,6 +15,7 @@ mod model;
 mod reading;
 mod settings;
 
+pub use archive::PAGE_FORMATS;
 pub use archive::page_source::CacheStats;
 pub use comic::info::{ComicInfo, ComicMeta};
 pub use comic::resume::resume_chapter;

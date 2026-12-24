@@ -28,7 +28,13 @@ pub static ID: Strings = Strings {
     english: "Inggris",
     indonesian: "Indonesia",
     // Reader
-    no_pages: "Tidak Ada Halaman",
+    unreadable_chapter: "Chapter ini tidak bisa dibaca",
+    unreadable_empty: "Tidak ada berkas di dalamnya.",
+    unreadable_formats_template: |found| {
+        format!("Format berkasnya tidak didukung ComicRD: {found}")
+    },
+    supported_formats_template: |formats| format!("Yang didukung: {formats}"),
+    no_extension: "tanpa ekstensi",
     close: "Tutup",
     previous_chapter: "Chapter Sebelumnya",
     previous_page: "Halaman Sebelumnya",

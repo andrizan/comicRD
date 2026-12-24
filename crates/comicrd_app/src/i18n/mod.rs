@@ -127,7 +127,9 @@ texts! {
         english,
         indonesian,
         // Reader
-        no_pages,
+        unreadable_chapter,
+        unreadable_empty,
+        no_extension,
         close,
         previous_chapter,
         previous_page,
@@ -310,6 +312,9 @@ texts! {
     // A function text names its values here, in the order every language
     // takes them.
     functions {
+        // Reader
+        unreadable_formats_template(found: &str),
+        supported_formats_template(formats: &str),
         // Redesign labels
         library_subtitle_template(count: usize),
         favorites_subtitle_template(count: usize),

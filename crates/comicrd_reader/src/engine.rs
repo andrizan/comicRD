@@ -240,8 +240,11 @@ impl Engine {
                     self.replan(&mut turn);
                 }
             }
+            Input::ChapterLoaded(chapter) if chapter.pages.is_empty() => {
+                self.chapter_failed(chapter.id, &mut turn);
+            }
             Input::ChapterLoaded(chapter) => self.chapter_loaded(chapter, &mut turn),
-            Input::ChapterFailed { id } => self.strip.load_failed(id),
+            Input::ChapterFailed { id } => self.chapter_failed(id, &mut turn),
             Input::PageReady { key, generation } => {
                 self.schedule.page_ready(key, generation, &mut turn.out);
             }
@@ -542,6 +545,20 @@ impl Engine {
         self.version += 1;
         turn.relaid_from.get_or_insert(from);
         self.track(false, turn);
+        self.settle(turn);
+    }
+
+    /// The strip ends at a chapter that cannot be read, and says so there.
+    fn chapter_failed(&mut self, id: ChapterId, turn: &mut Turn) {
+        let anchor = self.anchor();
+        let from = self.top;
+        if !self.strip.load_failed(id) {
+            return;
+        }
+        // Said above the first page, it pushes down what is on screen.
+        self.restore(anchor);
+        self.version += 1;
+        turn.relaid_from.get_or_insert(from);
         self.settle(turn);
     }
 
