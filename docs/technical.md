@@ -567,6 +567,11 @@ across chapters, close, then check what was written.
 
 - The Windows packages carry `vcruntime140.dll` and `vcruntime140_1.dll`, so no
   redistributable has to be installed.
+- Every package carries `THIRD-PARTY-LICENSES.txt`, the terms of the crates, C
+  libraries, fonts and icons in the program. `xtask package` makes it from the
+  crates cargo builds for that system (`xtask/src/licenses.rs`); what is not a
+  crate is listed there by hand. A crate without a text and under other terms
+  than MIT or Apache 2.0 fails the tests.
 - The installer has the same `AppId` as 2.x, replaces it, and deletes the files
   2.x installed, by name. Anything else in the folder stays.
 

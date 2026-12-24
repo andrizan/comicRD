@@ -8,7 +8,7 @@ use std::{
     process::Command,
 };
 
-use crate::workspace;
+use crate::{licenses, workspace};
 
 /// What the installed program is called, as in 2.x: menus, shortcuts and the
 /// AUR package point at it.
@@ -27,16 +27,20 @@ pub fn run(args: &[String]) -> Result<(), String> {
         &workspace::root().join("crates/comicrd_app/Cargo.toml"),
     )?)
     .ok_or("no version in crates/comicrd_app/Cargo.toml")?;
+    let third_party = licenses::third_party()?;
     workspace::cargo(&["build", "--profile", profile, "-p", "comicrd_app"])?;
     let program = workspace::target_dir()
         .join(profile)
         .join(format!("comicrd{}", std::env::consts::EXE_SUFFIX));
 
+    let notices = workspace::target_dir().join(licenses::FILE_NAME);
+    fs::write(&notices, third_party).map_err(|error| in_file(&notices, error))?;
+
     let dist = workspace::root().join("dist");
     let made = match std::env::consts::OS {
-        "linux" => linux(&dist, &version, &program)?,
-        "windows" => windows(&dist, &version, &program)?,
-        "macos" => macos(&dist, &version, &program)?,
+        "linux" => linux(&dist, &version, &program, &notices)?,
+        "windows" => windows(&dist, &version, &program, &notices)?,
+        "macos" => macos(&dist, &version, &program, &notices)?,
         other => return Err(format!("there is no package for {other}")),
     };
     for file in made {
@@ -61,7 +65,12 @@ fn app_version(manifest: &str) -> Option<String> {
 }
 
 /// A tarball laid out like the file system, for the AUR package.
-fn linux(dist: &Path, version: &str, program: &Path) -> Result<Vec<PathBuf>, String> {
+fn linux(
+    dist: &Path,
+    version: &str,
+    program: &Path,
+    notices: &Path,
+) -> Result<Vec<PathBuf>, String> {
     let name = format!("comicrd-{version}-linux-{}", std::env::consts::ARCH);
     let stage = empty_folder(&dist.join(&name))?;
     let from = workspace::root().join("packaging/linux");
@@ -79,6 +88,10 @@ fn linux(dist: &Path, version: &str, program: &Path) -> Result<Vec<PathBuf>, Str
         &workspace::root().join("LICENSE"),
         &share.join("licenses/comicrd-bin/LICENSE"),
     )?;
+    copy(
+        notices,
+        &share.join("licenses/comicrd-bin").join(licenses::FILE_NAME),
+    )?;
     let archive = dist.join(format!("{name}.tar.gz"));
     run_tool(
         Command::new("tar")
@@ -92,7 +105,12 @@ fn linux(dist: &Path, version: &str, program: &Path) -> Result<Vec<PathBuf>, Str
 }
 
 /// A portable zip and the installer.
-fn windows(dist: &Path, version: &str, program: &Path) -> Result<Vec<PathBuf>, String> {
+fn windows(
+    dist: &Path,
+    version: &str,
+    program: &Path,
+    notices: &Path,
+) -> Result<Vec<PathBuf>, String> {
     let name = format!("comicrd-{version}-windows-{}", std::env::consts::ARCH);
     let stage = empty_folder(&dist.join(&name))?;
     copy(program, &stage.join(format!("{PROGRAM}.exe")))?;
@@ -104,6 +122,7 @@ fn windows(dist: &Path, version: &str, program: &Path) -> Result<Vec<PathBuf>, S
         &workspace::root().join("LICENSE"),
         &stage.join("LICENSE.txt"),
     )?;
+    copy(notices, &stage.join(licenses::FILE_NAME))?;
 
     let zip = dist.join(format!("{name}.zip"));
     // The tar of Windows itself, which writes zip files; one from Git, earlier
@@ -174,7 +193,12 @@ fn pick_runtime(listed: &str) -> Vec<&str> {
 }
 
 /// An application bundle in a zip, signed for this machine only.
-fn macos(dist: &Path, version: &str, program: &Path) -> Result<Vec<PathBuf>, String> {
+fn macos(
+    dist: &Path,
+    version: &str,
+    program: &Path,
+    notices: &Path,
+) -> Result<Vec<PathBuf>, String> {
     let app = empty_folder(&dist.join(format!("{PROGRAM}.app")))?;
     let contents = app.join("Contents");
     let binary = contents.join("MacOS").join(PROGRAM);
@@ -187,6 +211,11 @@ fn macos(dist: &Path, version: &str, program: &Path) -> Result<Vec<PathBuf>, Str
         &from.join("icon.png"),
         &contents.join("Resources").join(format!("{PROGRAM}.icns")),
         dist,
+    )?;
+
+    copy(
+        notices,
+        &contents.join("Resources").join(licenses::FILE_NAME),
     )?;
 
     // Libraries from Homebrew are not on other people's machines.

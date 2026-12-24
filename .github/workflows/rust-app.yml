@@ -280,9 +280,7 @@ jobs:
             install -Dm644 "\${srcdir}/comicrd-\${pkgver}-linux-x86_64/usr/share/applications/com.andrizan.comicrd.desktop" "\${pkgdir}/usr/share/applications/com.andrizan.comicrd.desktop"
             install -Dm644 "\${srcdir}/comicrd-\${pkgver}-linux-x86_64/usr/share/icons/hicolor/512x512/apps/comicrd.png" "\${pkgdir}/usr/share/icons/hicolor/512x512/apps/comicrd.png"
 
-            if [ -f "\${srcdir}/comicrd-\${pkgver}-linux-x86_64/usr/share/licenses/comicrd-bin/LICENSE" ]; then
-              install -Dm644 "\${srcdir}/comicrd-\${pkgver}-linux-x86_64/usr/share/licenses/comicrd-bin/LICENSE" "\${pkgdir}/usr/share/licenses/comicrd-bin/LICENSE"
-            fi
+            install -Dm644 -t "\${pkgdir}/usr/share/licenses/comicrd-bin" "\${srcdir}/comicrd-\${pkgver}-linux-x86_64/usr/share/licenses/comicrd-bin/"*
           }
           PKGEOF
 

@@ -9,6 +9,7 @@
 mod bench;
 mod check;
 mod layering;
+mod licenses;
 mod package;
 mod shot;
 mod workspace;
