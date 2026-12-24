@@ -22,7 +22,7 @@ use super::{
 };
 use crate::{
     nav::{Navigate as _, Route},
-    page::PressExt as _,
+    page::{PressExt as _, ToggleFullscreen},
     prefs::AUTO_SCROLL_RANGE,
     services::ServicesExt as _,
 };
@@ -38,7 +38,6 @@ actions!(
         ChapterEnd,
         PreviousChapter,
         NextChapter,
-        ToggleFullscreen,
         Back,
         ToggleAutoScroll,
         ToggleChapterList,
@@ -78,7 +77,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("end", ChapterEnd, reader),
         KeyBinding::new("left", PreviousChapter, reader),
         KeyBinding::new("right", NextChapter, reader),
-        KeyBinding::new("f11", ToggleFullscreen, reader),
         KeyBinding::new("escape", Back, reader),
     ]);
     // Listed in the panel of shortcuts, which only this style has.
@@ -541,7 +539,6 @@ impl Render for ReaderView {
             .on_action(cx.listener(|this, _: &NextChapter, _, cx| {
                 this.go(Target::NextChapter, cx);
             }))
-            .on_action(|_: &ToggleFullscreen, window, _| window.toggle_fullscreen())
             .on_action(cx.listener(|this, _: &ToggleAutoScroll, _, cx| {
                 this.toggle_auto_scroll(cx);
             }))

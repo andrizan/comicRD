@@ -14,6 +14,7 @@ use crate::{
     },
     i18n::Locale,
     nav::Route,
+    page::ToggleFullscreen,
     platform::window_state::{self, WindowState},
     prefs::Appearance,
     services::{ServicesExt as _, events::AppEvent},
@@ -30,6 +31,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-t", ToggleAppearance, None),
         KeyBinding::new("ctrl-l", ToggleLanguage, None),
+        KeyBinding::new("f11", ToggleFullscreen, None),
     ]);
 }
 
@@ -308,6 +310,7 @@ impl Render for Shell {
             .text_color(palette.foreground)
             .on_action(|_: &ToggleAppearance, _, cx| toggle_appearance(cx))
             .on_action(|_: &ToggleLanguage, _, cx| toggle_language(cx))
+            .on_action(|_: &ToggleFullscreen, window, _| window.toggle_fullscreen())
             .child(content)
     }
 }

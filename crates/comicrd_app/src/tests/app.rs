@@ -579,6 +579,36 @@ fn the_settings_navigation_follows_the_page(cx: &mut TestAppContext) {
     }
 }
 
+#[gpui_kit::test]
+fn f11_fills_the_screen_on_every_page(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let app = open(&library, cx);
+    let full = |cx: &mut TestAppContext| {
+        app.window
+            .update(cx, |_, window, _| window.is_fullscreen())
+            .unwrap()
+    };
+    let toggles = |cx: &mut TestAppContext| {
+        app.press("f11", cx);
+        assert!(full(cx), "{:?}", app.route(cx));
+        app.press("f11", cx);
+        assert!(!full(cx), "{:?}", app.route(cx));
+    };
+    toggles(cx);
+    app.click("nav-settings", cx);
+    toggles(cx);
+    app.click("nav-library", cx);
+    app.click(comic_id(&comic), cx);
+    toggles(cx);
+    app.click(chapter_row(&comic, "Chapter 1"), cx);
+    assert!(matches!(app.route(cx), Route::Reader(_)));
+    toggles(cx);
+    // In the reader Escape leaves full screen first, then the chapter.
+    app.press("f11", cx);
+    app.press("escape", cx);
+    assert!(!full(cx) && matches!(app.route(cx), Route::Reader(_)));
+}
+
 /// The list keeps its place while a comic is looked at.
 #[gpui_kit::test]
 fn the_library_stays_where_it_was_scrolled_to(cx: &mut TestAppContext) {

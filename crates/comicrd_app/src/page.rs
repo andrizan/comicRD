@@ -10,7 +10,7 @@ use std::time::Duration;
 use comicrd_ui::BackToTopButton;
 use gpui_kit::{base::ElementExt as _, component::scroll::ScrollableElement as _, prelude::*, *};
 
-actions!(page, [LineUp, LineDown, Back]);
+actions!(page, [LineUp, LineDown, Back, ToggleFullscreen]);
 
 /// How far an arrow key scrolls.
 const LINE: f32 = 300.;
