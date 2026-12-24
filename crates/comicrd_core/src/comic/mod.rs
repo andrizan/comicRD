@@ -2,6 +2,7 @@
 
 pub(crate) mod chapters;
 pub(crate) mod info;
+pub(crate) mod loose_pages;
 pub(crate) mod marking;
 pub(crate) mod relink;
 pub(crate) mod resume;

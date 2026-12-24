@@ -47,6 +47,17 @@ pub(crate) fn image_entries_in_dir_shallow(path: &Path) -> Vec<PathBuf> {
     image_entries_in_dir_with_depth(path, 1)
 }
 
+/// Words that tell a picture beside the chapters is the cover of the comic.
+const COVER_NAMES: [&str; 5] = ["cover", "folder", "poster", "thumb", "thumbnail"];
+
+/// Whether an image is named like a cover: `cover.jpg`, `Cover_2.png`,
+/// `Vol. 1 cover.jpg`, but not `discover.jpg`.
+pub(crate) fn is_cover(path: &Path) -> bool {
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    name.split(|letter: char| !letter.is_alphabetic())
+        .any(|word| COVER_NAMES.iter().any(|it| word.eq_ignore_ascii_case(it)))
+}
+
 /// Whether `image_entries_in_dir(path)` would be non-empty, without building
 /// it: no sorting, no per-file `stat` (the file type comes with the
 /// directory read) and it stops at the first image. Chapter discovery asks
@@ -71,6 +82,24 @@ pub(crate) fn dir_has_images(path: &Path) -> bool {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn a_cover_is_told_by_a_word_of_its_name() {
+        for name in [
+            "cover.jpg",
+            "Cover_2.png",
+            "Vol. 1 COVER.webp",
+            "folder.jpg",
+            "poster-back.png",
+        ] {
+            assert!(is_cover(Path::new(name)), "{name}");
+        }
+        for name in ["001.jpg", "discover.jpg", "covers.jpg", "page.cover", ""] {
+            assert!(!is_cover(Path::new(name)), "{name}");
+        }
+        // The folder it lies in has no say.
+        assert!(!is_cover(&Path::new("cover").join("001.jpg")));
+    }
 
     #[test]
     fn dir_has_images_matches_the_image_listing_rules() {

@@ -1,4 +1,6 @@
-use comicrd_core::ComicRdCore;
+use comicrd_core::{
+    ComicRdCore, OpenChapterPayload, SavePageBookmarkPayload, SaveProgressPayload, SortBy, SortDir,
+};
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -63,6 +65,179 @@ fn list_comic_chapters_raw_discovers_folder_root_images_child_folders_and_archiv
     assert_eq!(chapters[2].chapter_index, 3);
     assert_eq!(chapters[3].chapter_index, 4);
     assert_eq!(chapters[3].source_type, "cbz");
+}
+
+#[test]
+fn a_cover_beside_the_chapters_is_not_a_chapter() {
+    let temp = tempdir().expect("tempdir");
+    let library = temp.path().join("library");
+    let core = ComicRdCore::open(temp.path().join("app-data")).expect("open core");
+    core.set_setting(
+        "library_source_input",
+        &serde_json::to_string(&library).unwrap(),
+    )
+    .expect("set library source");
+    let titles = |comic: &Path| {
+        let chapters = core
+            .list_comic_chapters_raw(&comic.to_string_lossy())
+            .expect("list chapters");
+        let numbers = chapters.iter().map(|it| it.chapter_index);
+        assert!(numbers.eq(1..=chapters.len() as i64));
+        chapters.into_iter().map(|it| it.title).collect::<Vec<_>>()
+    };
+
+    let comic = library.join("Comic A");
+    fs::create_dir_all(comic.join("Chapter 1")).expect("chapter 1");
+    fs::write(comic.join("Chapter 1").join("001.jpg"), b"").expect("a page");
+    fs::write(comic.join("Chapter 2.cbz"), b"").expect("chapter 2");
+    fs::write(comic.join("Cover.jpg"), b"").expect("a cover");
+    assert_eq!(titles(&comic), ["Chapter 1", "Chapter 2"]);
+
+    // Pages that lie loose still are a chapter, a cover among them or not.
+    let loose = library.join("Comic B");
+    fs::create_dir_all(loose.join("Extra")).expect("extra");
+    fs::write(loose.join("Extra").join("001.jpg"), b"").expect("a page");
+    fs::write(loose.join("cover.jpg"), b"").expect("a cover");
+    fs::write(loose.join("001.jpg"), b"").expect("a page");
+    assert_eq!(titles(&loose), ["Chapter 1", "Extra"]);
+
+    // And a cover that is all there is can be looked at.
+    let alone = library.join("Comic C");
+    fs::create_dir_all(&alone).expect("comic c");
+    fs::write(alone.join("cover.jpg"), b"").expect("a cover");
+    assert_eq!(titles(&alone), ["Chapter 1"]);
+}
+
+/// 2.x listed a cover as "Chapter 1", with the pages of every folder in the
+/// comic: reading it from there was reading the comic. The chapter goes, the
+/// place and the marks stay.
+#[test]
+fn a_cover_that_was_stored_as_a_chapter_leaves_the_place_in_the_comic() {
+    for scans in [true, false] {
+        let temp = tempdir().expect("tempdir");
+        let library = temp.path().join("library");
+        let comic = library.join("Comic A");
+        for chapter in ["Chapter 1", "Chapter 2"] {
+            fs::create_dir_all(comic.join(chapter)).expect("a chapter");
+            for page in ["1.jpg", "2.jpg", "3.jpg"] {
+                fs::write(comic.join(chapter).join(page), b"").expect("a page");
+            }
+        }
+        // Not named like a cover yet, for the chapter to be stored.
+        fs::write(comic.join("front.jpg"), b"").expect("a loose page");
+        let core = ComicRdCore::open(temp.path().join("app-data")).expect("open core");
+        core.set_setting(
+            "library_source_input",
+            &serde_json::to_string(&library).unwrap(),
+        )
+        .expect("set library source");
+        let comic_path = comic.to_string_lossy().to_string();
+        let chapter_path = |name: &str| comic.join(name).to_string_lossy().to_string();
+        let open = |chapter: &str| {
+            core.open_chapter_for_reading(OpenChapterPayload {
+                comic_source_path: comic_path.clone(),
+                chapter_source_path: chapter.to_string(),
+            })
+            .expect("open a chapter")
+        };
+        let loose = open(&comic_path);
+        // Its seven pages: those of the two chapters, then the image itself.
+        core.save_progress(SaveProgressPayload {
+            chapter_id: loose,
+            last_page: 4,
+            total_pages: 7,
+            is_read: false,
+        })
+        .expect("save progress");
+        for page in [2, 6] {
+            core.add_page_bookmark(SavePageBookmarkPayload {
+                chapter_id: loose,
+                page,
+                note: None,
+            })
+            .expect("mark a page");
+        }
+        let counts = || {
+            let comics = core
+                .list_library_comics_raw(SortBy::Name, SortDir::Asc)
+                .expect("list");
+            (
+                comics[0].chapter_count,
+                comics[0].in_progress_chapter_count,
+                comics[0].read_chapter_count,
+            )
+        };
+        assert_eq!(counts(), (3, 1, 0));
+
+        fs::rename(comic.join("front.jpg"), comic.join("front cover.jpg")).expect("rename");
+        if scans {
+            core.scan_libraries().expect("scan");
+        } else {
+            assert!(core.refresh_comic_info(&comic_path).expect("visit"));
+        }
+        assert!(!core.refresh_comic_info(&comic_path).expect("visit again"));
+        assert_eq!(counts(), (2, 1, 0));
+
+        let history = core.list_reading_history().expect("history");
+        assert_eq!(history.len(), 1);
+        let read = &history[0];
+        assert_eq!(read.chapter_source_path, chapter_path("Chapter 2"));
+        assert_eq!((read.last_page, read.total_pages), (1, 3));
+        let marked = core
+            .list_page_bookmarks(open(&chapter_path("Chapter 1")))
+            .expect("marked pages");
+        assert_eq!(marked.iter().map(|it| it.page).collect::<Vec<_>>(), [2]);
+        assert_eq!(
+            core.list_bookmarks(&comic_path).expect("bookmarks"),
+            [chapter_path("Chapter 1")]
+        );
+    }
+}
+
+/// Images that were moved out of the comic's folder leave nothing behind
+/// either, and a comic with a chapter it was read to later keeps that one.
+#[test]
+fn an_older_place_among_loose_pages_does_not_replace_a_newer_one() {
+    let temp = tempdir().expect("tempdir");
+    let library = temp.path().join("library");
+    let comic = library.join("Comic A");
+    fs::create_dir_all(comic.join("Chapter 1")).expect("chapter 1");
+    for page in ["1.jpg", "2.jpg", "3.jpg"] {
+        fs::write(comic.join("Chapter 1").join(page), b"").expect("a page");
+    }
+    fs::write(comic.join("front.jpg"), b"").expect("a loose page");
+    let core = ComicRdCore::open(temp.path().join("app-data")).expect("open core");
+    core.set_setting(
+        "library_source_input",
+        &serde_json::to_string(&library).unwrap(),
+    )
+    .expect("set library source");
+    let comic_path = comic.to_string_lossy().to_string();
+    let chapter = comic.join("Chapter 1").to_string_lossy().to_string();
+    let read = |path: &str, last_page: i64| {
+        let chapter_id = core
+            .open_chapter_for_reading(OpenChapterPayload {
+                comic_source_path: comic_path.clone(),
+                chapter_source_path: path.to_string(),
+            })
+            .expect("open a chapter");
+        core.save_progress(SaveProgressPayload {
+            chapter_id,
+            last_page,
+            total_pages: 3,
+            is_read: last_page == 2,
+        })
+        .expect("save progress");
+    };
+    read(&comic_path, 0);
+    read(&chapter, 2);
+
+    fs::remove_file(comic.join("front.jpg")).expect("remove");
+    assert!(core.refresh_comic_info(&comic_path).expect("visit"));
+    let history = core.list_reading_history().expect("history");
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].chapter_source_path, chapter);
+    assert_eq!((history[0].last_page, history[0].is_read), (2, true));
 }
 
 #[test]

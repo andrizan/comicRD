@@ -8,7 +8,7 @@ use rusqlite::{Connection, params};
 use walkdir::WalkDir;
 
 use crate::ComicRdCore;
-use crate::archive::folder::{dir_has_images, image_entries_in_dir_shallow};
+use crate::archive::folder::{dir_has_images, image_entries_in_dir_shallow, is_cover};
 use crate::archive::natural_sort::sort_paths_naturally;
 use crate::archive::{is_archive, source_type_for_path};
 use crate::comic::info::retitle_from_comic_info;
@@ -154,22 +154,13 @@ pub(crate) fn comic_title_for_path(path: &Path) -> String {
         .to_string()
 }
 
+/// The chapters in a comic's folder: the folders with images, the archives,
+/// and before them the images that lie loose in the folder itself.
+///
+/// A cover beside the chapters is not one of them. Without any other chapter
+/// it is all there is to show, and stays one.
 pub(crate) fn discover_chapter_entries_from_comic_dir(comic_dir: &Path) -> Vec<ChapterEntry> {
-    let source_path = comic_dir.to_string_lossy().to_string();
     let mut chapter_entries = Vec::new();
-    let mut chapter_index = 1i64;
-
-    let root_images = image_entries_in_dir_shallow(comic_dir);
-    if !root_images.is_empty() {
-        chapter_entries.push(ChapterEntry {
-            title: "Chapter 1".to_string(),
-            source_path: source_path.clone(),
-            source_type: "folder".to_string(),
-            index: chapter_index,
-        });
-        chapter_index += 1;
-    }
-
     let children = sort_paths_naturally(
         WalkDir::new(comic_dir)
             .min_depth(1)
@@ -205,9 +196,8 @@ pub(crate) fn discover_chapter_entries_from_comic_dir(comic_dir: &Path) -> Vec<C
                         .to_string(),
                     source_path: child.to_string_lossy().to_string(),
                     source_type: "folder".to_string(),
-                    index: chapter_index,
+                    index: 0,
                 });
-                chapter_index += 1;
             }
 
             for archive in nested_archives {
@@ -219,9 +209,8 @@ pub(crate) fn discover_chapter_entries_from_comic_dir(comic_dir: &Path) -> Vec<C
                         .to_string(),
                     source_path: archive.to_string_lossy().to_string(),
                     source_type: source_type_for_path(&archive),
-                    index: chapter_index,
+                    index: 0,
                 });
-                chapter_index += 1;
             }
         }
 
@@ -234,12 +223,31 @@ pub(crate) fn discover_chapter_entries_from_comic_dir(comic_dir: &Path) -> Vec<C
                     .to_string(),
                 source_path: child.to_string_lossy().to_string(),
                 source_type: source_type_for_path(&child),
-                index: chapter_index,
+                index: 0,
             });
-            chapter_index += 1;
         }
     }
 
+    let loose = image_entries_in_dir_shallow(comic_dir);
+    let has_loose_pages = if chapter_entries.is_empty() {
+        !loose.is_empty()
+    } else {
+        loose.iter().any(|image| !is_cover(image))
+    };
+    if has_loose_pages {
+        chapter_entries.insert(
+            0,
+            ChapterEntry {
+                title: "Chapter 1".to_string(),
+                source_path: comic_dir.to_string_lossy().to_string(),
+                source_type: "folder".to_string(),
+                index: 0,
+            },
+        );
+    }
+    for (index, entry) in (1..).zip(&mut chapter_entries) {
+        entry.index = index;
+    }
     chapter_entries
 }
 

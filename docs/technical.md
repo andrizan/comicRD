@@ -297,6 +297,14 @@ A comic's chapter list is reused only while the folder's modified time still
 matches, for at most 60 s. A modified time younger than 1 s is never trusted: a
 second change in the same clock tick would not show.
 
+**A cover is not a chapter.** Images that lie loose in a comic's folder are its
+"Chapter 1", but one with the word `cover`, `folder`, `poster`, `thumb` or
+`thumbnail` in its name is shown as the comic's cover instead. Only a comic that
+has nothing else keeps it as a chapter, so that it can be looked at. 2.x counted
+every such image as a chapter, one that also held the pages of the folders beside
+it. It is removed when the comic is scanned or its page is visited, and the place
+and the marked pages in it move to the chapters they belong to.
+
 **Chapters** are sorted naturally by their name without the extension: `06.5`
 comes after `06` and before `07`, `10` after `9`, whatever the archive type.
 

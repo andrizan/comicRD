@@ -33,6 +33,7 @@ The library listing (`list_library_comics_raw`) uses the **filesystem** as its s
 
 - It walks the library folder at **depth 1 only**. Never traverse chapter folders while listing: that is O(N*M) filesystem operations.
 - Each top-level entry (folder or archive) is one comic.
+- An image beside the chapters that is named like a cover (`is_cover`) is the comic's cover, not a chapter, unless there is nothing else. Other loose images are "Chapter 1", stored under the comic's own key. Once they are gone, a scan or a visit of the comic's page removes that row and moves its progress and page marks to the chapter they belong to (`comic/loose_pages.rs`).
 - Chapter counts and read progress come from the database only for comics it already knows; others show `0/0/0`.
 - The entries are cached for 30 seconds, for one library folder. The counts are not: they are read from the database for every listing. Whatever changes the entries or invalidates what is known about them must clear that cache: a scan, an imported backup, Optimize, a change seen by the library watch, the Refresh button.
 

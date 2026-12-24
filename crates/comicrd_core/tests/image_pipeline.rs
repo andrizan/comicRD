@@ -203,6 +203,28 @@ fn get_chapter_pages_skips_non_images_and_keeps_undecodable_entries() {
 }
 
 #[test]
+fn the_cover_of_a_comic_is_the_image_named_like_one() {
+    let temp = tempdir().expect("tempdir");
+    let comic = temp.path().join("library").join("Comic A");
+    fs::create_dir_all(comic.join("Chapter 1")).expect("chapter 1");
+    let core = ComicRdCore::open(temp.path().join("app-data")).expect("open core");
+    let red = |file: std::path::PathBuf, red: u8| {
+        image::RgbImage::from_pixel(60, 90, image::Rgb([red, 20, 30]))
+            .save(file)
+            .expect("save image");
+    };
+    red(comic.join("Chapter 1").join("001.png"), 50);
+    red(comic.join("001.png"), 120);
+    red(comic.join("Cover.png"), 220);
+    let cover = core
+        .get_comic_thumbnail(&comic.to_string_lossy(), 60, 90)
+        .expect("thumbnail");
+    let cover = image::load_from_memory(&cover).expect("decode").to_rgb8();
+    let shade = cover.get_pixel(30, 45).0[0];
+    assert!(shade.abs_diff(220) <= 4, "not the cover: {shade}");
+}
+
+#[test]
 fn get_comic_thumbnail_fills_the_box_and_caches_on_disk_and_in_memory() {
     let temp = tempdir().expect("tempdir");
     let app_data = temp.path().join("app-data");

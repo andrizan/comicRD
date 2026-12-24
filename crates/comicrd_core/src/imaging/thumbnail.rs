@@ -11,7 +11,7 @@ use image::imageops::FilterType;
 use image::{ColorType, DynamicImage};
 
 use crate::ComicRdCore;
-use crate::archive::folder::{image_entries_in_dir, image_entries_in_dir_shallow};
+use crate::archive::folder::{image_entries_in_dir, image_entries_in_dir_shallow, is_cover};
 use crate::archive::{archive_image_bytes, archive_image_entries};
 use crate::comic::chapters::discover_chapter_entries_for_comic;
 use crate::imaging::resize::fir_resize;
@@ -196,9 +196,9 @@ impl ComicRdCore {
 
 /// Load the first suitable image bytes for a comic source.
 ///
-/// For folder comics this first tries root-level images. If the folder has no
-/// cover image, it falls back to the first page of the earliest chapter that
-/// contains images.
+/// For folder comics this first tries root-level images, one named like a
+/// cover before the others. If the folder has none, it falls back to the first
+/// page of the earliest chapter that contains images.
 /// For archive comics this reads the first image entry in natural order.
 ///
 /// Returns an empty `Vec` when the source has no usable images at all (empty
@@ -213,10 +213,10 @@ pub(crate) fn load_cover_image_bytes(source_path: &str) -> Result<Vec<u8>, Strin
         return Ok(Vec::new());
     }
     if path.is_dir() {
-        // Prefer a root-level cover image.
         let root_images = image_entries_in_dir_shallow(path);
-        if let Some(first) = root_images.first() {
-            return std::fs::read(first).map_err(|e| format!("failed reading cover image: {e}"));
+        let cover = root_images.iter().find(|image| is_cover(image));
+        if let Some(cover) = cover.or(root_images.first()) {
+            return std::fs::read(cover).map_err(|e| format!("failed reading cover image: {e}"));
         }
 
         // Fall back to the first readable page of chapter 1 (or the first

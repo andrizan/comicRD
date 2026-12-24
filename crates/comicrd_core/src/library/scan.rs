@@ -282,9 +282,10 @@ impl ComicRdCore {
                         &mut missing,
                     )?
                 };
+                let chapter_paths = plan.chapter_paths();
+                self.forget_loose_pages(&root, plan.source_path(), &chapter_paths)?;
                 // Metadata never fails a scan.
-                let _ =
-                    self.refresh_comic_info_with(&root, plan.source_path(), &plan.chapter_paths());
+                let _ = self.refresh_comic_info_with(&root, plan.source_path(), &chapter_paths);
                 comic_count += entry_comics;
                 chapter_count += entry_chapters;
                 processed_entries += 1;
