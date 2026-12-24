@@ -20,6 +20,7 @@ use std::path::Path;
 use rusqlite::{Connection, params};
 
 use crate::ComicRdCore;
+use crate::archive::folder::LOOSE_PAGES;
 use crate::archive::{chapter_size_bytes, source_type_for_path};
 use crate::comic::chapters::ChapterEntry;
 use crate::comic::chapters::comic_title_for_path;
@@ -114,7 +115,12 @@ pub(crate) fn measure_once(
     }
     let path = root.path_of(key);
     let path = Path::new(&path);
-    let size = chapter_size_bytes(path, &source_type_for_path(path));
+    // A comic's folder is only a chapter for the pages that lie loose in it.
+    let size = if key.is_comic() && path.is_dir() {
+        chapter_size_bytes(path, LOOSE_PAGES)
+    } else {
+        chapter_size_bytes(path, &source_type_for_path(path))
+    };
     measured.insert(key.clone(), size);
     size
 }
@@ -185,9 +191,8 @@ impl MissingComics {
         )?;
         let mut missing = Vec::new();
         for mut comic in comics {
-            // A comic is an entry of the library folder itself, and those are
-            // all `at_hand` tells about.
-            if comic.key.as_str().contains('/') || at_hand.contains(&comic.key) {
+            // The entries of the library folder are all `at_hand` tells about.
+            if !comic.key.is_comic() || at_hand.contains(&comic.key) {
                 continue;
             }
             comic.chapters = rows(

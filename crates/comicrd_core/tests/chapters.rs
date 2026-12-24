@@ -23,6 +23,19 @@ fn set_dir_modified(dir: &Path, time: SystemTime) {
         .expect("set folder modified time");
 }
 
+/// Gives the loose pages of "Comic A" the type 2.x stored for them.
+fn store_loose_pages_like_2x(app_data: &Path) {
+    let changed = rusqlite::Connection::open(app_data.join("comicrd.db"))
+        .and_then(|db| {
+            db.execute(
+                "UPDATE chapters SET source_type = 'folder' WHERE source_path = 'Comic A'",
+                [],
+            )
+        })
+        .expect("change the type");
+    assert_eq!(changed, 1);
+}
+
 #[test]
 fn list_comic_chapters_raw_discovers_folder_root_images_child_folders_and_archives() {
     let temp = tempdir().expect("tempdir");
@@ -113,7 +126,14 @@ fn a_cover_beside_the_chapters_is_not_a_chapter() {
 /// place and the marks stay.
 #[test]
 fn a_cover_that_was_stored_as_a_chapter_leaves_the_place_in_the_comic() {
-    for scans in [true, false] {
+    // The page the chapter was read to, of seven: those of the two chapters,
+    // then the image itself. And where that is now.
+    for (scans, last_page, place) in [
+        (true, 4, (1, false)),
+        (false, 4, (1, false)),
+        // Finished, with the cover as the last page.
+        (false, 6, (2, true)),
+    ] {
         let temp = tempdir().expect("tempdir");
         let library = temp.path().join("library");
         let comic = library.join("Comic A");
@@ -141,12 +161,11 @@ fn a_cover_that_was_stored_as_a_chapter_leaves_the_place_in_the_comic() {
             .expect("open a chapter")
         };
         let loose = open(&comic_path);
-        // Its seven pages: those of the two chapters, then the image itself.
         core.save_progress(SaveProgressPayload {
             chapter_id: loose,
-            last_page: 4,
+            last_page,
             total_pages: 7,
-            is_read: false,
+            is_read: last_page == 6,
         })
         .expect("save progress");
         for page in [2, 6] {
@@ -167,7 +186,9 @@ fn a_cover_that_was_stored_as_a_chapter_leaves_the_place_in_the_comic() {
                 comics[0].read_chapter_count,
             )
         };
-        assert_eq!(counts(), (3, 1, 0));
+        let read = last_page == 6;
+        assert_eq!(counts(), (3, i64::from(!read), i64::from(read)));
+        store_loose_pages_like_2x(&temp.path().join("app-data"));
 
         fs::rename(comic.join("front.jpg"), comic.join("front cover.jpg")).expect("rename");
         if scans {
@@ -176,13 +197,14 @@ fn a_cover_that_was_stored_as_a_chapter_leaves_the_place_in_the_comic() {
             assert!(core.refresh_comic_info(&comic_path).expect("visit"));
         }
         assert!(!core.refresh_comic_info(&comic_path).expect("visit again"));
-        assert_eq!(counts(), (2, 1, 0));
+        assert_eq!(counts(), (2, i64::from(!read), i64::from(read)));
 
         let history = core.list_reading_history().expect("history");
         assert_eq!(history.len(), 1);
-        let read = &history[0];
-        assert_eq!(read.chapter_source_path, chapter_path("Chapter 2"));
-        assert_eq!((read.last_page, read.total_pages), (1, 3));
+        let latest = &history[0];
+        assert_eq!(latest.chapter_source_path, chapter_path("Chapter 2"));
+        assert_eq!((latest.last_page, latest.is_read), place);
+        assert_eq!(latest.total_pages, 3);
         let marked = core
             .list_page_bookmarks(open(&chapter_path("Chapter 1")))
             .expect("marked pages");
@@ -231,6 +253,7 @@ fn an_older_place_among_loose_pages_does_not_replace_a_newer_one() {
     };
     read(&comic_path, 0);
     read(&chapter, 2);
+    store_loose_pages_like_2x(&temp.path().join("app-data"));
 
     fs::remove_file(comic.join("front.jpg")).expect("remove");
     assert!(core.refresh_comic_info(&comic_path).expect("visit"));
@@ -238,6 +261,100 @@ fn an_older_place_among_loose_pages_does_not_replace_a_newer_one() {
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].chapter_source_path, chapter);
     assert_eq!((history[0].last_page, history[0].is_read), (2, true));
+}
+
+/// "Chapter 1" once had the pages of the chapters beside it as well, and they
+/// were read twice.
+#[test]
+fn loose_pages_are_a_chapter_without_the_folders_beside_them() {
+    // How the comic comes to be looked at again after 2.x.
+    for way in ["new", "scan", "visit", "open"] {
+        let temp = tempdir().expect("tempdir");
+        let app_data = temp.path().join("app-data");
+        let library = temp.path().join("library");
+        let comic = library.join("Comic A");
+        fs::create_dir_all(comic.join("Chapter 2")).expect("chapter 2");
+        for page in ["01.jpg", "02.jpg"] {
+            fs::write(comic.join(page), [0; 10]).expect("a loose page");
+        }
+        for page in ["1.jpg", "2.jpg", "3.jpg"] {
+            fs::write(comic.join("Chapter 2").join(page), [0; 100]).expect("a page");
+        }
+        let core = ComicRdCore::open(&app_data).expect("open core");
+        core.set_setting(
+            "library_source_input",
+            &serde_json::to_string(&library).unwrap(),
+        )
+        .expect("set library source");
+        let comic_path = comic.to_string_lossy().to_string();
+        let chapter_path = comic.join("Chapter 2").to_string_lossy().to_string();
+        let open = |chapter: &str| {
+            core.open_chapter_for_reading(OpenChapterPayload {
+                comic_source_path: comic_path.clone(),
+                chapter_source_path: chapter.to_string(),
+            })
+            .expect("open a chapter")
+        };
+        let pages = |chapter: i64| {
+            let pages = core.get_chapter_pages(chapter).expect("pages");
+            pages.into_iter().map(|it| it.name).collect::<Vec<_>>()
+        };
+        let marks = |chapter: i64| {
+            let marks = core.list_page_bookmarks(chapter).expect("marked pages");
+            marks.iter().map(|it| it.page).collect::<Vec<_>>()
+        };
+        let loose = open(&comic_path);
+
+        if way != "new" {
+            store_loose_pages_like_2x(&app_data);
+            assert_eq!(pages(loose).len(), 5, "as 2.x read it");
+            core.save_progress(SaveProgressPayload {
+                chapter_id: loose,
+                last_page: 3,
+                total_pages: 5,
+                is_read: false,
+            })
+            .expect("save progress");
+            for page in [1, 4] {
+                core.add_page_bookmark(SavePageBookmarkPayload {
+                    chapter_id: loose,
+                    page,
+                    note: None,
+                })
+                .expect("mark a page");
+            }
+        }
+        match way {
+            "scan" => drop(core.scan_libraries().expect("scan")),
+            "visit" => assert!(core.refresh_comic_info(&comic_path).expect("visit")),
+            "open" => assert_eq!(open(&comic_path), loose),
+            _ => {}
+        }
+
+        assert_eq!(pages(loose), ["01.jpg", "02.jpg"], "{way}");
+        let chapters = core.list_comic_chapters_raw(&comic_path).expect("list");
+        assert_eq!(
+            chapters
+                .iter()
+                .map(|it| (it.title.as_str(), it.size_bytes))
+                .collect::<Vec<_>>(),
+            [("Chapter 1", 20), ("Chapter 2", 300)],
+            "{way}"
+        );
+        if way == "new" {
+            continue;
+        }
+        // The fourth page of five was the second one of chapter 2. The loose
+        // ones before it were read.
+        let history = core.list_reading_history().expect("history");
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].chapter_source_path, chapter_path, "{way}");
+        assert_eq!((history[0].last_page, history[0].total_pages), (1, 3));
+        assert!(chapters[0].is_read && !chapters[1].is_read, "{way}");
+        assert_eq!(marks(loose), [1], "{way}");
+        assert_eq!(marks(open(&chapter_path)), [2], "{way}");
+        assert!(!core.refresh_comic_info(&comic_path).expect("visit again"));
+    }
 }
 
 #[test]

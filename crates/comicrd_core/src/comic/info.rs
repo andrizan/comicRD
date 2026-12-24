@@ -20,8 +20,8 @@ impl ComicRdCore {
     /// list as well.
     ///
     /// A comic or chapter that was renamed gets its progress and marks back
-    /// first (see relink.rs), and a chapter that never was one leaves (see
-    /// loose_pages.rs). Then the ComicInfo.xml of the comic and its
+    /// first (see relink.rs), and what 2.x stored about loose pages is sorted
+    /// out (see loose_pages.rs). Then the ComicInfo.xml of the comic and its
     /// chapters is read where it changed since last time (one small read per
     /// changed source, outside the DB lock), for the comic page and the genre
     /// filter.
@@ -45,10 +45,10 @@ impl ComicRdCore {
             .into_iter()
             .map(|chapter| chapter.source_path)
             .collect::<Vec<_>>();
-        let dropped = self.forget_loose_pages(&root, comic_source_path, &chapter_paths)?;
+        let settled = self.settle_loose_pages(&root, comic_source_path)?;
         let changed = self.refresh_comic_info_with(&root, comic_source_path, &chapter_paths);
         // The progress moved whether or not the metadata could be read.
-        if renamed || dropped {
+        if renamed || settled {
             return Ok(true);
         }
         changed

@@ -14,7 +14,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use crate::archive::folder::{ignored_fs_entry, image_entries_in_dir};
+use crate::archive::folder::{LOOSE_PAGES, chapter_images, ignored_fs_entry};
 use crate::archive::rar::{rar_image_bytes, rar_image_entries};
 use crate::archive::sevenz::{open_sevenz, sevenz_image_bytes, sevenz_image_entries};
 use crate::archive::tar::{open_tar, tar_entry_name, tar_image_bytes, tar_image_entries};
@@ -76,10 +76,9 @@ pub(crate) fn is_image(path: &Path) -> bool {
 }
 
 pub(crate) fn chapter_size_bytes(path: &Path, source_type: &str) -> i64 {
-    if source_type == "folder" {
-        let entries = image_entries_in_dir(path);
+    if matches!(source_type, "folder" | LOOSE_PAGES) {
         let mut total: i64 = 0;
-        for entry in entries {
+        for entry in chapter_images(path, source_type) {
             if let Ok(meta) = fs::metadata(&entry) {
                 total = total.saturating_add(meta.len() as i64);
             }

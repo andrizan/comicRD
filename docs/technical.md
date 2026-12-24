@@ -297,13 +297,16 @@ A comic's chapter list is reused only while the folder's modified time still
 matches, for at most 60 s. A modified time younger than 1 s is never trusted: a
 second change in the same clock tick would not show.
 
-**A cover is not a chapter.** Images that lie loose in a comic's folder are its
-"Chapter 1", but one with the word `cover`, `folder`, `poster`, `thumb` or
-`thumbnail` in its name is shown as the comic's cover instead. Only a comic that
-has nothing else keeps it as a chapter, so that it can be looked at. 2.x counted
-every such image as a chapter, one that also held the pages of the folders beside
-it. It is removed when the comic is scanned or its page is visited, and the place
-and the marked pages in it move to the chapters they belong to.
+**Loose pages.** Images that lie loose in a comic's folder are its "Chapter 1",
+without those of the folders beside them, which are chapters of their own. One
+with the word `cover`, `folder`, `poster`, `thumb` or `thumbnail` in its name is
+shown as the comic's cover instead of being a chapter; only a comic that has
+nothing else keeps it as one, so that it can be looked at.
+
+2.x made a chapter of a cover too, and gave "Chapter 1" the pages of every folder
+in the comic, so that they were read twice. That is put right when the comic is
+scanned, visited or opened: the place and the marked pages move to the chapters
+they belong to, and a chapter that was only a cover goes.
 
 **Read counts** on the library's cards and the comic's page are of finished
 chapters. One that was only begun makes the comic "Reading", nothing more.

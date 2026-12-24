@@ -8,7 +8,7 @@ use rusqlite::{Connection, params};
 use walkdir::WalkDir;
 
 use crate::ComicRdCore;
-use crate::archive::folder::{dir_has_images, image_entries_in_dir_shallow, is_cover};
+use crate::archive::folder::{LOOSE_PAGES, dir_has_images, image_entries_in_dir_shallow, is_cover};
 use crate::archive::natural_sort::sort_paths_naturally;
 use crate::archive::{is_archive, source_type_for_path};
 use crate::comic::info::retitle_from_comic_info;
@@ -68,10 +68,17 @@ impl ComicRdCore {
     }
 
     pub fn open_chapter_for_reading(&self, payload: OpenChapterPayload) -> Result<i64, String> {
+        let comic = payload.comic_source_path.clone();
         let mut conn = self.db()?;
         let result = open_chapter_for_reading_conn(&mut conn, payload);
+        let root = library_root(&conn);
         drop(conn);
         if result.is_ok() {
+            // Before its pages are listed: they decide what a stored page
+            // number means.
+            if let Ok(root) = root {
+                self.settle_loose_pages(&root, &comic)?;
+            }
             self.clear_library_list_cache();
             self.clear_chapter_discovery_cache();
         }
@@ -240,7 +247,7 @@ pub(crate) fn discover_chapter_entries_from_comic_dir(comic_dir: &Path) -> Vec<C
             ChapterEntry {
                 title: "Chapter 1".to_string(),
                 source_path: comic_dir.to_string_lossy().to_string(),
-                source_type: "folder".to_string(),
+                source_type: LOOSE_PAGES.to_string(),
                 index: 0,
             },
         );
@@ -370,7 +377,7 @@ pub(crate) fn list_comic_chapters_raw_conn_with_discovered(
             title: chapter.title.clone(),
             chapter_index: chapter.index,
             source_path: chapter.source_path.clone(),
-            source_type: source_type_for_path(Path::new(&chapter.source_path)),
+            source_type: chapter.source_type.clone(),
             date_modified,
             page_count,
             is_read,

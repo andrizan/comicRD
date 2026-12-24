@@ -15,7 +15,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use crate::ComicRdCore;
-use crate::archive::folder::image_entries_in_dir;
+use crate::archive::folder::{LOOSE_PAGES, chapter_images};
 use crate::archive::session::ensure_session;
 use crate::archive::uses_extract_session;
 use crate::archive::zip::zip_image_entries_with_dimensions;
@@ -105,8 +105,8 @@ pub(crate) fn build_page_list(
     source_type: &str,
 ) -> Result<Vec<PageInfo>, String> {
     match source_type {
-        "folder" => Ok(page_infos(
-            image_entries_in_dir(Path::new(source_path))
+        "folder" | LOOSE_PAGES => Ok(page_infos(
+            chapter_images(Path::new(source_path), source_type)
                 .into_iter()
                 .map(|path| {
                     let name = path
@@ -177,7 +177,7 @@ impl SourceStamp {
     /// clean index entries).
     pub(crate) fn read(source_path: &str, source_type: &str) -> Option<Self> {
         let now = SystemTime::now();
-        if source_type != "folder" {
+        if !matches!(source_type, "folder" | LOOSE_PAGES) {
             let meta = fs::metadata(source_path).ok()?;
             return Some(Self {
                 stamp: settled_nanos(meta.modified().ok()?, now)?,
@@ -187,7 +187,7 @@ impl SourceStamp {
         let root = Path::new(source_path);
         let mut fingerprint = Fnv::new();
         let mut size = 0_i64;
-        for page in image_entries_in_dir(root) {
+        for page in chapter_images(root, source_type) {
             let meta = fs::metadata(&page).ok()?;
             let modified = settled_nanos(meta.modified().ok()?, now)?;
             let relative = page.strip_prefix(root).unwrap_or(&page);

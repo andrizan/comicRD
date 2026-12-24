@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::archive::folder::image_entries_in_dir;
+use crate::archive::folder::{LOOSE_PAGES, chapter_images};
 use crate::archive::session::{ExtractSession, ensure_session};
 use crate::archive::{archive_image_bytes, archive_image_entries};
 
@@ -231,8 +231,9 @@ fn compute_page_source(
     source_type: &str,
 ) -> Result<PageSource, String> {
     match source_type {
-        "folder" => Ok(PageSource::Folder(Arc::new(image_entries_in_dir(
+        "folder" | LOOSE_PAGES => Ok(PageSource::Folder(Arc::new(chapter_images(
             Path::new(source_path),
+            source_type,
         )))),
         "zip" | "cbz" => Ok(PageSource::Archive {
             source_path: PathBuf::from(source_path),

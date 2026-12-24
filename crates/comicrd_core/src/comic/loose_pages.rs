@@ -1,23 +1,39 @@
-//! The chapter made of the images that lie loose in a comic's folder, once it
-//! is none any more: they were moved, or are the comic's cover, which 2.x
-//! counted as a chapter.
+//! The chapter made of the images that lie loose in a comic's folder.
 //!
-//! Nothing else notices. That chapter has the comic's own key, and the folder
-//! is still there, so Optimize keeps its row and the listing goes on counting a
-//! chapter that the comic's page does not show.
+//! It has the comic's own key, and that is why it needs looking after: the
+//! folder is there whatever becomes of the images. Two things are sorted out
+//! here, wherever a comic is scanned, visited or opened.
 //!
-//! The row can hold a place in the comic, because the pages of a folder are
-//! those of the folders in it as well: whoever began 2.x's "Chapter 1" had the
-//! whole comic before them. Such a place, and marked pages, move to the chapter
-//! they are in.
+//! - **It is no chapter any more.** The images were moved, or are the comic's
+//!   cover, which 2.x counted as a chapter. Optimize would keep the row, and
+//!   the listing would go on counting a chapter that the comic's page does not
+//!   show.
+//! - **2.x stored it.** There it had the pages of every folder in the comic as
+//!   well, so whoever began that "Chapter 1" had the whole comic before them.
+//!   Its row has the type "folder" still, and its page numbers count those
+//!   pages.
+//!
+//! Either way the place and the marked pages move to the chapter that has the
+//! page.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::ComicRdCore;
-use crate::archive::folder::image_entries_in_dir;
+use crate::archive::chapter_size_bytes;
+use crate::archive::folder::{LOOSE_PAGES, chapter_images};
+use crate::comic::chapters::discover_chapter_entries_for_comic;
 use crate::db::keys::{Key, LibraryRoot};
+
+/// The stored chapter of loose pages.
+struct Stored {
+    id: i64,
+    source_type: String,
+    /// The page it was read to, and when. A chapter that was only marked as
+    /// read has none.
+    read_to: Option<(i64, i64)>,
+}
 
 /// A page of a chapter.
 struct Place {
@@ -26,94 +42,146 @@ struct Place {
     pages: i64,
 }
 
+/// A chapter as it is now, with its pages.
+struct Chapter {
+    path: String,
+    key: Key,
+    pages: Vec<PathBuf>,
+}
+
 impl ComicRdCore {
-    /// Forgets the chapter of loose pages of a comic that has `chapter_paths`
-    /// now, when it is not among them. Returns whether there was one.
+    /// Brings the stored chapter of a comic's loose pages in line with what it
+    /// is now (see the top of this file). Returns whether anything changed.
     ///
-    /// For every other comic this is one lookup. The files are read without
-    /// the DB lock.
-    pub(crate) fn forget_loose_pages(
+    /// One lookup for a comic without such a chapter, and the comic's folder
+    /// is read once more for one that has it. No file is read under the DB
+    /// lock.
+    pub(crate) fn settle_loose_pages(
         &self,
         root: &LibraryRoot,
         comic_source_path: &str,
-        chapter_paths: &[String],
     ) -> Result<bool, String> {
-        let comic = root.require_key(comic_source_path)?;
+        let Some(comic) = root.key_of(comic_source_path) else {
+            return Ok(false);
+        };
+        let Some(stored) = stored_loose_pages(&*self.db()?, &comic)? else {
+            return Ok(false);
+        };
+        let entries = discover_chapter_entries_for_comic(comic_source_path)?;
+        let is_chapter = entries.iter().any(|it| it.source_type == LOOSE_PAGES);
         // No chapters at all: the folder could not be read, which says nothing.
-        if chapter_paths.is_empty()
-            || chapter_paths
-                .iter()
-                .any(|path| root.key_of(path).as_ref() == Some(&comic))
-        {
+        if entries.is_empty() || (is_chapter && stored.source_type == LOOSE_PAGES) {
             return Ok(false);
         }
-        let (id, read_to, marked) = {
-            let conn = self.db()?;
-            let Some((id, read_to)) = loose_pages(&conn, &comic)? else {
-                return Ok(false);
-            };
-            (id, read_to, marked_pages(&conn, id)?)
-        };
 
-        let pages = if read_to.is_some() || !marked.is_empty() {
-            image_entries_in_dir(Path::new(comic_source_path))
-        } else {
-            Vec::new()
-        };
-        let place = |page: i64| -> Option<Place> {
-            let page = pages.get(usize::try_from(page).ok()?)?;
-            let chapter = chapter_paths.iter().find(|path| page.starts_with(path))?;
-            let own = image_entries_in_dir(Path::new(chapter));
-            Some(Place {
-                chapter: root.key_of(chapter)?,
-                page: own.iter().position(|it| it == page)? as i64,
-                pages: own.len() as i64,
-            })
-        };
-        let read_to = read_to.and_then(place);
+        let marked = marked_pages(&*self.db()?, stored.id)?;
+        let comic_dir = Path::new(comic_source_path);
+        let (mut pages, mut chapters) = (Vec::new(), Vec::new());
+        if stored.read_to.is_some() || !marked.is_empty() {
+            pages = chapter_images(comic_dir, &stored.source_type);
+            chapters = entries
+                .into_iter()
+                .filter_map(|entry| {
+                    Some(Chapter {
+                        key: root.key_of(&entry.source_path)?,
+                        // An archive is no folder and has none.
+                        pages: chapter_images(Path::new(&entry.source_path), &entry.source_type),
+                        path: entry.source_path,
+                    })
+                })
+                .collect();
+        }
+        let place = |page: &PathBuf| place_of(page, &chapters);
+        let index = |page: i64| usize::try_from(page).ok().filter(|it| *it < pages.len());
+        // A cover may lie on the page itself: the one before it will do.
+        let read_to = stored.read_to.and_then(|(page, at)| {
+            let read = &pages[..=index(page)?];
+            Some((read.iter().rev().find_map(place)?, at))
+        });
         let marked = marked
             .into_iter()
-            .filter_map(|(mark, page)| Some((mark, place(page)?)))
+            .filter_map(|(mark, page)| Some((mark, place(&pages[index(page)?])?)))
             .collect::<Vec<_>>();
+        // The loose pages themselves were read when the place is in a chapter
+        // after them.
+        let own = chapters.iter().find(|it| it.key == comic);
+        let is_read = own.zip(read_to.as_ref()).is_some_and(|(own, (place, _))| {
+            let last = own.pages.last().and_then(|last| position(&pages, last));
+            let read = stored.read_to.and_then(|(page, _)| index(page));
+            place.chapter != comic && last < read
+        });
+        let now = is_chapter.then(|| {
+            (
+                chapter_images(comic_dir, LOOSE_PAGES).len() as i64,
+                chapter_size_bytes(comic_dir, LOOSE_PAGES),
+            )
+        });
 
         let mut conn = self.db()?;
         let tx = conn
             .transaction()
-            .map_err(|e| format!("failed starting to remove a chapter: {e}"))?;
-        if let Some(place) = read_to {
-            move_progress(&tx, id, &place)?;
+            .map_err(|e| format!("failed starting to settle loose pages: {e}"))?;
+        // Somebody else may have been here meanwhile.
+        if stored_loose_pages(&tx, &comic)?.is_none_or(|it| it.source_type != stored.source_type) {
+            return Ok(false);
         }
-        for (mark, place) in marked {
-            move_mark(&tx, mark, &place, &comic)?;
+        if let Some((place, at)) = &read_to {
+            move_progress(&tx, stored.id, place, *at, is_read)?;
         }
-        tx.execute("DELETE FROM chapters WHERE id = ?1", params![id])
-            .and_then(|_| {
-                tx.execute(
-                    "DELETE FROM bookmarks WHERE chapter_source_path = ?1",
-                    params![comic],
-                )
-            })
-            .map_err(|e| format!("failed removing a chapter: {e}"))?;
+        for (mark, place) in &marked {
+            move_mark(&tx, *mark, place, &comic)?;
+        }
+        match now {
+            Some((pages, size)) => keep_chapter(&tx, stored.id, &comic, pages, size)?,
+            None => drop_chapter(&tx, stored.id, &comic)?,
+        }
         tx.commit()
-            .map_err(|e| format!("failed saving a removed chapter: {e}"))?;
+            .map_err(|e| format!("failed saving loose pages: {e}"))?;
         drop(conn);
+        // The page source kept for the chapter has the old pages.
+        self.page_cache.release_chapter(stored.id);
         self.clear_library_list_cache();
         Ok(true)
     }
 }
 
-/// The row of a comic's loose pages, and the page they were read to. Chapters
-/// that were only marked as read (time 0) have none.
-fn loose_pages(conn: &Connection, comic: &Key) -> Result<Option<(i64, Option<i64>)>, String> {
+fn position(pages: &[PathBuf], page: &Path) -> Option<usize> {
+    pages.iter().position(|it| it == page)
+}
+
+/// Where a page is now. Loose pages have the comic's folder for a path, which
+/// every page starts with, so the pages themselves decide.
+fn place_of(page: &Path, chapters: &[Chapter]) -> Option<Place> {
+    chapters
+        .iter()
+        .filter(|chapter| page.starts_with(&chapter.path))
+        .find_map(|chapter| {
+            Some(Place {
+                chapter: chapter.key.clone(),
+                page: position(&chapter.pages, page)? as i64,
+                pages: chapter.pages.len() as i64,
+            })
+        })
+}
+
+/// The row of a comic's loose pages. An archive has the comic's key as well,
+/// but another type.
+fn stored_loose_pages(conn: &Connection, comic: &Key) -> Result<Option<Stored>, String> {
     conn.query_row(
         r#"
-      SELECT ch.id, r.last_page
+      SELECT ch.id, ch.source_type, r.last_page, r.updated_at
       FROM chapters ch
       LEFT JOIN reading_progress r ON r.chapter_id = ch.id AND r.updated_at > 0
-      WHERE ch.source_path = ?1
+      WHERE ch.source_path = ?1 AND ch.source_type IN ('folder', ?2)
       "#,
-        params![comic],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        params![comic, LOOSE_PAGES],
+        |row| {
+            Ok(Stored {
+                id: row.get(0)?,
+                source_type: row.get(1)?,
+                read_to: row.get::<_, Option<i64>>(2)?.zip(row.get(3)?),
+            })
+        },
     )
     .optional()
     .map_err(|e| format!("failed looking up loose pages: {e}"))
@@ -129,25 +197,38 @@ fn marked_pages(conn: &Connection, chapter: i64) -> Result<Vec<(i64, i64)>, Stri
         .map_err(|e| format!("failed loading marked pages: {e}"))
 }
 
-/// Gives the chapter of `place` the progress of chapter `from`, with its time.
-/// One it has from later stays.
-fn move_progress(conn: &Connection, from: i64, place: &Place) -> Result<(), String> {
-    conn.execute(
-        r#"
-      INSERT INTO reading_progress (chapter_id, last_page, total_pages, is_read, updated_at)
-      SELECT ch.id, ?1, ?2, ?1 + 1 >= ?2, r.updated_at
-      FROM chapters ch INNER JOIN reading_progress r ON r.chapter_id = ?3
-      WHERE ch.source_path = ?4
-      ON CONFLICT(chapter_id) DO UPDATE SET
-        last_page = excluded.last_page,
-        total_pages = excluded.total_pages,
-        is_read = MAX(is_read, excluded.is_read),
-        updated_at = excluded.updated_at
-      WHERE excluded.updated_at > updated_at
-      "#,
-        params![place.page, place.pages, from, place.chapter],
-    )
-    .map_err(|e| format!("failed moving progress: {e}"))?;
+/// Takes the progress away from chapter `from` and gives it to the one of
+/// `place`, with its time. One that chapter has from later stays. `is_read`
+/// leaves `from` marked as read, which "Continue" and the history skip.
+fn move_progress(
+    conn: &Connection,
+    from: i64,
+    place: &Place,
+    at: i64,
+    is_read: bool,
+) -> Result<(), String> {
+    let old = if is_read {
+        "UPDATE reading_progress SET is_read = 1, updated_at = 0 WHERE chapter_id = ?1"
+    } else {
+        "DELETE FROM reading_progress WHERE chapter_id = ?1"
+    };
+    conn.execute(old, params![from])
+        .and_then(|_| {
+            conn.execute(
+                r#"
+              INSERT INTO reading_progress (chapter_id, last_page, total_pages, is_read, updated_at)
+              SELECT id, ?1, ?2, ?1 + 1 >= ?2, ?3 FROM chapters WHERE source_path = ?4
+              ON CONFLICT(chapter_id) DO UPDATE SET
+                last_page = excluded.last_page,
+                total_pages = excluded.total_pages,
+                is_read = MAX(is_read, excluded.is_read),
+                updated_at = excluded.updated_at
+              WHERE excluded.updated_at > updated_at
+              "#,
+                params![place.page, place.pages, at, place.chapter],
+            )
+        })
+        .map_err(|e| format!("failed moving progress: {e}"))?;
     Ok(())
 }
 
@@ -172,5 +253,43 @@ fn move_mark(conn: &Connection, mark: i64, place: &Place, comic: &Key) -> Result
         )
     })
     .map_err(|e| format!("failed moving a marked page: {e}"))?;
+    Ok(())
+}
+
+/// From now on the chapter has its own pages only.
+fn keep_chapter(
+    conn: &Connection,
+    id: i64,
+    comic: &Key,
+    pages: i64,
+    size: i64,
+) -> Result<(), String> {
+    conn.execute(
+        r#"
+      UPDATE comics
+      SET size_bytes = size_bytes + ?1 - (SELECT size_bytes FROM chapters WHERE id = ?2)
+      WHERE source_path = ?3
+      "#,
+        params![size, id, comic],
+    )
+    .and_then(|_| {
+        conn.execute(
+            "UPDATE chapters SET source_type = ?1, page_count = ?2, size_bytes = ?3 WHERE id = ?4",
+            params![LOOSE_PAGES, pages, size, id],
+        )
+    })
+    .map_err(|e| format!("failed updating loose pages: {e}"))?;
+    Ok(())
+}
+
+fn drop_chapter(conn: &Connection, id: i64, comic: &Key) -> Result<(), String> {
+    conn.execute("DELETE FROM chapters WHERE id = ?1", params![id])
+        .and_then(|_| {
+            conn.execute(
+                "DELETE FROM bookmarks WHERE chapter_source_path = ?1",
+                params![comic],
+            )
+        })
+        .map_err(|e| format!("failed removing loose pages: {e}"))?;
     Ok(())
 }

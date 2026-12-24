@@ -79,6 +79,11 @@ impl Key {
         &self.0
     }
 
+    /// Whether this is a comic, an entry of the library folder itself.
+    pub(crate) fn is_comic(&self) -> bool {
+        !self.0.contains('/')
+    }
+
     /// The part of this key below `comic`: empty for the comic itself, `None`
     /// when it is not part of that comic.
     pub(crate) fn below(&self, comic: &Key) -> Option<&str> {

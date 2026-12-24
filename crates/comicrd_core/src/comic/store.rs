@@ -71,7 +71,10 @@ pub(crate) fn upsert_chapter(conn: &Connection, params: ChapterUpsert<'_>) -> Re
         conn.execute(
             r#"
         UPDATE chapters
-        SET comic_id = ?1, title = ?2, chapter_index = ?3, source_path = ?4, source_type = ?5, page_count = ?6, date_modified = ?7, size_bytes = ?8
+        SET comic_id = ?1, title = ?2, chapter_index = ?3, source_path = ?4,
+            -- Loose pages stored by 2.x: see `settle_loose_pages`.
+            source_type = CASE WHEN ?5 = 'images' AND source_type = 'folder' THEN source_type ELSE ?5 END,
+            page_count = ?6, date_modified = ?7, size_bytes = ?8
         WHERE id = ?9
         "#,
             params![
@@ -290,7 +293,13 @@ pub(crate) fn update_stored_names(
     .map_err(|e| format!("failed updating renamed comic: {e}"))?;
     for (key, chapter) in chapters {
         tx.execute(
-            "UPDATE chapters SET title = ?1, source_type = ?2, chapter_index = ?3 WHERE source_path = ?4",
+            r#"
+          UPDATE chapters
+          SET title = ?1, chapter_index = ?3,
+              -- Loose pages stored by 2.x: see `settle_loose_pages`.
+              source_type = CASE WHEN ?2 = 'images' AND source_type = 'folder' THEN source_type ELSE ?2 END
+          WHERE source_path = ?4
+          "#,
             params![chapter.title, chapter.source_type, chapter.index, key],
         )
         .map_err(|e| format!("failed updating renamed chapter: {e}"))?;

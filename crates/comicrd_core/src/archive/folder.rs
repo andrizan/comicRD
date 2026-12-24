@@ -39,6 +39,24 @@ fn image_entries_in_dir_with_depth(path: &Path, max_depth: usize) -> Vec<PathBuf
     entries
 }
 
+/// The type of the chapter that the images lying loose in a comic's folder
+/// make. The folders beside them are chapters of their own.
+///
+/// 2.x gave it the type "folder" and with it the pages of those chapters too.
+/// A row that still says so is read that way, since its progress counts those
+/// pages, until `settle_loose_pages` sorts it out.
+pub(crate) const LOOSE_PAGES: &str = "images";
+
+/// The pages of a chapter that is a folder or, with [`LOOSE_PAGES`], lies
+/// loose in one.
+pub(crate) fn chapter_images(path: &Path, source_type: &str) -> Vec<PathBuf> {
+    if source_type == LOOSE_PAGES {
+        image_entries_in_dir_shallow(path)
+    } else {
+        image_entries_in_dir(path)
+    }
+}
+
 pub(crate) fn image_entries_in_dir(path: &Path) -> Vec<PathBuf> {
     image_entries_in_dir_with_depth(path, 3)
 }
