@@ -13,6 +13,17 @@ pub fn was_installed() -> bool {
             .unwrap_or(false)
 }
 
+/// How the name of the file ends that a release offers for this system, to be
+/// unpacked by hand. `None` where a release has none.
+pub fn package_suffix() -> Option<&'static str> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => Some("-windows-x86_64.zip"),
+        ("linux", "x86_64") => Some("-linux-x86_64.tar.gz"),
+        ("macos", "aarch64") => Some("-macos.zip"),
+        _ => None,
+    }
+}
+
 /// Inno Setup leaves its uninstaller, `unins000.exe`, next to the app.
 fn has_uninstaller(folder: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(folder) else {

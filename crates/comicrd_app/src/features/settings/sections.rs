@@ -421,7 +421,7 @@ fn waiting() -> AnyElement {
 // --- about -------------------------------------------------------------
 
 /// What an update brings, and the way to it. A copy that can update itself
-/// does; the others lead to the release's page.
+/// does; for the others the browser downloads the file.
 fn update_offer(
     updates: &Entity<Updates>,
     status: &Status,
@@ -434,7 +434,10 @@ fn update_offer(
         let updates = updates.clone();
         move |_: &mut Window, cx: &mut App| updates.update(cx, action)
     };
-    let open_page = |page: String| move |_: &mut Window, cx: &mut App| cx.open_url(&page);
+    let open = |url: &str| {
+        let url = url.to_string();
+        move |_: &mut Window, cx: &mut App| cx.open_url(&url)
+    };
     let next = if let Status::Downloading(_, share) = status {
         let line = (text.update_downloading_template)((share * 100.).round() as u32);
         div()
@@ -450,9 +453,9 @@ fn update_offer(
             )
     } else {
         let main = if !updates.read(cx).can_install(release) {
-            SoftButton::new("open-release", text.download_update)
+            SoftButton::new("download-release", text.download_update)
                 .icon(AppIcon::Download)
-                .on_press(open_page(release.page.clone()))
+                .on_press(open(&release.package_url))
         } else if matches!(status, Status::Ready(..)) {
             SoftButton::new("install-update", text.restart_and_install)
                 .icon(AppIcon::Restart)
@@ -470,8 +473,16 @@ fn update_offer(
             .child(
                 SoftButton::new("view-release", text.view_release)
                     .icon(AppIcon::ExternalLink)
-                    .on_press(open_page(release.page.clone())),
+                    .on_press(open(&release.page)),
             )
+            // Not once it is downloaded: then the question is only when.
+            .when(!matches!(status, Status::Ready(..)), |this| {
+                this.child(
+                    SoftButton::new("ignore-release", text.ignore_update)
+                        .text()
+                        .on_press(act(Updates::ignore)),
+                )
+            })
     };
     let notes = (!release.notes.is_empty()).then(|| {
         div()

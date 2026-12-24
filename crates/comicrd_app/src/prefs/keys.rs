@@ -35,10 +35,11 @@ pub enum PrefKey {
     FavoritesDisplay,
     ChapterSortBy,
     ChapterSortDir,
+    IgnoredRelease,
 }
 
 impl PrefKey {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Appearance,
         Self::Locale,
         Self::Zoom,
@@ -59,6 +60,7 @@ impl PrefKey {
         Self::FavoritesDisplay,
         Self::ChapterSortBy,
         Self::ChapterSortDir,
+        Self::IgnoredRelease,
     ];
 
     /// The key in the database.
@@ -84,6 +86,7 @@ impl PrefKey {
             Self::FavoritesDisplay => "favorites_display_mode",
             Self::ChapterSortBy => "chapter_sort_by",
             Self::ChapterSortDir => "chapter_sort_dir",
+            Self::IgnoredRelease => "ignored_release",
         }
     }
 
@@ -134,6 +137,7 @@ impl PrefKey {
                 ChapterSort::FolderDate => "folder_date",
             }),
             Self::ChapterSortDir => sort_dir_text(prefs.chapter_sort.1),
+            Self::IgnoredRelease => text(&prefs.ignored_release),
         }
     }
 
@@ -222,6 +226,7 @@ impl PrefKey {
                 }
             }
             Self::ChapterSortDir => set(&mut prefs.chapter_sort.1, sort_dir(word)),
+            Self::IgnoredRelease => prefs.ignored_release = word.to_string(),
         }
     }
 }
@@ -321,6 +326,7 @@ mod tests {
             favorites_sort: (SortBy::FolderDate, SortDir::Desc),
             favorites_display: DisplayMode::List,
             chapter_sort: (ChapterSort::FolderDate, SortDir::Desc),
+            ignored_release: "9.1.0".to_string(),
         }
     }
 
@@ -370,8 +376,12 @@ mod tests {
     #[test]
     fn what_makes_no_sense_leaves_the_setting_alone() {
         for key in PrefKey::ALL {
-            // Any text names a folder, and any code but "id" is English.
-            if matches!(key, PrefKey::LibraryFolder | PrefKey::Locale) {
+            // Any text names a folder or a version, and any code but "id" is
+            // English.
+            if matches!(
+                key,
+                PrefKey::LibraryFolder | PrefKey::Locale | PrefKey::IgnoredRelease
+            ) {
                 continue;
             }
             for stored in ["", "null", "{}", r#""nonsense""#, "[1]"] {

@@ -546,8 +546,10 @@ image formats the app does not use, such as EXR and TIFF.
 
 - On Windows the app looks for a release every time it starts and announces it
   with a system notification. Elsewhere only the button in the settings looks.
+  A release the user ignores is not announced again; the next one is.
 - Only a copy installed by the Windows installer updates itself (it has an
-  `unins000.exe` next to it). Every other copy opens the release page.
+  `unins000.exe` next to it). For every other copy the browser downloads the file
+  for its system, or shows the release page where there is none.
 - The installer is downloaded to `%TEMP%\comicrd-update` and runs only when its
   SHA-256 is the one GitHub publishes for it. It runs with `/SILENT
   /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RELAUNCH=1`; the app closes the

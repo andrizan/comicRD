@@ -34,11 +34,12 @@ impl Installer for Fake {
     }
 }
 
-fn release() -> Release {
+pub(super) fn release() -> Release {
     Release {
         version: "9.1.0".to_string(),
         notes: String::new(),
         page: "https://example.invalid/release".to_string(),
+        package_url: "https://example.invalid/app.zip".to_string(),
         installer_url: String::new(),
         installer_name: "setup.exe".to_string(),
         installer_size: 1,
@@ -54,6 +55,16 @@ fn start(
 ) -> Library {
     let library = Library::new();
     library.open(cx);
+    announce(answer, supported, cx);
+    library
+}
+
+/// What happens at every start, in an app that is open already.
+pub(super) fn announce(
+    answer: Result<Option<Release>, String>,
+    supported: bool,
+    cx: &mut TestAppContext,
+) {
     cx.update(|cx| {
         // As `notify::identify` does on Windows, which shows no notification
         // of an app it cannot name.
@@ -65,10 +76,9 @@ fn start(
         Updates::announce_new_release(cx);
     });
     cx.run_until_parked();
-    library
 }
 
-fn press(action: Option<&str>, cx: &mut TestAppContext) {
+pub(super) fn press(action: Option<&str>, cx: &mut TestAppContext) {
     let shown = cx.shown_system_notifications();
     cx.simulate_system_notification_response(SystemNotificationResponse {
         tag: shown[0].tag.clone(),
@@ -104,12 +114,46 @@ fn the_notification_itself_leads_to_the_settings(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_copy_that_cannot_update_itself_opens_the_release(cx: &mut TestAppContext) {
+fn a_copy_that_cannot_update_itself_downloads_the_file(cx: &mut TestAppContext) {
     let _library = start(Ok(Some(release())), false, cx);
     let button = cx.shown_system_notifications()[0].actions[0].id.to_string();
     press(Some(&button), cx);
-    assert_eq!(cx.opened_url().as_deref(), Some(release().page.as_str()));
+    assert_eq!(cx.opened_url(), Some(release().package_url));
     assert_eq!(status(cx), Status::Available(release()));
+}
+
+#[gpui_kit::test]
+fn an_ignored_release_is_not_announced_again_but_the_next_one_is(cx: &mut TestAppContext) {
+    let _library = start(Ok(Some(release())), true, cx);
+    let button = cx.shown_system_notifications()[0].actions[1].id.to_string();
+    press(Some(&button), cx);
+    assert_eq!(status(cx), Status::Idle);
+    assert_eq!(cx.opened_url(), None);
+    // The app was not called to the front for it.
+    cx.read(|cx| assert_eq!(*cx.services().nav.read(cx).route(), Route::Library));
+    assert!(cx.delivered_system_notifications().is_empty());
+
+    announce(Ok(Some(release())), true, cx);
+    assert!(cx.delivered_system_notifications().is_empty());
+    assert_eq!(status(cx), Status::Idle);
+    // Whoever looks for it finds it all the same.
+    cx.update(|cx| {
+        let updates = cx.services().updates.clone();
+        updates.update(cx, Updates::check);
+    });
+    cx.run_until_parked();
+    assert_eq!(status(cx), Status::Available(release()));
+
+    let next = Release {
+        version: "9.2.0".to_string(),
+        ..release()
+    };
+    announce(Ok(Some(next)), true, cx);
+    assert!(
+        cx.delivered_system_notifications()[0]
+            .body
+            .contains("9.2.0")
+    );
 }
 
 #[gpui_kit::test]

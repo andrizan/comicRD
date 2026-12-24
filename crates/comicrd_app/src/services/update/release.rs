@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::platform::install;
+
 const LATEST: &str = "https://api.github.com/repos/andrizan/comicRD/releases/latest";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -12,6 +14,9 @@ pub struct Release {
     pub notes: String,
     /// The release's page.
     pub page: String,
+    /// What a copy that cannot update itself downloads: the file for this
+    /// system, or the page where the release has none.
+    pub package_url: String,
     pub installer_url: String,
     pub installer_name: String,
     pub installer_size: u64,
@@ -23,7 +28,7 @@ pub struct Release {
 /// Asks GitHub. `None` when there is nothing newer than `current`.
 pub fn check(current: &str) -> Result<Option<Release>, String> {
     let answer = ask(LATEST, super::CHECK_LIMIT)?;
-    Ok(newer_release(&answer, current))
+    Ok(newer_release(&answer, current, install::package_suffix()))
 }
 
 /// Fetches a JSON document, in `limit` or not at all.
@@ -41,22 +46,33 @@ fn ask(url: &str, limit: Duration) -> Result<Value, String> {
 }
 
 /// The release in GitHub's answer, if it has a Windows installer and is newer
-/// than `current`.
-fn newer_release(answer: &Value, current: &str) -> Option<Release> {
+/// than `current`. The name of this system's file ends in `package`.
+fn newer_release(answer: &Value, current: &str, package: Option<&str>) -> Option<Release> {
     let text = |value: &Value, key: &str| value[key].as_str().unwrap_or_default().to_string();
     let tag = text(answer, "tag_name");
     let version = tag.strip_prefix('v').unwrap_or(&tag).to_string();
-    let installer = answer["assets"].as_array()?.iter().find(|asset| {
+    let assets = answer["assets"].as_array()?;
+    let installer = assets.iter().find(|asset| {
         let name = asset["name"].as_str().unwrap_or_default();
         name.ends_with(".exe") && name.contains("setup")
     })?;
     if version.is_empty() || !is_newer(&version, current) {
         return None;
     }
+    let page = text(answer, "html_url");
+    let package_url = package.and_then(|suffix| {
+        let named = |asset: &&Value| {
+            let name = asset["name"].as_str();
+            name.is_some_and(|name| name.ends_with(suffix))
+        };
+        let url = &assets.iter().find(named)?["browser_download_url"];
+        url.as_str().map(str::to_string)
+    });
     Some(Release {
         version,
         notes: text(answer, "body"),
-        page: text(answer, "html_url"),
+        package_url: package_url.unwrap_or_else(|| page.clone()),
+        page,
         installer_url: installer["browser_download_url"].as_str()?.to_string(),
         installer_name: text(installer, "name"),
         installer_size: installer["size"].as_u64().unwrap_or_default(),
@@ -161,12 +177,25 @@ mod tests {
     #[test]
     fn a_newer_release_is_read_with_its_checksum() {
         let hex = "AB".repeat(32);
-        let release =
-            newer_release(&answer("v9.0.0", &format!("sha256:{hex}")), "3.0.0").expect("a release");
+        let release = newer_release(&answer("v9.0.0", &format!("sha256:{hex}")), "3.0.0", None)
+            .expect("a release");
         assert_eq!(release.version, "9.0.0");
         assert_eq!(release.installer_url, "https://x/w");
         assert_eq!(release.installer_size, 42);
         assert_eq!(release.sha256, Some(hex.to_lowercase()));
+    }
+
+    #[test]
+    fn the_file_for_this_system_is_offered_or_else_the_page() {
+        let offered = |suffix| {
+            newer_release(&answer("v9.0.0", ""), "3.0.0", suffix)
+                .expect("a release")
+                .package_url
+        };
+        assert_eq!(offered(Some("-linux-x86_64.tar.gz")), "https://x/l");
+        let page = "https://github.com/andrizan/comicRD/releases/tag/v9";
+        assert_eq!(offered(Some("-macos.zip")), page);
+        assert_eq!(offered(None), page);
     }
 
     #[test]
@@ -177,20 +206,20 @@ mod tests {
             "sha256:1234",
             &format!("sha256:{}", "zz".repeat(32)),
         ] {
-            let release = newer_release(&answer("v9.0.0", digest), "3.0.0").unwrap();
+            let release = newer_release(&answer("v9.0.0", digest), "3.0.0", None).unwrap();
             assert_eq!(release.sha256, None, "{digest}");
         }
     }
 
     #[test]
     fn nothing_newer_no_installer_or_no_answer_is_no_release() {
-        assert_eq!(newer_release(&answer("v3.0.0", ""), "3.0.0"), None);
-        assert_eq!(newer_release(&answer("", ""), "3.0.0"), None);
+        assert_eq!(newer_release(&answer("v3.0.0", ""), "3.0.0", None), None);
+        assert_eq!(newer_release(&answer("", ""), "3.0.0", None), None);
         let mut without = answer("v9.0.0", "");
         without["assets"] = json!([{"name": "comicrd-9-linux-x86_64.tar.gz"}]);
-        assert_eq!(newer_release(&without, "3.0.0"), None);
+        assert_eq!(newer_release(&without, "3.0.0", None), None);
         assert_eq!(
-            newer_release(&json!({"message": "rate limit"}), "3.0.0"),
+            newer_release(&json!({"message": "rate limit"}), "3.0.0", None),
             None
         );
     }

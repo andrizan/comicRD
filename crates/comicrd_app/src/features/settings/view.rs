@@ -100,6 +100,7 @@ impl SettingsView {
 
     /// Asks once whether to restart into an update that was downloaded.
     fn on_update(&mut self, updates: Entity<Updates>, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_wanted_update(cx);
         cx.notify();
         let Status::Ready(release, _) = updates.read(cx).status() else {
             return;
@@ -127,7 +128,24 @@ impl SettingsView {
     pub fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
         self.store.update(cx, |store, cx| store.reload(cx));
+        self.show_wanted_update(cx);
         cx.notify();
+    }
+
+    fn pick(&mut self, at: usize, cx: &mut Context<Self>) {
+        self.scroll.scroll_to_top_of_item(at);
+        self.picked = Some(at);
+        cx.notify();
+    }
+
+    /// Whoever pressed the notification of a release came for the update.
+    fn show_wanted_update(&mut self, cx: &mut Context<Self>) {
+        let updates = cx.services().updates.clone();
+        if updates.update(cx, |updates, _| updates.take_wanted())
+            && let Some(at) = Section::ALL.iter().position(|it| *it == Section::About)
+        {
+            self.pick(at, cx);
+        }
     }
 
     /// The section being looked at: the one picked, which may be too close to
@@ -192,11 +210,7 @@ impl SettingsView {
                                 .hover(move |style| style.bg(palette.secondary.opacity(0.55)))
                         }
                     })
-                    .on_press(cx.press(move |this, _, cx| {
-                        this.scroll.scroll_to_top_of_item(at);
-                        this.picked = Some(at);
-                        cx.notify();
-                    }))
+                    .on_press(cx.press(move |this, _, cx| this.pick(at, cx)))
                     .child(
                         div()
                             .truncate()

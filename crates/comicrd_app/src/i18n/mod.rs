@@ -192,6 +192,7 @@ texts! {
         update_available,
         download_update,
         view_release,
+        ignore_update,
         update_check_failed,
         update_now,
         update_ready,

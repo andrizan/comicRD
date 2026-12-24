@@ -83,6 +83,8 @@ pub struct Prefs {
     pub favorites_sort: (SortBy, SortDir),
     pub favorites_display: DisplayMode,
     pub chapter_sort: (ChapterSort, SortDir),
+    /// The version of a release the user does not want to hear about.
+    pub ignored_release: String,
 }
 
 impl Default for Prefs {
@@ -105,6 +107,7 @@ impl Default for Prefs {
             favorites_sort: (SortBy::Name, SortDir::Asc),
             favorites_display: DisplayMode::default(),
             chapter_sort: (ChapterSort::default(), SortDir::Asc),
+            ignored_release: String::new(),
         }
     }
 }

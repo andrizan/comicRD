@@ -10,7 +10,10 @@ use gpui_kit::{
     TestAppContext, WindowBounds, WindowOptions, point, px, size, test::TestWindowExt as _,
 };
 
-use super::support::{Library, start, stored, wait};
+use super::{
+    support::{Library, start, stored, wait},
+    update,
+};
 use crate::{
     features::reader,
     nav::Route,
@@ -577,6 +580,46 @@ fn the_settings_navigation_follows_the_page(cx: &mut TestAppContext) {
         app.settle(cx);
         assert_eq!(shown(cx), only(at));
     }
+}
+
+/// The update is the last thing in the settings: who comes for it must not
+/// land at the top of the page, with nothing to press in sight.
+#[gpui_kit::test]
+fn the_notification_of_a_release_leads_to_its_buttons(cx: &mut TestAppContext) {
+    let (library, _) = library();
+    let app = open_sized(library.core(), (1100., 560.), cx);
+    update::announce(Ok(Some(update::release())), false, cx);
+    let in_sight = |cx: &mut TestAppContext| {
+        app.window
+            .update(cx, |_, window, _| {
+                let button = window.find("download-release").bounds();
+                button.top() >= px(0.) && button.bottom() <= px(560.)
+            })
+            .unwrap()
+    };
+    update::press(None, cx);
+    app.settle(cx);
+    assert_eq!(app.route(cx), Route::Settings);
+    assert!(in_sight(cx));
+    // Also when the settings are open already, at some other place.
+    app.window
+        .update(cx, |_, window, cx| {
+            let delta = ScrollDelta::Pixels(point(px(0.), px(5000.)));
+            window.scroll("settings-list", delta, cx);
+        })
+        .unwrap();
+    app.settle(cx);
+    assert!(!in_sight(cx));
+    update::press(None, cx);
+    app.settle(cx);
+    assert!(in_sight(cx));
+
+    app.click("download-release", cx);
+    assert_eq!(cx.opened_url(), Some(update::release().package_url));
+    app.click("ignore-release", cx);
+    assert!(!app.shows("download-release", cx));
+    let stored = app.core.get_setting("ignored_release").unwrap();
+    assert_eq!(stored.as_deref(), Some(r#""9.1.0""#));
 }
 
 #[gpui_kit::test]

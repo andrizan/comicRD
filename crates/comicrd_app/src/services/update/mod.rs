@@ -2,8 +2,8 @@
 //!
 //! A copy installed by the Windows installer downloads the next one, checks it
 //! against the SHA-256 GitHub publishes for it, runs it and is opened again by
-//! it. Every other copy only learns that there is a new release and opens its
-//! page.
+//! it. Every other copy only learns that there is a new release and has the
+//! browser download the file for this system.
 
 mod installer;
 mod notice;
@@ -59,6 +59,8 @@ pub struct Updates {
     installer: Arc<dyn Installer>,
     events: EventBus,
     running: Option<Task<()>>,
+    /// The user wants to see the update; the settings have yet to show it.
+    wanted: bool,
 }
 
 impl Updates {
@@ -85,6 +87,7 @@ impl Updates {
             installer,
             events,
             running: None,
+            wanted: false,
         })
     }
 
@@ -125,9 +128,35 @@ impl Updates {
         self.check = check_as(version);
     }
 
+    /// Asks the settings to show the update, which is far down on their page.
+    fn want(&mut self, cx: &mut Context<Self>) {
+        self.wanted = true;
+        cx.notify();
+    }
+
+    /// Whether the update was asked for. Says so once.
+    pub fn take_wanted(&mut self) -> bool {
+        std::mem::take(&mut self.wanted)
+    }
+
+    /// The user does not want the release on offer: it is not announced
+    /// again. Looking for updates by hand still finds it.
+    pub fn ignore(&mut self, cx: &mut Context<Self>) {
+        let Some(release) = self.status.release() else {
+            return;
+        };
+        let version = release.version.clone();
+        cx.update_prefs(|prefs| prefs.ignored_release = version);
+        notice::hide(cx);
+        self.running = None;
+        self.status = Status::Idle;
+        cx.notify();
+    }
+
     /// Looks for a new release when the app starts and announces it with a
-    /// system notification. Quiet otherwise: without a network there is
-    /// nothing to say, and nothing to show in the settings.
+    /// system notification, unless the user ignored it. Quiet otherwise:
+    /// without a network there is nothing to say, and nothing to show in the
+    /// settings.
     pub fn announce_new_release(cx: &mut App) {
         cx.on_system_notification_response(|response, cx| notice::answer(&response, cx));
         let updates = cx.services().updates.clone();
@@ -148,6 +177,9 @@ impl Updates {
                     }
                 };
                 this.update(cx, |this, cx| {
+                    if cx.prefs().ignored_release == release.version {
+                        return;
+                    }
                     notice::show(&release, this.can_install(&release), cx);
                     this.status = Status::Available(release);
                     cx.notify();
@@ -254,6 +286,7 @@ mod tests {
             version: "9.0.0".to_string(),
             notes: "New".to_string(),
             page: "https://example.invalid/release".to_string(),
+            package_url: "https://example.invalid/app.zip".to_string(),
             installer_url: "https://example.invalid/setup.exe".to_string(),
             installer_name: "setup.exe".to_string(),
             installer_size: 10,

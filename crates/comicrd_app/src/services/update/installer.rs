@@ -183,6 +183,7 @@ mod tests {
             version: "9".to_string(),
             notes: String::new(),
             page: String::new(),
+            package_url: String::new(),
             installer_url: url,
             installer_name: "comicrd-9-setup.exe".to_string(),
             installer_size: 0,

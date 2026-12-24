@@ -132,7 +132,8 @@ Core integration tests, in `crates/comicrd_core/tests/`, are split by concern: `
 ## Updates, Packages, Releases
 
 - Updates (`services/update/`): on Windows the app looks for a new release every time it starts and announces it with a system notification; elsewhere only the button in the settings looks. Every network step has a limit (10 s for the check in all, 30 s of silence for a download), and no network is not an error to show at start.
-- Only a Windows copy installed by the Inno installer updates itself; the portable zip, Linux and macOS open the release page. Never run an installer whose bytes did not match the release asset's published SHA-256.
+- Only a Windows copy installed by the Inno installer updates itself; the portable zip, Linux and macOS have the browser download the file for their system (`platform::install::package_suffix`). Never run an installer whose bytes did not match the release asset's published SHA-256.
+- The notification offers the update and "Ignore", which is stored (`ignored_release`): that version is not announced again, the next one is, and looking by hand finds both. Pressing the notification itself leads to the update in the settings, not to the top of the page.
 - Installing closes the app through the window's normal close path, never `exit()`, so progress is saved; the installer reopens the app through the `/RELAUNCH=1` entry in `packaging/windows/comicrd.iss`. Keep the two in step. The script needs Inno Setup 7.1.1 or later.
 - The installer keeps the `AppId` of 2.x and deletes the files 2.x installed, by name.
 - The version is the one in `crates/comicrd_app/Cargo.toml`. Set it, commit, and tag that commit `v<version>`; `rust-app.yml` refuses a tag that says something else, and one with a suffix (`v3.0.0-beta.1`) becomes a pre-release that stays out of the AUR.
