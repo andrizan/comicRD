@@ -1,92 +1,86 @@
 # ComicRD Technical Notes
 
-Developer documentation for the Flutter + Rust rewrite. The user-facing summary
-lives in `README.md`; the design rules agents must follow (reader pipeline,
-cache policy, bridge minimization, provider architecture) are the source of
-truth in `AGENTS.md`.
-
-Contents:
+Developer documentation. The user-facing summary is in `README.md`; the rules to
+follow when changing the code are in `AGENTS.md`.
 
 - [Requirements](#requirements)
-- [Run Locally](#run-locally)
-- [Bridge Workflow](#bridge-workflow)
-- [Desktop Builds And Packaging](#desktop-builds-and-packaging)
-- [Continuous Integration](#continuous-integration)
+- [Run, Check, Measure](#run-check-measure)
 - [Repository Layout](#repository-layout)
-- [Website](#website)
 - [Architecture](#architecture)
-- [Rendering, UI Framework And Design System](#rendering-ui-framework-and-design-system)
-- [Data Model And Listing](#data-model-and-listing)
-- [Database Maintenance](#database-maintenance)
-- [Flutter State](#flutter-state)
-- [Reader Image Pipeline](#reader-image-pipeline)
+- [Threads](#threads)
+- [Library And Data](#library-and-data)
+- [Comic Identity And Backups](#comic-identity-and-backups)
+- [Reader](#reader)
+- [Memory](#memory)
+- [Graphics](#graphics)
+- [Design System](#design-system)
 - [Tests](#tests)
+- [Packages](#packages)
+- [Updates](#updates)
+- [Continuous Integration And Releases](#continuous-integration-and-releases)
+- [Website](#website)
+- [Benchmarks](#benchmarks)
 
 ## Requirements
 
-- Flutter desktop SDK (3.50+, Dart ^3.14.0)
-- Rust toolchain (`rustc 1.98`)
-- `flutter_rust_bridge_codegen` 2.13.0, `cargo-expand`
-- Platform desktop build tools (below)
+The current stable Rust (the workspace's `rust-version`) and dav1d, which
+decodes AVIF pages and is found through `pkg-config`.
 
-### Linux (Arch/CachyOS)
+### Linux
+
+Arch and CachyOS:
 
 ```bash
-sudo pacman -S --needed base-devel clang cmake ninja pkgconf gtk3 libx11 libxi dav1d
+sudo pacman -S --needed base-devel clang pkgconf dav1d fontconfig freetype2 libxcb libxkbcommon libxkbcommon-x11 vulkan-icd-loader wayland
 ```
 
-Debian/Ubuntu: `build-essential clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev libdav1d-dev`.
+Debian and Ubuntu:
+
+```bash
+sudo apt install build-essential clang pkg-config libdav1d-dev libfontconfig-dev libfreetype-dev libxcb1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev
+```
+
+Wayland and Vulkan are only loaded at run time; drawing needs a Vulkan driver.
 
 ### Windows
 
-Visual Studio 2022 with the "Desktop development with C++" workload, plus dav1d
-for AVIF decoding (the Rust `image` AVIF decoder links against it through
-`pkg-config`).
-
-Option A — vcpkg:
+Visual Studio 2022 or its Build Tools with the "Desktop development with C++"
+workload, plus dav1d. `scripts/setup-dav1d.ps1` builds dav1d 1.5.5 into
+`%LOCALAPPDATA%\dav1d` and sets `PKG_CONFIG_PATH` for the user. By hand, either
+with vcpkg:
 
 ```powershell
 scoop install vcpkg pkg-config
 vcpkg install dav1d:x64-windows
-$env:PKG_CONFIG_PATH = "$env:VCPKG_ROOT\installed\x64-windows\lib\pkgconfig"
 setx PKG_CONFIG_PATH "$env:VCPKG_ROOT\installed\x64-windows\lib\pkgconfig"
 ```
 
-On GitHub Actions, vcpkg is already available via `$env:VCPKG_INSTALLATION_ROOT`.
-
-Option B — meson (build from source):
+or with meson:
 
 ```powershell
 scoop install meson nasm
 git clone --depth 1 --branch 1.5.5 https://code.videolan.org/videolan/dav1d.git C:\Users\<you>\dav1d-build
+cd C:\Users\<you>\dav1d-build
 meson setup build --prefix=C:/Users/<you>/dav1d-install --default-library=static -Denable_tools=false -Denable_tests=false -Denable_docs=false
 meson compile -C build
 meson install -C build
 setx PKG_CONFIG_PATH "C:\Users\<you>\dav1d-install\lib\pkgconfig"
 ```
 
-After `setx`, open a new terminal so the variable takes effect. In the current
-terminal, use `$env:PKG_CONFIG_PATH = "..."` instead.
-
-Scripted equivalent: `scripts/setup-dav1d.ps1` (builds + installs dav1d 1.5.5 to
-`%LOCALAPPDATA%\dav1d`, sets `PKG_CONFIG_PATH` in the user environment).
-
-Persistent alternative via a local `.cargo/config.toml` (Windows-only):
+`setx` only reaches terminals opened afterwards, and Git for Windows can
+overwrite `PKG_CONFIG_PATH` when it starts. A local `.cargo/config.toml` always
+applies:
 
 ```toml
-# .cargo/config.toml  (local, not committed — see .gitignore)
 [env]
 PKG_CONFIG_PATH = { value = "C:/Users/<you>/dav1d-install/lib/pkgconfig", force = true }
 ```
 
-- `setx` and session env vars only take effect in new terminals, and tools like
-  Git for Windows can overwrite `PKG_CONFIG_PATH` on launch. `.cargo/config.toml`
-  always applies to `cargo` (including via `flutter_rust_bridge_codegen generate`).
-- This file is Windows-only and must not be committed. Cargo's `[env]` section has
-  no per-target/cfg support, so `force = true` would override `PKG_CONFIG_PATH` on
-  Linux/macOS too and break the build (the path does not exist there; dav1d comes
-  from the system package manager). The file is already in `.gitignore`; each
-  Windows developer creates it locally with their own path.
+It is in `.gitignore` and must stay out of the repository: `[env]` cannot be
+limited to one system, so it would break the build on Linux and macOS.
+
+The installer needs [Inno Setup](https://jrsoftware.org/isinfo.php) 7.1.1 or
+later on the `PATH` (`scoop install inno-setup`).
 
 ### macOS
 
@@ -94,489 +88,528 @@ PKG_CONFIG_PATH = { value = "C:/Users/<you>/dav1d-install/lib/pkgconfig", force 
 brew install dav1d pkg-config
 ```
 
-## Run Locally
+## Run, Check, Measure
 
 ```bash
-cd app_flutter
-flutter pub get
-flutter run -d linux
+cargo run -p comicrd_app --profile perf -- --library /path/to/library
+cargo test                         # core and reader
+cargo run -p xtask -- check        # formatting, clippy, tests, layering rules
+cargo run -p xtask -- package      # what a release offers for this system
+cargo run -p xtask -- bench --comic /path/to/comic --chapter /path/to/comic/chapter.cbz
+cargo run -p xtask -- shot --out library.png --title ComicRD -- target/debug/comicrd --page library
 ```
 
-Everyday commands:
+- A bare `cargo build` or `cargo test` covers `comicrd_core` and
+  `comicrd_reader`. The app and its UI crate pull in GPUI, about 800 crates, and
+  are built by name.
+- `--help` lists the app's options: a page, comic or chapter to start on, another
+  data folder, the benchmark.
+- `shot` photographs a window without showing it on the desktop (Linux with
+  KWin).
+- `cargo test -p comicrd_app pictures -- --ignored` draws `docs/screenshots` anew:
+  the real app on a sample library, rendered to memory on any system.
+- Data lives in `comicrd-gpui-prototype` under `%APPDATA%` (Windows),
+  `$XDG_DATA_HOME` or `~/.local/share` (Linux) and
+  `~/Library/Application Support` (macOS): the database, covers, extracted
+  archives and logs.
 
-```bash
-cargo test
-flutter analyze
-flutter test
-cargo build -p comicrd_bridge --release
-```
-
-### Native Bridge Build
-
-- `flutter run -d linux` drives the Flutter desktop build. The Linux CMake file
-  calls `scripts/build-native-bridge.sh`, which builds `comicrd_bridge` and copies
-  `libcomicrd_bridge.so` into the Flutter bundle.
-- Hot reload/restart is Dart-only. If you changed Rust code but the app still
-  behaves like the old binary, stop the app completely and run it again — an
-  already-loaded Rust dynamic library is not reliably reloaded in the same desktop
-  process.
-- Manual rebuild (missing bridge at startup / force a fresh copy):
-
-```bash
-./scripts/build-native-bridge.sh --platform linux --configuration Debug --destination app_flutter/build/linux/x64/debug/bundle/lib
-./scripts/build-native-bridge.sh --platform linux --configuration Release --destination app_flutter/build/linux/x64/release/bundle/lib
-```
-
-Rust artifacts built:
-
-```text
-target/debug/libcomicrd_bridge.so
-target/release/libcomicrd_bridge.so
-```
-
-Copied into the Flutter bundle's `lib/` directory.
-
-- Windows: `scripts/build-native-bridge.ps1` from the Windows CMake build; it uses
-  `VCPKG_INSTALLATION_ROOT` / `VCPKG_ROOT` to populate `PKG_CONFIG_PATH` when
-  vcpkg is available.
-- macOS: the Xcode project calls `scripts/build-native-bridge.sh` and copies
-  `libcomicrd_bridge.dylib` into the app framework directory.
-
-## Bridge Workflow
-
-API boundary: `crates/comicrd_bridge/src/api.rs`. Generated files are committed:
-
-```text
-crates/comicrd_bridge/src/frb_generated.rs
-app_flutter/lib/api.dart
-app_flutter/lib/frb_generated.dart
-app_flutter/lib/frb_generated.io.dart
-```
-
-Regenerate after changing public bridge structs/functions:
-
-```bash
-flutter_rust_bridge_codegen generate --config-file flutter_rust_bridge.yaml
-```
-
-No codegen is needed for `comicrd_core`-only changes, but still restart the app.
-The bridge must stay minimal: do not send fields that duplicate other fields, are
-constant for every item in a response, or are unused by Flutter.
-
-## Desktop Builds And Packaging
-
-```bash
-flutter build linux --release
-flutter build windows --release
-flutter build macos --release
-ISCC.exe /D"AppVersion=2.8.3" app_flutter\windows\installer\comicrd-setup.iss
-./scripts/package-linux.sh 2.8.3
-```
-
-- The Windows installer requires [Inno Setup](https://jrsoftware.org/isinfo.php).
-- In-app update (Windows installs only): Settings checks `releases/latest`; a
-  copy installed by the Inno installer (an `unins000.exe` next to the exe)
-  downloads `*-setup.exe` to `%TEMP%\comicrd-update`, checks it against the
-  SHA-256 GitHub publishes for the asset (`digest`), asks to restart, starts
-  the installer detached with `/SILENT /SUPPRESSMSGBOXES /NORESTART
-  /CLOSEAPPLICATIONS /RELAUNCH=1` and closes the window through the normal
-  close path (reader progress and bridge shutdown still run). The installer's
-  `[Run]` entry with `Check: RelaunchAfterUpdate` opens ComicRD again. The
-  portable zip, Linux and macOS open the release page instead.
-  Its numeric file version comes from the built `ComicRD.exe`
-  (major.minor.patch.build); `AppVersion` only names the installer and its
-  file, so prerelease and manual versions (`2.11.0-rc.1`, `manual-N`) build too.
-  Output: `dist/comicrd-{version}-windows-x86_64-setup.exe`. Windows AVIF support
-  is native and requires the dav1d setup above.
-- The Linux tarball is used by GitHub Releases and AUR. Output:
-  `dist/comicrd-2.8.3-linux-x86_64.tar.gz`.
-- Local pacman package for testing the AUR layout:
-
-```bash
-./scripts/package-arch-local.sh 2.8.3
-sudo pacman -U dist/arch/comicrd-bin-2.8.3-1-x86_64.pkg.tar.zst
-```
-
-## Continuous Integration
-
-`.github/workflows/desktop-build.yml`:
-
-- `quality` runs `cargo test`, `flutter analyze` and `flutter test` on every push
-  and pull request.
-- `build-linux`, `build-windows` and `build-macos` run on tags (`v*`) or manual
-  dispatch, bump `app_flutter/pubspec.yaml` to the tag version, and upload the
-  tarball, zip, installer and macOS bundle as artifacts.
-- `release` collects the Linux and Windows artifacts into a GitHub Release
-  (prerelease when the tag carries a suffix) and commits the version bump to
-  `master`; `publish-aur` updates the `comicrd-bin` AUR package from the published
-  tarball checksum.
-- macOS is optional: `release` does not wait for `build-macos`, and `release-macos`
-  adds its bundle to the release whenever that build succeeds. If GitHub had no
-  macOS runner, re-run only the `Build macOS Bundle` job later.
-- `cache-dav1d` warms the Windows dav1d cache on pushes to `master` so tag builds
-  skip the meson build; the Windows job also builds it itself on a cold cache.
-
-`.github/workflows/pages.yml` publishes `site/` to GitHub Pages when the site,
-the screenshots, the icon or the fonts change on `master` (or on manual
-dispatch). A release needs no redeploy; see [Website](#website).
-
-The repeated steps live in composite actions under `.github/actions/`:
-
-| Action | Purpose |
-| --- | --- |
-| `setup-toolchain` | Flutter + Rust toolchains with caches and the native dependencies of the runner OS (`flutter: "false"` for Rust-only jobs, `desktop: "true"` adds GTK/X11/Xi/CMake/Ninja for every Flutter job on Linux, since `flutter test` runs window_manager's native build hook, `rust-cache: "false"` for the tag-only release builds, whose cache could never be restored). The Flutter SDK cache is used on Linux only: no Windows or macOS job runs on `master`, so their cache could never be read back |
-| `dav1d-windows` | Restore-or-build a static dav1d 1.5.5 and export `PKG_CONFIG_PATH` |
-| `release-version` | Tag validation, `version`/`prerelease` outputs and the pubspec bump (written as semver, e.g. `v2.10.12a` → `2.10.12-a`, manual runs `0.0.0-manual.N`, because Flutter builds any other version as 1.0.0; skipped when the pubspec already has it), in one bash implementation for all platforms; the release job uses the same bump for the commit back to `master` |
-
-Workflow permissions are read-only by default; only the release jobs have
-`contents: write`. `codeql.yml` scans the Rust workspace (CodeQL has no Dart
-support).
+| Profile | For | Settings |
+| --- | --- | --- |
+| `dev` | writing and testing | dependencies optimised, because unoptimised image decoding takes seconds per page |
+| `perf` | running and measuring | thin LTO, 16 codegen units; links in about three minutes |
+| `release` | shipping | fat LTO, one codegen unit, stripped |
 
 ## Repository Layout
 
 ```text
-comicrd_flutter/
-├── app_flutter/              # Flutter desktop UI
-│   ├── lib/
-│   │   ├── api/              # Dart facade over generated bridge APIs
-│   │   ├── pages/            # library, comic, reader, settings
-│   │   ├── routes/           # Route/path helpers
-│   │   ├── state/            # Riverpod providers, settings, strings
-│   │   ├── utils/            # theme tokens, formatting, update checker and installer
-│   │   ├── widgets/          # soft_ui building blocks, thumbnails
-│   │   ├── app.dart          # router, shell, sidebar
-│   │   ├── main.dart
-│   │   ├── bridge_generated.dart
-│   │   ├── api.dart
-│   │   ├── frb_generated.dart
-│   │   └── frb_generated.io.dart
-│   ├── assets/               # Plus Jakarta Sans, app icon source
-│   ├── linux/
-│   ├── windows/
-│   │   └── installer/        # Inno Setup script
-│   ├── test/                 # widget/unit tests, support/ helpers, screenshot tool
-│   └── pubspec.yaml
-│
+comicRD/
 ├── crates/
-│   ├── comicrd_core/         # Reusable Rust core
-│   └── comicrd_bridge/       # flutter_rust_bridge API crate
-│
-├── docs/                     # this file and the README screenshots
-├── site/                     # GitHub Pages landing page (static, no build step)
-├── scripts/                  # bridge build, packaging, icon generation
-├── .github/                  # workflows and composite actions
-├── Cargo.toml
-└── flutter_rust_bridge.yaml
+│   ├── comicrd_core/     # data, archives, images; no UI
+│   ├── comicrd_reader/   # the reader's rules: plain logic, no dependencies, no IO
+│   ├── comicrd_ui/       # design system: tokens, theme, fonts, components
+│   └── comicrd_app/      # the app: shell, features, services, platform
+├── xtask/                # check, bench, package, shot
+├── packaging/            # icons, Inno Setup script, .desktop file, Info.plist
+├── scripts/              # icon rendering, dav1d on Windows
+├── site/                 # GitHub Pages landing page
+├── docs/                 # this file and the screenshots
+└── .github/              # workflows and composite actions
 ```
 
-Do not reintroduce the old Tauri/React/WebView stack. The target architecture is
-Flutter desktop plus Rust core/bridge crates.
-
-## Website
-
-`site/` is the GitHub Pages landing page: plain `index.html`, `styles.css` and
-`main.js`, no framework and no build step. `site/screenshots`, `site/icon.svg`
-and `site/fonts` are symlinks to `docs/screenshots`, the app icon and the app's
-Plus Jakarta Sans files, so the page always shows the README screenshots;
-`actions/upload-pages-artifact` follows the links. Preview it with
-`python3 -m http.server -d site`.
-
-- **Release data is never written into the page.** `main.js` reads
-  `releases/latest` from the GitHub API on every visit and fills in the version,
-  date, file names, sizes and direct download links (assets are matched by
-  name suffix, e.g. `-windows-x86_64-setup.exe`). Without JavaScript, or when
-  the API fails, every download link points at `/releases/latest`.
-- **English and Indonesian.** English is the markup in `index.html`; Indonesian
-  is the `ID` table in `main.js`, keyed by the `data-i18n*` attributes. A copy
-  change needs both. The choice is stored in `localStorage`, `?lang=id|en`
-  overrides it, and the first visit follows the browser language.
-- Publishing needs Pages enabled once: Settings → Pages → Source: GitHub
-  Actions.
+`scripts/generate-icons.sh` renders every icon in `packaging/` from
+`packaging/icon.svg`.
 
 ## Architecture
 
-Flutter: routes, Riverpod state, theme, localization, desktop behavior, rendering.
-Rust: reusable application data and heavy work:
-
-- filesystem source checks and scanning
-- folder and archive chapter discovery
-- SQLite migrations and persistence
-- reader progress, bookmarks, favorites, and history
-- backup export/import
-- page source and raw image-byte caching
-- image MIME detection and dimension probing
-
-API boundary via `flutter_rust_bridge`:
+One process in one language: the UI is [GPUI Kit](https://github.com/longbridge/gpui-kit)
+on the GPUI Fast engine, and it calls the core directly.
 
 ```text
-Flutter UI
-↓
-ComicRdApi Dart facade
-↓
-Generated flutter_rust_bridge bindings
-↓
-comicrd_bridge
-↓
-comicrd_core
+┌────────────────────────────────────────────────────────────────┐
+│ comicrd_app (binary)  shell · features · services · platform   │
+└───────┬───────────────────┬───────────────────┬────────────────┘
+┌───────▼───────┐   ┌───────▼────────┐   ┌──────▼─────────────────┐
+│ comicrd_ui    │   │ comicrd_reader │   │ comicrd_core           │
+└───────┬───────┘   └────────────────┘   └────────────────────────┘
+     gpui-kit
 ```
 
-UI/page/widget/state code calls the facade in
-`app_flutter/lib/api/comicrd_api.dart`, not generated bridge functions directly.
+| Crate | May depend on | May not |
+| --- | --- | --- |
+| `comicrd_core` | data and image crates | GPUI, the other crates here |
+| `comicrd_reader` | `std` only, for its tests too | everything else |
+| `comicrd_ui` | `gpui-kit` | the core, the app's state |
+| `comicrd_app` | all three | |
 
-## Rendering, UI Framework And Design System
+Cargo enforces these; `xtask check` enforces the rules inside the app: features
+never import each other, only `services/` names `comicrd_core`, and OS-specific
+code lives in `platform/` only.
 
-- Use Flutter's default renderer as-is. Since Flutter 3.47, Impeller is the
-  default on macOS, Windows, and Linux. It draws with Metal on macOS, OpenGL ES on
-  Windows (ANGLE translates it to Direct3D 11) and OpenGL on Linux; the desktop
-  embedders have no Vulkan path as of 3.50. The app logs the backend on startup.
-  Do not force Skia or disable Impeller without a written reason.
-- Material symbols are imported from the standalone `material_ui` /
-  `cupertino_ui` packages, not from the copies bundled in the Flutter SDK
-  (deprecated in the November 2026 stable). No compatibility bridge remains in
-  `app_flutter/lib` — first-party code has zero legacy SDK Material imports.
-- Controls come from `forui` (`FTheme`, popover menus, tooltips, toaster) with
-  Lucide icons from `forui_lucide`.
-
-The UI follows a soft, modern system: a lavender-cream ground with white cards
-and tinted shadows, radii 12–28, one 44 px control height, accent reserved for
-the active state and amber for bookmark/"new" markers, set in Plus Jakarta Sans
-(bundled under `app_flutter/assets/fonts`, OFL).
-
-- Tokens: `app_flutter/lib/utils/forui_theme.dart` — `ComicReaderFTheme`
-  (light/dark `FThemeData`), `ComicReaderColors` (theme extension: canvas,
-  progress, badge, star, success, line, shadow, scrim), `AppShape` (radii,
-  control height, shadows) and `AppIcons`.
-- Shared widgets: `app_flutter/lib/widgets/soft_ui.dart` — `SoftCard`,
-  `HoverCard`, `SoftButton`, `SoftIconButton`, `SoftChip`, `SoftSegmented`,
-  `SoftSortMenu`, `SoftPill`, `SoftSwitch`, `SoftSlider`, `SoftSearchField`,
-  `SoftProgressBar`, `SoftBadge`, `CoverThumbnail`, `PageHeading`,
-  `SectionHeading`, `SoftEmptyState`. Pages compose these instead of styling
-  raw containers.
-- The reader chrome (`_ReaderTopBar`, Display/Mark panels, `_ReaderPageBar`)
-  uses its own fixed dark palette so pages keep the same surround in both
-  themes; it deliberately draws no `BackdropFilter` (a fullscreen blur is
-  recomputed every scrolled frame).
-- Contrast was verified by calculation: every text pairing is at least 4.5:1
-  and every UI pairing at least 3:1 in both themes. Keyboard focus rings,
-  `Semantics` labels/toggle states and tooltips are part of the shared widgets.
-
-## Data Model And Listing
-
-The library tab treats the filesystem as the source of truth.
-`list_library_comics_raw` shallow-walks the library root:
-
-- only depth-1 entries are listed
-- each top-level folder/archive is one comic
-- subfolders are not traversed while listing
-- top-level filesystem entries are cached for 30 seconds
-- sorting by name or folder/archive modified date
-
-The database stores metadata and reader state after a scan or after opening a
-comic/chapter. The DB is not used to enumerate the listing. Folder comic chapter
-counts and read progress come from the DB only when already known; otherwise the
-listing returns zero counts. Archive comics are represented as a single chapter.
-
-An explicit scan walks depth-1 entries then upserts comics/chapters into SQLite.
-Opening a comic also discovers chapters on demand. Picking a folder on the
-first-run screen stores it, registers the library and starts a background scan.
-
-Chapters are natural-sorted by display title: archive files are compared by file
-stem (not the full file name), so the `.cbz`/`.cbr` extension never affects
-ordering and decimal chapters such as `Chapter 06.5` sort after `Chapter 06` and
-before `Chapter 07`.
-
-The `comics` and `chapters` tables keep only fields that are actually read
-(`source_path`, `source_type`, `date_modified`, `size_bytes`, `page_count`,
-foreign keys). Unused columns such as `created_at`/`updated_at` are not created
-on fresh DBs and are dropped via migration on existing DBs.
-
-ComicInfo.xml lives in two tables: `comic_info` (one row per source, a comic
-folder or a chapter, with the modified time it was read at) and `comic_meta`
-(per comic: its own ComicInfo.xml, else the first chapter's). Scans, comic page
-visits and the chapter Refresh read only sources whose time changed. See
-AGENTS.md › ComicInfo.xml for the title and fallback rules.
-
-## Database Maintenance
-
-Settings → Optimize Data runs maintenance on the SQLite database and thumbnail
-cache:
-
-- deletes comics whose source path no longer exists on disk (cascading to
-  chapters, reading progress, and page bookmarks)
-- deletes chapters whose source path no longer exists on disk
-- purges orphaned reading-progress rows, page bookmarks, chapter bookmarks, and
-  favorites pointing at missing comics/chapters
-- deletes cached cover thumbnails for comics that no longer exist
-- runs `VACUUM` and a WAL checkpoint so the DB file physically shrinks
-- skips libraries whose root path is unavailable (for example an unmounted
-  drive), so a temporary mount failure never wipes library data
-- reports DB size before/after plus how many comics, chapters, bookmarks,
-  favorites, and covers were removed, and how much space was freed
-
-The thumbnail cache (`app_data_dir/thumbnails`, named `{width}x{height}-{hash}.jpg`)
-is a normal LRU, but its size is only trimmed when new covers are written.
-Optimize Data is the explicit cleanup that removes orphan covers immediately.
-
-## Flutter State
-
-Library state is split so filtering does not trigger loading-state churn:
-
-- `rawLibraryComicsProvider` fetches raw comics from Rust; watches source status +
-  sort preferences.
-- `filteredLibraryComicsProvider` applies query and view-mode filters
-  synchronously.
-- `libraryComicsProvider` combines the filtered list with pagination.
-- `libraryPaginationProvider` tracks the visible count independently.
-
-Search input is debounced in the UI before updating preferences. Scroll offsets
-are throttled and restored via local state providers.
-
-The shell (`ComicRdShell`) hydrates the stored settings once into the app,
-library and reader notifiers; the sidebar selection derives from the current
-route and `libraryPreferencesProvider.selectedTab`, so a tab change made inside
-a page ("View History") is reflected without a second source of truth.
-`library_source_actions.dart` holds the shared "set library folder" and
-"invalidate library data" steps used by the first-run screen and Settings.
-
-## Reader Image Pipeline
-
-Metadata-first, bytes-on-demand pipeline:
+### comicrd_core
 
 ```text
-Open chapter
-↓
-Rust lists every page entry, probes width/height metadata, and computes tile
-layout (tile_heights per page; tall pages split into ≤2048px tiles)
-↓
-Flutter builds a CustomScrollView from the flattened tile list
-↓
-Each tile reserves stable space using the Rust width/height metadata
-↓
-When Flutter builds a tile item, it requests only that tile's bytes from Rust
-↓
-Rust skips decoding entirely for fitting single-tile pages (header probe),
-width-caps over-wide pages (2048px, SIMD CatmullRom), encodes only the
-requested tile (prefetch batches one decode per page), and returns the tile
-on demand
+src/
+├── lib.rs           # ComicRdCore: opening it, and what the modules share
+├── model.rs         # the types it hands out
+├── db/              # schema, keys, the change from absolute paths to keys
+├── library/         # listing, scan, source, watch
+├── comic/           # chapters, ComicInfo.xml, renames, resume, marking
+├── reading/         # page lists, progress, history, bookmarks, favorites
+├── archive/         # folder, zip, rar, 7z, tar, extraction sessions, natural sort
+├── imaging/         # probe, decode, resize, page, cover
+├── maintenance/     # backup, optimize
+└── settings.rs
 ```
 
-The reader never loads all image bytes of a chapter into Dart memory. Flutter uses
-a custom sliver with an exact-total child delegate (so `maxScrollExtent` never
-wobbles and the scrollbar thumb stays stable), `scrollCacheExtent`, and per-tile
-extents; Rust-provided dimensions keep scrollbar, resume, current-page tracking,
-and progress stable even before image bytes finish loading. Progress, bookmarks,
-and the page indicator stay page-based; tiles are a rendering detail unknown to
-the DB.
+`ComicRdCore` is the way in. Every module adds the calls of its own subject to it
+and keeps the SQL for them next to it.
 
-With unlimited scroll the reader is a continuous strip rather than one chapter
-per page. `ReaderStrip` chains the opened chapter with its neighbours; the next
-and the previous chapter's page list is fetched once the viewport is within
-three screens of that end, and the next one already once the viewport centre
-passes the middle of the last chapter (three screens are gone in a fraction of
-a second of fast scrolling), so crossing into it never waits on a load and
-never reloads the page. A separator at each boundary shows the chapter
-that was finished and the one that follows (title, position in the comic, page
-count). The chapter at the viewport centre drives the top bar, page bar, marks
-and progress; moving into the next chapter marks the previous one read and
-records the new one immediately. Prepending a chapter above the viewport shifts
-the scroll offset by exactly its height so the page being read does not move.
-Tile prefetch, eviction and the exact-total sliver work unchanged over the whole
-strip, split per chapter.
+### comicrd_reader
 
-The reader chrome (toolbar, Display/Mark panels, segmented page bar) is an
-overlay rebuilt on its own version counter (`_overlayVersion`), so opening a
-panel or moving the current page never relayouts the page strip. Keyboard:
-`Esc` closes an open panel, then fullscreen, then the reader; `↑ ↓` / `PgUp
-PgDn` scroll; `← →` switch chapter; `0` / `Home` jump to the first page.
+A state machine that runs nothing itself: `Engine::handle(Input)` returns
+`Command`s, and the app carries them out. That keeps every reading rule testable
+without a window or a disk.
 
-Format handling:
+```text
+src/
+├── engine.rs        # Input -> Vec<Command>
+├── layout.rs        # where chapters, pages and tiles are; finding a position
+├── sizing.rs        # how wide and tall a page is drawn
+├── tiles.rs         # how a page is cut
+├── anchor.rs        # keeping the reading position across layout changes
+├── strip.rs         # the chain of chapters: append, insert, trim, load
+├── window.rs        # which tiles are kept
+├── schedule.rs      # which page is decoded next
+├── progress.rs      # the active chapter and page, what is saved and when
+└── model.rs
+```
 
-- folder chapters are scanned up to depth 3, ignoring hidden/system files such as
-  `__MACOSX`, `thumbs.db`, and `desktop.ini`
-- ZIP/CBZ chapters are listed from archive entries; page bytes are read by entry
-  name on demand
-- RAR/CBR, 7Z/CB7 and TAR/CBT chapters extract image entries once into a
-  session dir under the app-data folder on first access (7z and tar in a single
-  streaming pass); reads and dimension probes are served from disk afterwards. Sessions are deleted on reader close/chapter switch, follow the
-  page-source LRU while open, and are swept on startup
-- image names are natural-sorted (`2.png` before `10.png`)
+### comicrd_app
 
-Memory is bounded around the viewport:
+```text
+src/
+├── bootstrap.rs     # start order: data folder, core, settings, theme, window
+├── nav.rs           # routes and the way back
+├── shell/           # window, sidebar, which page is shown
+├── features/        # library (also History and Favorites), comic, reader, settings
+├── services/        # backend, lanes, events, query, tiles, covers, animation, watch, update
+├── prefs/           # the settings, typed
+├── i18n/            # English and Indonesian
+├── platform/        # graphics, install, log, memory, notify, open, paths, window_state
+├── bench/           # --bench
+└── tests/           # the app on the real core and a small library on disk
+```
 
-- Flutter/Riverpod only keeps rendered tile providers while tile widgets are built
-  or inside the scroll cache extent
-- Flutter prefetches a small window around the visible tiles (`visibleFirst - 2`
-  through `visibleLast + 2`)
-- Flutter asks Rust to evict tiles outside that window
-- Rust caches up to 2 page sources (RAR session dirs follow the same bound)
-- Rust caches up to 16 raw tile byte entries (each tile decodes to at most
-  2048x2048x4 = 16MB; GIFs and fitting pages pass through byte-identical)
-- cached page bytes use `Arc<Vec<u8>>` so cache hits inside Rust avoid deep copies
-- on Linux, `init_app` pins glibc's mmap threshold (`comicrd_bridge/src/malloc.rs`),
-  or freed decode buffers pile up in one malloc heap per bridge thread: about 1 GB
-  resident after four chapters on 24 cores, with 2 MB in use
+Every feature has the same shape: `store.rs` holds state and intents, `view.rs`
+renders, and the other files are parts of the display.
+
+```text
+ input ──► View ──(intent)─► Store ──(async)──► Backend ──► ComicRdCore
+            ▲                 │  ▲                │
+            └──── notify ─────┘  └── AppEvent ◄───┘
+```
+
+- A view renders from a store and sends intents. It never touches the core.
+- `Backend` (`services/backend.rs`) is the only door to the core. It picks the
+  lane the work runs in and announces what a change made stale.
+- `Query<T>` holds data that loads: the old value stays on screen while the new
+  one is fetched, and a newer request replaces a running one.
+- A text is a field of `struct Strings`, so one without a translation does not
+  compile.
+
+| Event | Sent after | Who reloads |
+| --- | --- | --- |
+| `LibraryChanged { listing, comics }` | a change on disk, a scan, another folder, an imported backup, Optimize | the library if `listing`; the pages of `comics` |
+| `ProgressChanged { comic }` | reading, marking as read, resetting | the library, that comic's page |
+| `MarksChanged { comic }` | bookmarks, favorites | the library, that comic's page |
+| `PrefsChanged(key)` | a setting, an imported backup | theme, language, reader |
+| `ScanChanged` | a scan starting, moving on, ending | sidebar, settings |
+
+The library's state lives as long as the app. The last three comic pages are
+kept, so going back shows them at once. A reading session lives while the reader
+is open. Only the page on screen has a view.
+
+The window remembers its size and whether it was maximised
+(`platform/window_state.rs`). On Linux a window asked to open maximised opens
+plain, so it is maximised after its first frame; and with a fractional scale
+Wayland reports a display smaller than it is, so a display's size is never used
+to cut the window down.
+
+## Threads
+
+| Lane | Work | Limit |
+| --- | --- | --- |
+| UI | rendering, input, state | no IO, never waits for the core |
+| Read | listings, page lists, a chapter's context | high priority |
+| Write | progress, marks, settings | one ordered queue, flushed when the window closes |
+| Decode | pages and covers | at most `clamp(cores - 2, 1, 4)` pages and two covers at once |
+
+They run on GPUI's thread pool, and decodes never take all of it. Nothing the
+user waits for can queue behind a decode: neither the next chapter's page list
+during a fast scroll, nor saving progress when the reader closes. Page jobs are
+not queued at all; the next one is picked when a worker becomes free, so closing
+the reader leaves nothing behind.
+
+## Library And Data
+
+**The filesystem says which comics exist.** The listing reads the library folder
+one level deep: every folder or archive in it is one comic. Subfolders are never
+opened for it. The entries are cached for 30 seconds or until a change on disk is
+noticed.
+
+**The database keeps what was learned and read**: chapters, progress, bookmarks,
+favorites, history, settings. A comic that was never scanned or opened is listed
+with zero counts. A scan walks everything and stores it; opening a comic
+discovers its chapters on demand. A comic that is an archive is one chapter.
+
+**The library folder is watched** (`notify`). A burst of changes is reported after
+0.8 s of quiet, at the latest every 3 s, and the pages concerned reload. Network
+shares and some FUSE mounts send no events, which is what the Refresh button is
+for. A comic's chapter list is reused only while the folder's modified time still
+matches, for at most 60 s. A modified time younger than 1 s is never trusted: a
+second change in the same clock tick would not show.
+
+**Chapters** are sorted naturally by their name without the extension: `06.5`
+comes after `06` and before `07`, `10` after `9`, whatever the archive type.
+
+**ComicInfo.xml** is read from the comic folder and from chapters, during a scan,
+when a comic's page opens and on Refresh, and only where the modified time
+changed. `comic_info` has one row per source; `comic_meta` has what a comic
+shows: its own file, else the first chapter's, field by field. A chapter whose
+file name is only a number is listed with the title from its ComicInfo.xml
+("Ch. 12 — Title").
+
+**Continue** goes to the chapter last read: the last one opened in this session,
+else the one with the newest progress, finished or not. Marking chapters as read
+or unread never changes that, nor the history.
+
+**Optimize Data** removes comics, chapters, progress, marks and covers whose files
+are gone, then shrinks the database. A library folder that is not available, an
+unplugged drive for example, is skipped, so its data stays.
+
+### Formats
+
+| Chapter | Listing its pages | Reading a page |
+| --- | --- | --- |
+| Folder | up to three levels deep | the file |
+| ZIP, CBZ | the archive's directory | that entry |
+| RAR, CBR, 7Z, CB7, TAR, CBT | extracted once, 7z and tar in a single pass | the extracted file |
+
+- Hidden and system entries (`__MACOSX`, `thumbs.db`, `desktop.ini`, dotfiles) are
+  ignored, and pages are sorted naturally (`2.png` before `10.png`).
+- Extraction goes to `rar-sessions/chapter-<id>` in the data folder, one request
+  at a time per chapter and at most two chapters at once. A session is deleted
+  when its chapter is let go; what a crash left behind goes at the next start.
+- The page list, with every page's size, is stored in the database
+  (`chapter_pages`) and served from there while the source looks the same: an
+  archive by its modified time and size, a folder by a fingerprint of its files.
+  Opening a chapter again then opens no archive. On a hard disk that saves dozens
+  of seeks.
+- Covers are cut to shape from the first page, so a very tall page does not become
+  a thin strip. They are kept as JPEG in `thumbnails/`, up to 200 MB.
+
+## Comic Identity And Backups
+
+A comic or chapter is known by its **key**: its path relative to the library
+folder, with `/` between the parts, such as `Comic Title/Chapter 12.cbz`. The only
+absolute path stored is the library folder itself, so a library can move to
+another drive, PC or system, and backups stay useful. The core's public API takes
+and returns absolute paths and converts at its boundary (`db/keys.rs`).
+
+- A database of 2.x, which stored absolute paths, is migrated once when it is
+  opened, in one transaction, after a copy was made (`comicrd.db.before-keys`).
+  2.x cannot read the result.
+- An imported backup is migrated in a file next to the database and only then
+  renamed into place; the old database stays as `comicrd.db.pre-import-<time>`. A
+  broken backup never touches the one in use.
+- **Renamed comics and chapters** find their data again. When a comic is unknown
+  and one in the database is gone, their files are compared by name and size.
+  Only a strong match counts, only when there is exactly one candidate, and only
+  when every library folder can be read. A comic with a single chapter is never
+  matched.
+- Comics with the same name in two library folders are the same comic. A scan
+  takes each once, from the folder in use first.
+- macOS can store accented letters in another Unicode form than other systems, so
+  such names may not match after moving a library between them.
+
+## Reader
+
+The reader shows one strip of pages. With unlimited scroll the neighbouring
+chapters are chained into it, and reading on never reloads anything.
+
+**Geometry.** Vertical sizes are whole device pixels. Each chapter has the prefix
+sums of its page heights and the strip has where each chapter starts, so finding
+the page at a position is two binary searches. A page is cut into tiles of at most
+1,024 rows; a last piece under 256 rows joins the one before it. Pages of unknown
+size get a 900x1300 box.
+
+**Anchor.** The reading position is a chapter, a page and a fraction of it.
+Whatever changes the layout (zoom, window size, another display, a chapter
+inserted or removed above) restores the position from the anchor in the same
+frame.
+
+**Chaining.** A neighbour's page list is loaded once the viewport is within three
+screens of that end, or passes the middle of the last chapter. One that failed is
+not tried again by itself. A chapter more than eight screens away is dropped from
+the strip: GPUI's positions are `f32` and lose whole pixels in strips of millions
+of rows.
+
+**From file to screen.** One job per page: read, decode once, shrink once to the
+exact size on screen, cut into tiles. A page is never enlarged on the CPU; the GPU
+does that. A JPEG shown at its original size is decoded straight into its tiles.
+Animated pages keep moving.
+
+**Which page next.** Visible pages first, then the nearest in the direction of
+scrolling, then those behind. There is never a second job for the same page.
+
+**Painting.** `features/reader/strip.rs` paints the tiles at the device pixels the
+engine worked out, without a list element. Tiles one screen outside the viewport
+are painted too, clipped away, so they are on the GPU before they scroll in. The
+scroll position never changes inside `render`.
+
+**Progress.** The chapter in the middle of the screen is the active one. Moving
+into the next chapter saves the previous one as read and the new one as started,
+at once. Within a chapter the last page is saved after 450 ms of quiet. Closing
+saves only the active chapter, once, and does not wait for it.
+
+SIMD comes from the decode and resize libraries (zune-jpeg, fast_image_resize),
+which choose AVX2, SSE4.1 or NEON at run time; the app is not compiled for one of
+them. Without it decoding takes 1.6 times and resizing 3 times as long.
+
+## Memory
+
+What the reader keeps is counted in screens: the pixels of one viewport height at
+the page's width.
+
+| | Kept |
+| --- | --- |
+| At rest | the viewport and 1.5 screens on each side |
+| Scrolling | ahead as far as the strip moves in 0.2 s, at least 1.5 screens; one screen behind |
+| Limit | 8 screens in all |
+
+The limit holds at any zoom and window size. A page taller than the limit is
+decoded two or three times instead of once, because the part already read has to
+go first. GPUI keeps a copy of every picture in memory next to the one on the GPU.
+
+Besides that: covers up to 48 MB, animated pages up to 64 MB, and at most two open
+page sources. On Linux glibc is told to return large buffers at once
+(`platform/memory.rs`); without that, scrolling kept about 170 MB more.
+
+## Graphics
+
+| System | API |
+| --- | --- |
+| Linux | Vulkan |
+| Windows | Direct3D 11, text through DirectWrite |
+| macOS | Metal; not tried on a real Mac yet |
+
+GPUI Fast chooses these. On a Linux machine without a Vulkan driver it falls back
+to OpenGL so that the window can show at all. The app logs the GPU it got and
+warns when that happens, and the bench refuses to measure anything but Vulkan
+there.
+
+## Design System
+
+A lavender-cream ground with white cards and tinted shadows, radii of 12 to 28,
+one control height, the accent colour for what is active and amber for marks, set
+in Plus Jakarta Sans (OFL, built into the binary) with Lucide icons.
+
+- `palette.rs`, `tokens.rs` and `typography.rs` hold every colour, size and text
+  style. Feature code uses no others.
+- `components/` has one file per component. The Kit's own (dialog, menu, tooltip,
+  input, notification) follow the same theme.
+- `shadow.rs` converts shadows: the design gives a CSS blur radius, GPUI expects a
+  standard deviation.
+- The reader's bars have a dark palette of their own, so pages look the same in
+  both themes.
+- `cargo run -p comicrd_ui --example gallery` shows every component in both themes.
 
 ## Tests
 
-```bash
-cargo test
-flutter analyze
-flutter test
-flutter test --coverage   # writes app_flutter/coverage/lcov.info (gitignored)
-```
-
-Rust tests for core/bridge changes; Flutter analyzer/tests for Dart, UI,
-generated bridge, routing, state, or pubspec changes.
-
-### Rust
-
-Integration tests per concern in `crates/comicrd_core/tests/`: library source
-checks, library listing, scan, chapters, reader flow, image pipeline, cache
-behavior, bookmarks, history, migrations, backup/import, rar/cbr session lifecycle,
-and database optimization (stale-row purge, thumbnail cleanup, VACUUM consistency,
-unavailable-library guard). Unit tests are inline (`chapter.rs`,
-`image_pipeline.rs`, `library.rs`).
-
-### Flutter
-
-Widget and unit tests in `app_flutter/test/`:
-
-| File | Covers |
+| What | Where |
 | --- | --- |
-| `app_shell_test.dart` | sidebar tabs and persistence, badges, status card states, collapse/expand, `Ctrl+T`/`Ctrl+L` |
-| `library_page_test.dart` | first-run screen, source error banner, continue-reading shelf, filter chips, sort, list mode, search, history, favorites, card menus |
-| `comic_page_ui_test.dart`, `comic_page_test.dart`, `comic_bookmark_test.dart` | header/progress card, chapter rows and resume, bookmark tab, sort, menus, auto-scroll, favorite toggle |
-| `reader_page_test.dart`, `reader_chrome_test.dart`, `reader_state_test.dart`, `reader_tiles_test.dart` | pipeline (lazy render, prefetch/evict, tiles, unlimited scroll) and chrome (panels, `0` key, page bar, track taps, back) |
-| `settings_page_test.dart` | sections, theme/locale, switches, sliders, scan progress/cancel, optimize, path save, update flow, section navigation |
-| `soft_ui_test.dart` | every shared widget |
-| `strings_test.dart`, `update_test.dart`, `library_source_actions_test.dart`, `comic_thumbnail_*_test.dart`, `back_to_top_button_test.dart` | strings tables, update parsing/notifier, source actions, thumbnails |
+| Data, archives, images, migrations | `crates/comicrd_core/tests/`, one file per concern |
+| The reader's rules, with invariants and whole reading sessions | `crates/comicrd_reader/tests/` |
+| Components | `crates/comicrd_ui/tests/` |
+| The app: clicks and keys on the real core and a small library on disk | `crates/comicrd_app/src/tests/` |
+| Packages and layering rules | `xtask/` |
 
-Shared helpers under `test/support/`: `fake_api.dart` (`FakeComicRdApi`, an
-in-memory `ComicRdApi` with a small library that records every call — extend it
-rather than adding fakes) and `router_host.dart` (`pumpRoutedPage`, one page
-under a private GoRouter whose other routes render their location as text, with
-settings hydration like the shell). Environment traps worth knowing are listed
-in `AGENTS.md` → "Flutter Tests" (double-tap arena in the shell, test font
-widths, tooltip timers, lazy lists).
+There is no fake core. A test of reading progress runs the whole flow: open, read
+across chapters, close, then check what was written.
 
-### Screenshots
+## Packages
 
-The README images are produced headlessly, with the bundled fonts and sample
-data, by a gated test:
+`cargo run -p xtask -- package` writes to `dist/`:
 
-```bash
-cd app_flutter
-COMICRD_SCREENSHOTS=1 flutter test test/screenshots_test.dart   # → build/screenshots/*.png
-```
-
-`COMICRD_SCREENSHOT_DIR` overrides the output folder. Copy the ones you want
-into `docs/screenshots/`, which the README and the website (`site/`) both show:
-
-| Output | `docs/screenshots/` |
+| System | Files |
 | --- | --- |
-| `01-library-grid.png` | `library.png` |
-| `05-comic.png` | `comic.png` |
-| `08-reader-display.png` | `reader.png` |
-| `17-reader-chapter-break.png` | `chapter-break.png` (website only) |
-| `11-dark-library.png` | `dark.png` |
-| `10-welcome.png` | `welcome.png` |
+| Linux | `comicrd-<version>-linux-x86_64.tar.gz`, laid out like the file system for the AUR package |
+| Windows | `comicrd-<version>-windows-x86_64.zip` (portable) and `-setup.exe` (installer) |
+| macOS | `comicrd-<version>-macos.zip` with the application bundle, for Apple Silicon only |
+
+- The Windows packages carry `vcruntime140.dll` and `vcruntime140_1.dll`, so no
+  redistributable has to be installed.
+- The installer has the same `AppId` as 2.x, replaces it, and deletes the files
+  2.x installed, by name. Anything else in the folder stays.
+
+Sizes, measured on 24 December 2026 with the `release` profile:
+
+| | This version | 2.11.2 |
+| --- | --- | --- |
+| Windows program | 45.2 MB | 49.3 MB installed (2.11.1) |
+| Windows zip | 16.5 MB | 19.4 MB |
+| Windows installer | 12.9 MB | 15.7 MB |
+| Linux tarball | 21.7 MB | 16.3 MB |
+
+The Kit's features are already the fewest the app can do with. GPUI Fast brings
+image formats the app does not use, such as EXR and TIFF.
+
+## Updates
+
+- On Windows the app looks for a release every time it starts and announces it
+  with a system notification. Elsewhere only the button in the settings looks.
+- Only a copy installed by the Windows installer updates itself (it has an
+  `unins000.exe` next to it). Every other copy opens the release page.
+- The installer is downloaded to `%TEMP%\comicrd-update` and runs only when its
+  SHA-256 is the one GitHub publishes for it. It runs with `/SILENT
+  /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RELAUNCH=1`; the app closes the
+  way its close button does it, so progress is saved, and the installer opens it
+  again.
+- A check takes at most 10 seconds, and a download stops after 30 seconds without
+  a byte. Without internet the check at start stays silent.
+
+## Continuous Integration And Releases
+
+| Workflow | What |
+| --- | --- |
+| `rust-app.yml` | version check, then `rust-app-system.yml` for Linux and Windows (x86_64) and macOS (Apple Silicon); on a tag also the release |
+| `rust-app-system.yml` | on one system: `xtask check` and `xtask package` |
+| `codeql.yml` | scans the Rust code |
+| `pages.yml` | publishes `site/` when it, the screenshots, the icon or the fonts change on `master` |
+
+The composite actions are `setup-toolchain` (Rust and dav1d), `setup-rust-app`
+(that, a cache of its own and what GPUI needs) and `dav1d-windows` (a static dav1d,
+built or from the cache).
+
+**To release**, set the version in `crates/comicrd_app/Cargo.toml`, commit, and tag
+that commit `v<version>`. A tag that says something else is refused before
+anything is built. git-cliff writes the notes. A version with a suffix
+(`3.0.0-beta.1`) becomes a pre-release and stays out of the AUR. The release does
+not wait for macOS; its bundle is added when it is ready.
+
+## Website
+
+`site/` is plain `index.html`, `styles.css` and `main.js`: no framework, no build
+step. `site/screenshots`, `site/icon.svg` and `site/fonts` are symlinks to
+`docs/screenshots`, `packaging/icon.svg` and `crates/comicrd_ui/assets/fonts`;
+`actions/upload-pages-artifact` follows them. Preview it with
+`python -m http.server -d site`; on Windows only a checkout with
+`core.symlinks=true` shows the pictures and fonts.
+
+- **No release data in the page.** `main.js` reads the latest release from the
+  GitHub API on every visit and fills in version, date, file names, sizes and
+  links; assets are matched by the end of their name. Without JavaScript or the
+  API every download link goes to `/releases/latest`.
+- **English and Indonesian.** English is the markup, Indonesian the `ID` table in
+  `main.js`, keyed by the `data-i18n*` attributes. The choice is remembered,
+  `?lang=id|en` overrides it, and the first visit follows the browser.
+- Pages has to be enabled once: Settings → Pages → Source: GitHub Actions.
+
+## Benchmarks
+
+`xtask bench` starts the app on an empty data folder at one chapter, scrolls it
+with a wheel event every 16 ms, samples the process from outside and compares the
+result with the budgets in `xtask/src/bench/budgets.rs`. The machine has to be
+idle and cooled down: right after a long build the same binary drops a few frames
+and uses a few percent more CPU.
+
+All figures use a 1280x720 window, zoom 0.7, no page gap, unlimited scroll and the
+`perf` profile. "Blank" is the mean share of the screen without a picture. Memory
+is what the app allocated plus its GPU buffers; with the graphics driver's shared
+libraries it is more, but that part depends on what else is running.
+
+### Linux, 24 December 2026
+
+HP Pavilion Gaming 15 (Ryzen 5 3550H, 4 cores, Radeon Vega 8, 60 Hz at 125%),
+CachyOS, KDE Plasma on Wayland, Mesa 26.3.3. The comic is on a hard disk: a CBZ
+webtoon with JPEG pages 800 px wide and up to 3,000 px tall.
+
+| | Budget | Measured |
+| --- | --- | --- |
+| Opening until the first picture, warm disk cache | 0.35 s | 0.34 s (0.32–0.35) |
+| 12,000 px/s: gaps between frames over 33 ms in 12 s | 2 | 1 |
+| 12,000 px/s: gaps over 50 ms | 0 | 0 |
+| 12,000 px/s: blank | 0.5% | 0.12% |
+| 25,000 px/s: blank | 1% | 0.22% |
+| 12,000 px/s: CPU, of one core | 50% | 38% |
+| Memory while scrolling | 250 MB | 182 MB (peak 190) |
+
+- With a cold disk cache the first picture shows after 0.39 s, and 12,000 px/s has
+  6 gaps over 33 ms.
+- At 25,000 px/s the CPU is at 98% of one core, with 7 gaps over 33 ms.
+- Standing still in the reader the app uses 193 MB. With shared libraries it uses
+  about 315 MB.
+
+### Windows, 24 December 2026
+
+Ryzen 9 9900X (12 cores), GeForce RTX 4060, NVMe disk, 165 Hz at 125%, Windows 11
+Pro. This PC is much faster than the laptop above, so the two tables cannot be
+compared. The JPEG comic is made like the one above; the WebP pages are 850 px
+wide.
+
+| | JPEG | WebP |
+| --- | --- | --- |
+| Opening until the first picture, warm disk cache | 0.33 s (0.29–0.36) | 0.25 s (0.24–0.26) |
+| 12,000 px/s: gaps over 20 ms, over 33 ms | 0, 0 | 4, 0 |
+| 12,000 px/s: blank | 0.12% | 0.12% |
+| 12,000 px/s: CPU, of one core | 17% | 20% |
+| 25,000 px/s: gaps over 20 ms, over 33 ms | 0, 0 | 6, 0 |
+| 25,000 px/s: blank | 0.14% | 0.15% |
+| 25,000 px/s: CPU, of one core | 33% | 55% |
+| Memory while scrolling | 150 MB (peak 159) | 155 MB (peak 180) |
+| Memory with shared libraries | 201 MB | 206 MB |
+
+- The wheel events set the frame rate here (65 to 82 fps), not the app: a smooth
+  Page Down runs at 165 fps.
+- Task Manager shows only the RAM, about 60 MB while reading; about 70 MB more is
+  GPU memory.
+- The median opening time with JPEG varied between 297 and 333 ms from one
+  measurement to the next, so there is little room below the budget.
+
+### Why Rust: the comparison with 2.x
+
+Before the rewrite, on 22 December 2026, a reader in GPUI was compared with the
+2.x app, whose interface was a separate toolkit on top of the same core. Same
+laptop, same comic, both optimised builds:
+
+| | GPUI | 2.x |
+| --- | --- | --- |
+| Opening until the first picture | 0.26 s | 0.57 s |
+| RAM and GPU memory while scrolling | 366 MB | 837 MB |
+| CPU while scrolling, of one core | 41–45% | 111% |
+| 12,000 px/s | 60 fps, 1–2 gaps over 20 ms | 60 fps, none |
+| 25,000 px/s: blank | 0.4–0.5% | 41–44% |
+
+Memory in this table includes shared libraries. Part of the last row most likely
+came from how 2.x moved pictures (decode, compress again, decode again) and not
+from its toolkit. Image sharpness was not compared.

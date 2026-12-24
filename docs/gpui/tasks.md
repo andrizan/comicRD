@@ -10,8 +10,7 @@ Rencana kerja untuk [`architecture.md`](architecture.md). Disetujui 23 Desember
   32 M, 10 L.
 - Urutan fase adalah urutan kerja di jalur utama. Tugas di jalur lain berjalan
   bersamaan (lihat "Cara mengerjakan").
-- Branch ini hanya untuk app Rust. `app_flutter/` dan bridge-nya tinggal sebagai
-  rujukan: tidak dibangun dan tidak diuji di sini.
+- Branch ini hanya berisi app Rust; app Flutter tinggal di `master`.
 - Alat bantu dijalankan dengan `cargo run -p xtask -- <tugas>`; di bawah
   disingkat `xtask <tugas>`.
 
@@ -25,7 +24,7 @@ Setiap tugas baru selesai bila:
 
 ## Posisi sekarang (24 Desember 2026)
 
-Selesai dan terverifikasi: 58 dari 73 tugas. Semua layar dan fitur 2.11 sudah
+Selesai dan terverifikasi: 62 dari 73 tugas. Semua layar dan fitur 2.11 sudah
 ada di app Rust, berjalan di atas core asli.
 
 - **Tes:** `xtask check` bersih, juga di PC Windows; di CI, tes Linux dan
@@ -45,8 +44,9 @@ Yang tersisa untuk G3:
   notifikasi rilis baru.
 - Perbaikan yang muncul dari uji Windows belum dicoba di Linux (tes dan bench).
 - Tes macOS di CI (T0.4). Paket untuk ketiga OS sudah jadi dan tes Linux dan
-  Windows lulus; tes macOS belum sempat berjalan karena GitHub kehabisan mesin
-  macOS. Uji di Windows tidak perlu menunggunya.
+  Windows lulus. Di macOS satu tes core gagal pada `f22bba5`: tes itu bergantung
+  pada jeda waktu, dan kode yang diujinya sudah dihapus di T7.10. Perlu satu
+  putaran CI lagi untuk memastikan.
 
 Catatan kerja untuk sesi berikutnya:
 
@@ -374,14 +374,26 @@ Butuh: G2.
 - [ ] **T7.1 (S) Folder data yang sama.** Butuh TC.1. Pakai folder data app
   Flutter di tiap OS. *Selesai jika:* salinan database 2.x termigrasi dan terbuka
   dengan progres, bookmark, dan pengaturan utuh.
-- [ ] **T7.2 (L) Paket.** Tarball Linux, zip portabel dan installer Inno Windows
-  (`AppId` sama, file Flutter lama dihapus, `/RELAUNCH=1` tetap jalan), bundle
-  macOS, ikon dan manifest.
+- [x] **T7.2 (L) Paket.** Tarball Linux, zip portabel dan installer Inno Windows
+  (`AppId` sama, file 2.x dihapus, `/RELAUNCH=1` tetap jalan), bundle macOS
+  (hanya Apple Silicon), ikon dan manifest.
+
+  Hasil (24 Desember 2026): installer diuji di Windows dengan identitas uji.
+  Pembaruan dari installer 2.x menghapus 35 file lamanya, file milik pengguna
+  tetap, dan hanya ada satu entri uninstall; `/RELAUNCH=1` membuka app lagi;
+  uninstall bersih. Skripnya sekarang menolak Inno Setup di bawah 7.1.1, dan CI
+  mengunduh versi itu dari rilis resminya (hash diperiksa). Belum dicoba: installer
+  dengan `AppId` asli di atas 2.x yang terpasang, dan bundle macOS di Mac.
 - [ ] **T7.3 (M) Alur rilis CI.** Build dan unggah artefak dengan nama yang sama
   seperti sekarang. Sudah ditulis (`rust-app.yml`); baru terbukti pada tag
   pra-rilis pertama (T7.7).
-- [ ] **T7.4 (S) Ukuran app.** Ukur dengan profil `release`; kurangi fitur Kit
+- [x] **T7.4 (S) Ukuran app.** Ukur dengan profil `release`; kurangi fitur Kit
   yang tidak dipakai.
+
+  Hasil: program Windows 43,1 MiB; 53 MB yang dulu berasal dari LTO tipis. Zip
+  Windows 16,5 MB (2.11.2: 19,4), installer 12,9 MB (15,7), tarball Linux 21,7 MB
+  (16,3, jadi lebih besar). Fitur Kit sudah minimum; sisanya dibawa `gpui-fast`
+  sendiri. Angkanya ada di `docs/technical.md`.
 - [ ] **T7.5 (S) Uji di Windows dan macOS.** Butuh PC Windows sungguhan. Pasang
   dari artefak CI, baca satu komik, jalankan bench. Periksa: kelancaran scroll,
   tombol jendela (bug Kit #4598), ketajaman teks dan gambar pada skala 100%,
@@ -404,16 +416,26 @@ Butuh: G2.
   Belum diperiksa: skala 100% dan 150%, layar penuh, notifikasi rilis baru, dan
   macOS.
 - [ ] **T7.6 (M) Dokumen dan situs.** `README.md`, `docs/technical.md`,
-  tangkapan layar, teks situs dua bahasa.
+  tangkapan layar, teks situs dua bahasa. Semua isi teknis dan hasil benchmark
+  yang perlu bertahan pindah ke `docs/technical.md`, lalu `docs/gpui` dihapus.
+
+  Selesai: README ditulis ulang, `docs/technical.md` berisi arsitektur dan hasil
+  benchmark app Rust, tangkapan layar diambil dari app Rust
+  (`cargo test -p comicrd_app pictures -- --ignored`), teks situs disesuaikan, dan
+  kode tidak lagi merujuk `docs/gpui`. Sisanya: catatan "belum dirilis" di README
+  dihapus dan `docs/gpui` dihapus saat 3.0.0 dirilis (T7.8).
 - [ ] **T7.7 (S) Beta.** Rilis pra-rilis dan kumpulkan masalah. *Selesai jika:* G4
   diputuskan.
 - [ ] **T7.8 (S) Rilis 3.0.0.**
-- [ ] **T7.9 (M) Hapus Flutter dan bridge.** `app_flutter`, `comicrd_bridge`,
-  konfigurasi FRB, job CI Flutter; `AGENTS.md` ditulis ulang. Keduanya sudah di
-  luar workspace sejak T0.1; yang tersisa hanya menghapus rujukannya.
-- [ ] **T7.10 (L) Rapikan core.** Hapus jalur tile ter-encode dan cache byte-nya,
-  lalu pindahkan isi ke struktur modul di `architecture.md`, tanpa mengubah
-  perilaku.
+- [x] **T7.9 (M) Lepas dari Flutter.** `app_flutter`, `comicrd_bridge`,
+  konfigurasi FRB, skrip dan langkah CI-nya dihapus dari branch ini; `AGENTS.md`
+  ditulis ulang. Dikerjakan sebelum rilis atas permintaan; `master` tidak
+  disentuh. Yang tersisa dari 2.x hanya yang dibutuhkan penggunanya: migrasi
+  database, impor backup, dan daftar file lama yang dihapus installer.
+- [x] **T7.10 (L) Rapikan core.** Jalur tile ter-encode dan cache byte-nya dihapus,
+  begitu juga penyalinan database dari versi Tauri. Isinya pindah ke struktur
+  modul di `architecture.md`, edisi 2024, dan ikut `xtask check` penuh (fmt,
+  clippy, tes) seperti crate lain. Perilakunya tidak berubah.
 
 ## Daftar periksa kesetaraan fitur
 

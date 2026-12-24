@@ -114,9 +114,8 @@ comicRD/
 └── site/
 ```
 
-`app_flutter/`, `crates/comicrd_bridge/`, dan `flutter_rust_bridge.yaml` masih ada
-sebagai rujukan sampai semua fitur setara, lalu dihapus. Ketiganya di luar
-workspace.
+`app_flutter/`, `crates/comicrd_bridge/`, dan `flutter_rust_bridge.yaml` sudah
+dihapus dari branch ini (T7.9).
 
 ### `comicrd_reader`: mesin reader murni
 
@@ -209,22 +208,20 @@ Pola tiap folder fitur sama: `store.rs` memegang state dan niat, `view.rs`
 merender, sisanya potongan tampilan. Siapa pun yang sudah membaca satu fitur tahu
 letak hal yang sama di fitur lain.
 
-### `comicrd_core`: arah setelah peralihan
+### `comicrd_core`
 
-Sekarang core berisi file-file datar, tiga di antaranya di atas 1.400 baris.
-Isinya dipindah ke bentuk ini tanpa mengubah perilaku (T7.10); karena core tidak
-lagi terikat pada Flutter (D12), bagian yang sedang disentuh boleh dirapikan
-lebih awal:
+Tiap modul menambah panggilan untuk topiknya sendiri ke `ComicRdCore` dan
+menyimpan SQL-nya di sebelahnya (T7.10):
 
 ```text
 crates/comicrd_core/src/
-├── lib.rs           # hanya fasad ComicRdCore
+├── lib.rs           # ComicRdCore: membukanya, dan yang dipakai bersama
 ├── model.rs         # tipe data publik
-├── db/              # schema, migrations
+├── db/              # schema, keys, key_migration
 ├── library/         # listing, scan, source, watch
-├── comic/           # chapters, info (ComicInfo.xml), resume, marking
-├── reading/         # progress, history, bookmarks, favorites
-├── archive/         # zip, rar, sevenz, tar, session, natural_sort
+├── comic/           # chapters, store, info (ComicInfo.xml), relink, resume, marking
+├── reading/         # pages, progress, history, bookmarks, favorites
+├── archive/         # folder, zip, rar, sevenz, tar, session, page_source, natural_sort
 ├── imaging/         # probe, decode, resize, page, thumbnail
 ├── maintenance/     # backup, optimize
 └── settings.rs
@@ -628,9 +625,7 @@ utuh (buka, baca lintas bab, tutup) dan memeriksa apa yang benar-benar tertulis.
 ## 14. Migrasi dan gerbang keputusan
 
 App Flutter terus dirilis dari `master`, yang tidak disentuh, sampai app Rust
-lolos semua gerbang. Di branch ini `app_flutter/` dan `crates/comicrd_bridge/`
-hanya bahan rujukan saat memindahkan fitur: tidak masuk workspace, tidak
-dibangun, tidak diuji.
+lolos semua gerbang. Branch ini hanya berisi app Rust.
 
 | Gerbang | Syarat | Kalau gagal |
 | --- | --- | --- |
@@ -642,8 +637,9 @@ dibangun, tidak diuji.
 Uji di Windows sengaja dilakukan setelah semua kode lengkap. Sampai saat itu
 pengamannya adalah build dan tes otomatis di ketiga OS.
 
-Setelah G4: `app_flutter` dan bridge dihapus, core dirapikan, `AGENTS.md` ditulis
-ulang.
+Penghapusan `app_flutter` dan bridge, perapian core, dan penulisan ulang
+`AGENTS.md` semula menunggu G4; ketiganya sudah dikerjakan lebih awal atas
+permintaan.
 
 ## 15. Risiko
 
@@ -655,8 +651,8 @@ ulang.
 | Frame terakhir animasi tombol kadang tidak tergambar (belum pasti) | T3.11 |
 | Desain belum dibuktikan di layar | G1 |
 | Kit tidak punya teks bahasa Indonesia | label selalu dari app |
-| Tangkapan layar dari dalam app tidak tersedia di Linux (dicoba, gagal) | ambil di Windows/macOS atau tangkap jendela |
-| Ukuran app 53 MB, lebih besar dari Flutter 40 MB | diukur dengan profil `release` di T7.4 |
+| Tangkapan layar dari dalam app yang berjalan tidak tersedia di Linux (dicoba, gagal) | gambar dokumentasi dibuat oleh sebuah tes yang merender ke memori |
+| Ukuran app 53 MB, lebih besar dari Flutter 40 MB | selesai: 45 MB dengan profil `release` (T7.4); paket Windows lebih kecil dari 2.x, tarball Linux lebih besar |
 | Core di branch ini menjauh dari yang dipakai Flutter di `master` | disengaja; peralihan mengganti app, bukan menggabungkan dua versi core |
 | Perilaku halus (resume, progres) mundur lagi | aturan pindah ke kode murni beserta tesnya |
 | Halaman yang lebih tinggi dari batas memori, dengan decoder lambat, bisa tampil kosong saat scroll cepat (di simulasi 12–55%) | JPEG tidak bisa di-decode sebagian; diukur pada file nyata di T3.12 |

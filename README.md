@@ -1,79 +1,124 @@
 # ComicRD
 
-Desktop comic reader for local libraries — no account, no internet. Point it at
-one folder; it reads folders, ZIP/CBZ, RAR/CBR, 7Z/CB7 and TAR/CBT straight from disk, remembers
-where you stopped, and keeps the whole library offline.
+A desktop comic reader for the comics you already have on disk. Point it at one
+folder and read: no import, no account, no internet needed. Written in Rust for
+Linux, Windows and macOS (Apple Silicon).
 
-![ComicRD library view: continue-reading shelf, filter chips and a cover grid](docs/screenshots/library.png)
+![The library: a shelf to continue reading, filters and a grid of covers](docs/screenshots/library.png)
 
-| Comic detail | Reader with the Display panel |
+| A comic | The reader |
 | --- | --- |
-| ![Comic detail: cover, progress card and chapter list](docs/screenshots/comic.png) | ![Reader: floating glass toolbar, segmented page bar and the Display panel](docs/screenshots/reader.png) |
+| ![A comic's page: cover, progress and the list of chapters](docs/screenshots/comic.png) | ![The reader with its toolbar, page bar and display panel](docs/screenshots/reader.png) |
+| **Dark theme** | **First start** |
+| ![The library in the dark theme](docs/screenshots/dark.png) | ![The first screen: choosing a folder, with an example of how to lay it out](docs/screenshots/welcome.png) |
 
-| Dark theme | First run |
-| --- | --- |
-| ![Library in the dark theme](docs/screenshots/dark.png) | ![First-run screen with the folder picker and an example folder structure](docs/screenshots/welcome.png) |
+> [!NOTE]
+> This is version 3, a rewrite that is not released yet. The
+> [releases page](https://github.com/andrizan/comicRD/releases) still offers 2.x;
+> to try version 3, [build it from source](#build-from-source).
 
 ## Features
 
-- Pick one library folder; the listing is instant, a full scan runs in the background, and new,
-  removed or renamed comics and chapters show up by themselves (a Refresh button covers network shares)
-- Folder, ZIP/CBZ, RAR/CBR, 7Z/CB7 and TAR/CBT support; nested folder pages to depth 3
-- JPEG, PNG, WebP, GIF, BMP, and AVIF pages
-- Library with a continue-reading shelf, grid and list cards, unread/reading filters, search and sort
-- History (continue or read again), favorites, chapter bookmarks and page bookmarks
-- ComicInfo.xml metadata: summary, genres, writer/artist/publisher/year on the comic page, chapter titles
-  for number-only file names, and genre filters in the library
-- Comic detail: progress card, last read, chapter list with natural ordering (`06.5` after `06`);
-  mark chapters read/unread one at a time, "all previous", by selection, or all at once, and reset a
-  comic's progress
-- Vertical reader: floating toolbar, Display panel (zoom, page gap, unlimited scroll, portrait mode),
-  Mark panel (page/chapter bookmark, favorite), segmented page bar with bookmark markers,
-  fullscreen, auto-saved progress, prev/next chapter
-- Keyboard: `Esc` close, `↑ ↓` / `PgUp PgDn` scroll, `← →` switch chapter, `0` / `Home` first page,
-  `Ctrl+T` theme, `Ctrl+L` language
-- Light and dark themes, English and Indonesian
-- Backup export/import, Optimize Data (purge stale entries + VACUUM), update check via GitHub Releases (the Windows installer version downloads, verifies and installs the update itself, then restarts)
+**Your folder is the library**
+
+- Everything in the folder shows up at once, and comics or chapters you add,
+  remove or rename appear by themselves.
+- Folders of images, ZIP/CBZ, RAR/CBR, 7Z/CB7 and TAR/CBT. Pages can be JPEG, PNG,
+  WebP, AVIF, GIF or BMP, and animated GIFs move.
+- A renamed comic keeps its progress and bookmarks, and so does a library that
+  moves to another drive or PC.
+- Summary, genres, credits and chapter titles come from `ComicInfo.xml` when there
+  is one.
+
+**Pick up where you stopped**
+
+- "Continue" goes to the page you left, and the history remembers every comic.
+- Search, sort, and filter by unread, in progress or genre.
+- Favorites, and bookmarks for chapters and single pages.
+- Mark chapters as read one by one, by selection, or everything before this one.
+
+**A reader made for long strips**
+
+- Chapters follow each other in one endless scroll, in both directions. Switch it
+  off to read one at a time.
+- Zoom, page gap, the same width for every page, full screen. The page you are
+  looking at stays in place when you change them.
+- Fast scrolling stays smooth and memory stays small: the app itself uses about
+  180 MB while flying through a webtoon on a four-core laptop
+  ([measurements](docs/technical.md#benchmarks)).
+
+**And the rest**
+
+- Light and dark theme, in English and Indonesian.
+- Backups you can take to another PC, whatever system it runs.
+- The only thing it asks the internet for is whether there is a new version: at
+  every start on Windows, elsewhere when you press the button.
+
+## Laying Out Your Library
+
+One folder or archive inside the library folder is one comic. The folders or
+archives inside it are its chapters.
+
+```text
+Comics/                      ← the folder you choose
+├── The Dusk Keeper/         ← a comic
+│   ├── Chapter 01/          ← a chapter: a folder of images
+│   ├── Chapter 02.cbz       ← a chapter: an archive
+│   └── Chapter 02.5.cbz
+└── City Under the Rain.cbz  ← a comic with a single chapter
+```
+
+Names are sorted the way you would: `2` before `10`, `06.5` after `06`.
 
 ## Install
 
-### Arch Linux / CachyOS
+| System | How |
+| --- | --- |
+| Arch Linux, CachyOS | `paru -S comicrd-bin` or `yay -S comicrd-bin` |
+| Other Linux | Unpack `comicrd-<version>-linux-x86_64.tar.gz` and run `opt/comicrd/ComicRD` in it |
+| Windows | Run `comicrd-<version>-windows-x86_64-setup.exe`; no administrator needed. The `.zip` is the portable version |
+| macOS, Apple Silicon only | Unpack `comicrd-<version>-macos.zip`. Nobody has tried it on a real Mac yet |
 
-```bash
-paru -S comicrd-bin
-# or: yay -S comicrd-bin
-```
+The files are on the [releases page](https://github.com/andrizan/comicRD/releases/latest).
+Linux needs a Vulkan driver. The installed Windows version updates itself: it
+downloads the new installer, checks it and opens again; the others take you to the
+release page.
 
-### Windows
+## Keyboard
 
-Download `*-setup.exe` from GitHub Releases. Per-user install, no admin needed.
-
-### Linux Tarball
-
-```bash
-tar -xzf comicrd-2.8.3-linux-x86_64.tar.gz
-./comicrd-2.8.3-linux-x86_64/opt/comicrd/ComicRD
-```
-
-macOS builds exist but have not had a native smoke test yet.
+| Key | |
+| --- | --- |
+| `↑` `↓` | Scroll a little |
+| `Space`, `Page Down` / `Shift+Space`, `Page Up` | Scroll one screen |
+| `←` `→` | Previous, next chapter |
+| `Home`, `0` / `End` | Start, end of the chapter |
+| `F11` | Full screen |
+| `Esc` | Back |
+| `Ctrl+T` | Light or dark |
+| `Ctrl+L` | English or Indonesian |
 
 ## Build From Source
 
+You need the current stable Rust and dav1d, which decodes AVIF. How to get them on
+each system is in the [technical notes](docs/technical.md#requirements).
+
 ```bash
-cd app_flutter
-flutter pub get
-flutter run -d linux
+git clone --branch prototype/gpui-reader https://github.com/andrizan/comicRD
+cd comicRD
+cargo run -p comicrd_app --profile perf -- --library /path/to/comics
 ```
 
-Requirements, platform dependencies (dav1d on Windows), packaging, the bridge
-workflow and CI are described in [`docs/technical.md`](docs/technical.md).
+Until version 3 is released it keeps its data in a folder of its own, so it can run
+next to an installed 2.x. To take your progress along, export a backup there and
+import it here.
 
 ## Documentation
 
-- [`docs/technical.md`](docs/technical.md) — requirements, build/run, CI,
-  repository layout, architecture, data model, reader pipeline, tests, screenshots
-- [`AGENTS.md`](AGENTS.md) — design rules for contributors and coding agents
+- [Technical notes](docs/technical.md): how it is built, how it works, how fast it
+  is
+- [AGENTS.md](AGENTS.md): the rules for changing the code, for people and coding
+  agents
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+[MIT](LICENSE)
