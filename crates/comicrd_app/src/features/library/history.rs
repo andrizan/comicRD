@@ -3,7 +3,7 @@
 
 use comicrd_ui::{
     AppIcon, Cover, HoverCard, PaletteExt as _, SectionHeading, SoftButton, SoftIconButton,
-    SoftProgressBar, TypeStyle, TypeStyled as _,
+    SoftProgressBar, TypeStyle, TypeStyled as _, tokens::radius,
 };
 use gpui_kit::{prelude::*, *};
 
@@ -117,7 +117,7 @@ fn continue_card(
             div().flex_none().w(px(64.)).h(px(92.)).child(
                 Cover::new()
                     .image(image)
-                    .radius(px(14.))
+                    .radius(radius::tile())
                     .placeholder_size(px(20.))
                     .size_full(),
             ),

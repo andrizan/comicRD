@@ -4,7 +4,9 @@
 use comicrd_ui::{
     AppIcon, Confirm, Cover, MenuItem, PaletteExt as _, SoftButton, SoftCard, SoftIconButton,
     SoftMenu, SoftPill, SoftProgressBar, SpacedText, TypeStyle, TypeStyled as _, open_confirm,
-    shadow, tokens::radius,
+    shadow,
+    tokens::{radius, size},
+    weight,
 };
 use gpui_kit::{component::ActiveTheme as _, prelude::*, *};
 
@@ -28,12 +30,12 @@ pub fn cover(store: &Entity<ComicStore>, width: f32, window: &Window, cx: &mut A
     div()
         .w(px(width))
         .h(px(width * 1.5))
-        .rounded(radius::LARGE)
+        .rounded(radius::large())
         .shadow(shadow::card(cx.palette()))
         .child(
             Cover::new()
                 .image(image)
-                .radius(radius::LARGE)
+                .radius(radius::large())
                 .placeholder_size(px(48.))
                 .size_full(),
         )
@@ -107,7 +109,11 @@ pub fn actions(store: &Entity<ComicStore>, stacked: bool, cx: &App) -> Div {
         .on_press(act(store, ComicStore::continue_reading));
     let start = SoftButton::new("start", text.start_from_beginning)
         .soft()
-        .height(px(if stacked { 52. } else { 48. }))
+        .height(if stacked {
+            size::control_large()
+        } else {
+            size::control_medium()
+        })
         .on_press(act(store, ComicStore::start_from_beginning));
     let star = SoftButton::new(
         "favorite",
@@ -181,7 +187,7 @@ fn credits(info: &ComicMeta, text: &Strings) -> String {
 /// Whether `text` needs more lines than a folded summary has.
 fn is_long(text: &str, style: TypeStyle, width: f32, window: &Window) -> bool {
     let mut font = window.text_style().font();
-    font.weight = style.weight;
+    font.weight = weight(style.weight);
     let run = TextRun {
         len: text.len(),
         font,
@@ -222,9 +228,9 @@ pub fn header(
     let info = this.info();
     let title = name_of(this.path()).to_string();
     let style = if compact {
-        TypeStyle::DISPLAY_COMPACT
+        TypeStyle::display_compact()
     } else {
-        TypeStyle::DISPLAY
+        TypeStyle::display()
     };
     let credits = info.map(|info| credits(info, text)).unwrap_or_default();
     let summary = info.and_then(|info| info.summary.clone());
@@ -306,9 +312,9 @@ pub fn header(
                 .max_w_full()
                 .flex()
                 .items_center()
-                .h(px(44.))
+                .h(size::control())
                 .pl_4()
-                .rounded(radius::CONTROL)
+                .rounded(radius::control())
                 .bg(palette.muted)
                 .child(
                     div()
@@ -316,7 +322,7 @@ pub fn header(
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_size(px(12.5))
-                        .font_weight(FontWeight::MEDIUM)
+                        .font_weight(weight(FontWeight::MEDIUM))
                         .text_color(palette.muted_foreground)
                         .child(path),
                 )

@@ -8,17 +8,15 @@ use gpui_kit::{App, ElementId, Hsla, Pixels, SharedString, Window, div, px, whit
 
 use super::ChangeHandler;
 use crate::{
-    PaletteExt as _, READER, motion, shadow,
+    PaletteExt as _, motion, pick, reader_palette, shadow,
     tokens::{radius, size, space},
 };
 
-const TRACK: (Pixels, Pixels) = (px(48.), px(28.));
-const THUMB: f32 = 22.;
-/// An off switch has an outline that takes a pixel on each side.
-const THUMB_OFF: f32 = 20.;
+/// Width of the target; the track may be narrower.
+const WIDTH: Pixels = px(48.);
 const PADDING: f32 = 3.;
 
-/// A 48×28 switch with a 44 px high target.
+/// A switch in a target as high as a control.
 #[derive(IntoElement)]
 pub struct SoftSwitch {
     id: ElementId,
@@ -84,30 +82,40 @@ impl RenderOnce for SoftSwitch {
         );
         let between = |off: f32, on: f32| off + (on - off) * progress;
 
+        let (width, height) = pick((48., 28.), (40., 22.));
+        let whole = height - 2. * PADDING;
         let (track_on, track_off, outline, thumb, thumb_side) = if self.on_glass {
-            let thumb = if self.on {
-                READER.on_accent
-            } else {
-                READER.text
-            };
-            (READER.accent, READER.track, None, thumb, THUMB)
+            let glass = reader_palette();
+            let thumb = if self.on { glass.on_accent } else { glass.text };
+            let off = pick(glass.track, glass.ring);
+            (glass.accent, off, None, thumb, whole)
         } else {
-            let side = if self.on { THUMB } else { THUMB_OFF };
+            // An off switch has an outline that takes a pixel on each side.
+            let side = if self.on { whole } else { whole - 2. };
             let outline = (!self.on).then_some(palette.border);
+            let thumb = if self.on {
+                pick(white(), palette.primary_foreground)
+            } else {
+                white()
+            };
             (
                 palette.primary,
                 palette.progress_track,
                 outline,
-                white(),
+                thumb,
                 side,
             )
         };
+        let (corner, thumb_corner) = pick(
+            (radius::pill(), radius::pill()),
+            (radius::control(), px(4.)),
+        );
         let track = if self.on { track_on } else { track_off };
         let border = if outline.is_some() { 1. } else { 0. };
         // Offsets count from inside the outline.
-        let travel = f32::from(TRACK.0) - thumb_side - PADDING - border;
+        let travel = width - thumb_side - PADDING - border;
         let left = between(PADDING + border, travel) - border;
-        let top = (f32::from(TRACK.1) - thumb_side) / 2. - border;
+        let top = (height - thumb_side) / 2. - border;
 
         BaseSwitch::new(self.id)
             .checked(self.on)
@@ -122,15 +130,15 @@ impl RenderOnce for SoftSwitch {
             .flex_none()
             .items_center()
             .justify_center()
-            .w(TRACK.0 + space::XS)
-            .h(size::CONTROL)
+            .w(WIDTH + space::XS)
+            .h(size::control())
             .when(!self.disabled, |this| this.cursor_pointer())
             .child(
                 div()
                     .relative()
-                    .w(TRACK.0)
-                    .h(TRACK.1)
-                    .rounded(radius::PILL)
+                    .w(px(width))
+                    .h(px(height))
+                    .rounded(corner)
                     .bg(faded(track))
                     .when_some(outline, |this, outline| {
                         this.border_1().border_color(faded(outline))
@@ -141,7 +149,7 @@ impl RenderOnce for SoftSwitch {
                             .left(px(left))
                             .top(px(top))
                             .size(px(thumb_side))
-                            .rounded(radius::PILL)
+                            .rounded(thumb_corner)
                             .bg(faded(thumb))
                             .when(!self.on_glass, |this| {
                                 let strength = if self.disabled { 0.5 } else { 1. };
@@ -150,7 +158,7 @@ impl RenderOnce for SoftSwitch {
                     )
                     .when(focused, |this| {
                         let color = if self.on_glass {
-                            READER.accent
+                            reader_palette().accent
                         } else {
                             palette.primary
                         };
@@ -162,7 +170,7 @@ impl RenderOnce for SoftSwitch {
                                 .right(gap)
                                 .bottom(gap)
                                 .left(gap)
-                                .rounded(radius::PILL)
+                                .rounded(corner + px(4.))
                                 .border_2()
                                 .border_color(color),
                         )

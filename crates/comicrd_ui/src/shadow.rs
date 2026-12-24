@@ -1,8 +1,9 @@
-//! The soft, tinted shadows.
+//! The soft, tinted shadows. A palette whose shadow colours are transparent
+//! has none.
 
 use gpui_kit::{BoxShadow, Hsla, Pixels, Window, black, px};
 
-use crate::Palette;
+use crate::{Palette, style::pick};
 
 /// A drop shadow given the way the design writes it.
 ///
@@ -21,7 +22,12 @@ fn sigma(blur: f32) -> Pixels {
 
 /// Small controls raised off their surface.
 pub fn control(palette: &Palette) -> Vec<BoxShadow> {
-    vec![drop_shadow(palette.shadow_soft, 1., 2., 0.)]
+    seen(vec![drop_shadow(palette.shadow_soft, 1., 2., 0.)])
+}
+
+fn seen(mut shadows: Vec<BoxShadow>) -> Vec<BoxShadow> {
+    shadows.retain(|shadow| shadow.color.a > 0.);
+    shadows
 }
 
 /// Cards at rest.
@@ -43,17 +49,23 @@ pub fn card_lift(palette: &Palette, lift: f32) -> Vec<BoxShadow> {
         between(32., 44.),
         between(-14., -16.),
     ));
-    shadows
+    seen(shadows)
 }
 
 /// A bar floating over an image.
 pub fn glass() -> Vec<BoxShadow> {
-    vec![drop_shadow(black().opacity(0.6), 16., 40., -12.)]
+    vec![pick(
+        drop_shadow(black().opacity(0.6), 16., 40., -12.),
+        drop_shadow(black().opacity(0.55), 16., 40., -14.),
+    )]
 }
 
 /// A panel floating over an image, higher than a bar.
 pub fn glass_panel() -> Vec<BoxShadow> {
-    vec![drop_shadow(black().opacity(0.75), 28., 70., -16.)]
+    pick(
+        vec![drop_shadow(black().opacity(0.75), 28., 70., -16.)],
+        glass(),
+    )
 }
 
 /// A small label floating over an image.
@@ -96,7 +108,7 @@ fn remainder(width: Pixels, color: Hsla, scale: f32) -> Option<BoxShadow> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::palette::LIGHT;
+    use crate::palette::{GRAPHITE_DARK, LIGHT};
 
     #[test]
     fn a_border_keeps_its_weight_on_every_screen() {
@@ -118,5 +130,13 @@ mod tests {
         let half = card_lift(palette, 0.5);
         assert_eq!(half[1].offset.y, px(18.));
         assert!(half[0].color.a < palette.shadow_soft.a);
+    }
+
+    #[test]
+    fn a_flat_palette_casts_nothing() {
+        for lift in [0., 0.5, 1.] {
+            assert!(card_lift(&GRAPHITE_DARK, lift).is_empty());
+        }
+        assert!(control(&GRAPHITE_DARK).is_empty());
     }
 }

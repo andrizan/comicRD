@@ -3,7 +3,7 @@
 
 use comicrd_ui::{
     AppIcon, Confirm, PageHeading, PaletteExt as _, Pressable, SectionHeading, TypeStyle,
-    TypeStyled as _, open_confirm, shadow,
+    TypeStyled as _, open_confirm, shadow, tokens::radius,
 };
 use gpui_kit::{
     base::TestSupportExt as _,
@@ -180,7 +180,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .justify_start()
-                    .rounded(px(14.))
+                    .rounded(radius::nav())
                     .border_1()
                     .map(|this| {
                         if on {

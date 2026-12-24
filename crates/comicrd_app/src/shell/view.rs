@@ -79,8 +79,7 @@ impl Shell {
             events.subscribe(cx, {
                 let window = window.window_handle();
                 move |_, event, cx| match event {
-                    // Settings restored from a backup may ask for another
-                    // theme.
+                    // Changed in the settings, or restored from a backup.
                     AppEvent::PrefsChanged(_) => apply_appearance(cx),
                     AppEvent::CloseRequested => cx.defer(move |cx| close_window(window, cx)),
                     _ => {}
@@ -117,7 +116,13 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let route = nav.read(cx).route().clone();
-        if route != self.route {
+        // The reader can be led back to the chapter it was opened with, after
+        // scrolling on into others: the same route, but a new session.
+        let over = self
+            .reader
+            .as_ref()
+            .is_some_and(|reader| reader.read(cx).is_over(cx));
+        if route != self.route || over {
             self.show(route, window, cx);
         }
     }
@@ -251,7 +256,7 @@ impl<V: Render> OrEmpty for Option<Entity<V>> {
     }
 }
 
-/// Puts the theme the settings name in effect.
+/// Puts the theme and the style the settings name in effect.
 fn apply_appearance(cx: &mut App) {
     let mode = match cx.prefs().appearance {
         Appearance::Light => comicrd_ui::Mode::Light,
@@ -260,6 +265,10 @@ fn apply_appearance(cx: &mut App) {
     };
     if comicrd_ui::mode(cx) != mode {
         comicrd_ui::set_mode(mode, cx);
+    }
+    let style = cx.prefs().style;
+    if comicrd_ui::style() != style {
+        comicrd_ui::set_style(style, cx);
     }
 }
 

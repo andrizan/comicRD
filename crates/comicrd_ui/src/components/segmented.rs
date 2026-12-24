@@ -3,18 +3,14 @@
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
-use gpui_kit::{
-    App, ElementId, FontWeight, Pixels, SharedString, Window, div, px, transparent_black,
-};
+use gpui_kit::{App, ElementId, FontWeight, SharedString, Window, div, px, transparent_black};
 
 use super::{ChangeHandler, Pressable};
 use crate::{
     AppIcon, PaletteExt as _, TypeStyle, TypeStyled as _, shadow,
-    tokens::{radius, size, space},
+    tokens::{radius, ring, size, space},
+    weight,
 };
-
-/// How thick the accent ring of the selected segment is.
-const RING: Pixels = px(1.5);
 
 /// One option of a [`SoftSegmented`] control.
 #[derive(Clone, Debug)]
@@ -73,8 +69,7 @@ impl<T> Segment<T> {
     }
 }
 
-/// A 44 px track of segments; the selected one is a raised white pill with a
-/// 1.5 px accent ring.
+/// A track of segments; the selected one is raised and has an accent ring.
 #[derive(IntoElement)]
 pub struct SoftSegmented<T: Clone + PartialEq + 'static> {
     id: ElementId,
@@ -113,8 +108,9 @@ impl<T: Clone + PartialEq + 'static> SoftSegmented<T> {
 impl<T: Clone + PartialEq + 'static> RenderOnce for SoftSegmented<T> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = cx.palette();
+        let ring = ring();
         let mut raised = shadow::control(palette);
-        raised.extend(shadow::border_remainder(RING, palette.primary, window));
+        raised.extend(shadow::border_remainder(ring, palette.primary, window));
         let segments = self.segments.into_iter().enumerate().map(|(ix, segment)| {
             let selected = segment.value == self.value;
             let icon_only = segment.label.is_none();
@@ -138,7 +134,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for SoftSegmented<T> {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .h(size::CONTROL_SMALL)
+                .h(size::segment())
                 .map(|this| {
                     if icon_only {
                         this.w(px(40.))
@@ -146,9 +142,9 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for SoftSegmented<T> {
                         this.px(space::LG)
                     }
                 })
-                .rounded(radius::SMALL)
+                .rounded(radius::small())
                 // The border is always there, so selecting moves nothing.
-                .border(RING)
+                .border(ring)
                 .border_color(if selected {
                     palette.primary
                 } else {
@@ -180,7 +176,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for SoftSegmented<T> {
                 .children(segment.count.map(|count| {
                     div()
                         .ml(px(6.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight(FontWeight::SEMIBOLD))
                         .text_color(palette.muted_foreground)
                         .child(count.to_string())
                 }))
@@ -190,9 +186,9 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for SoftSegmented<T> {
             .flex()
             .flex_none()
             .gap(space::XS)
-            .h(size::CONTROL)
+            .h(size::control())
             .p(space::XS)
-            .rounded(radius::CONTROL)
+            .rounded(radius::control())
             .bg(palette.muted)
             .children(segments)
     }

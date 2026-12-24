@@ -69,14 +69,14 @@ impl RenderOnce for SoftProgressBar {
             .w_full()
             .flex_none()
             .h(self.height)
-            .rounded(radius::PILL)
+            .rounded(radius::bar())
             .overflow_hidden()
             .bg(self.track_color.unwrap_or(palette.progress_track))
             .child(
                 div()
                     .h_full()
                     .w(relative(self.value))
-                    .rounded(radius::PILL)
+                    .rounded(radius::bar())
                     .bg(self.color.unwrap_or(palette.progress)),
             );
         match self.label {

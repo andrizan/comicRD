@@ -2,7 +2,8 @@
 
 use comicrd_ui::{
     AppIcon, EmptyState, PaletteExt as _, SearchField, SectionHeading, Segment, SoftButton,
-    SoftIconButton, SoftPill, SoftSegmented, SoftSortMenu, TypeStyle, shadow, tokens::radius,
+    SoftIconButton, SoftPill, SoftSegmented, SoftSortMenu, Style, TypeStyle, shadow, style,
+    tokens::radius,
 };
 use gpui_kit::{
     component::{input::InputState, scroll::ScrollableElement as _},
@@ -274,8 +275,8 @@ impl ComicView {
             .into_any_element()
     }
 
-    /// A row, on its slice of the card that holds all of them.
-    fn draw_chapter(&self, row: usize, cx: &App) -> AnyElement {
+    /// A row. The Soft ones lie on one card, of which each draws its slice.
+    fn draw_chapter(&self, row: usize, width: f32, cx: &App) -> AnyElement {
         let palette = *cx.palette();
         let store = self.store.read(cx);
         let Some(chapter) = store.shown_at(row).cloned() else {
@@ -286,14 +287,18 @@ impl ComicView {
             .is_some_and(|it| it.source_path == chapter.source_path);
         let last = row + 1 == store.shown().len();
         div()
-            .bg(palette.card)
-            .px(px(INSET))
-            .pb(px(chapter_row::GAP))
-            .when(row == 0, |this| this.pt(px(INSET)).rounded_t(radius::LARGE))
-            .when(last, |this| {
-                this.pb(px(INSET))
-                    .rounded_b(radius::LARGE)
-                    .shadow(shadow::card(&palette))
+            .pb(px(chapter_row::gap()))
+            .when(style() == Style::Soft, |this| {
+                this.bg(palette.card)
+                    .px(px(INSET))
+                    .when(row == 0, |this| {
+                        this.pt(px(INSET)).rounded_t(radius::large())
+                    })
+                    .when(last, |this| {
+                        this.pb(px(INSET))
+                            .rounded_b(radius::large())
+                            .shadow(shadow::card(&palette))
+                    })
             })
             .child(ChapterRow {
                 bookmarked: store.is_bookmarked(&chapter.source_path),
@@ -303,6 +308,7 @@ impl ComicView {
                 current,
                 store: self.store.clone(),
                 chapter,
+                width,
             })
             .into_any_element()
     }
@@ -323,7 +329,7 @@ impl Page for ComicView {
         let content = if item < HEAD {
             self.draw_head(width, window, cx)
         } else if let Some(row) = self.list.row_of(item) {
-            self.draw_chapter(row, cx)
+            self.draw_chapter(row, width, cx)
         } else {
             div().h(px(56.)).into_any_element()
         };
@@ -357,7 +363,7 @@ impl Render for ComicView {
             .unwrap_or_else(|| window.viewport_size().width.as_f32() - 264.);
         self.list.sync(Rows {
             count: self.store.read(cx).shown().len(),
-            height: chapter_row::HEIGHT,
+            height: chapter_row::height(),
             per_row: 1,
         });
         self.show_last_opened(cx);

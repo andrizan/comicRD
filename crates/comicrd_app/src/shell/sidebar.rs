@@ -21,7 +21,6 @@ use crate::{
 const WIDE: f32 = 264.;
 const NARROW: f32 = 76.;
 const FOLD: Duration = Duration::from_millis(240);
-const ITEM_RADIUS: Pixels = px(14.);
 
 pub struct Sidebar {
     library: Entity<LibraryStore>,
@@ -121,7 +120,7 @@ impl Sidebar {
             return Pressable::new("sidebar-unfold")
                 .label(text.menu)
                 .tooltip(text.menu)
-                .rounded(radius::SMALL)
+                .rounded(radius::small())
                 .on_press(cx.press(|this, _, cx| this.toggle(cx)))
                 .child(BrandMark)
                 .into_any_element();
@@ -183,7 +182,7 @@ impl Sidebar {
             .flex_none()
             .items_center()
             .h(px(44.))
-            .rounded(ITEM_RADIUS)
+            .rounded(radius::nav())
             .bg(fill)
             .hover(move |style| style.bg(hover))
             .on_press(move |_, cx| target.open(cx));
@@ -205,7 +204,7 @@ impl Sidebar {
                         .top(px(12.))
                         .bottom(px(12.))
                         .w(px(4.))
-                        .rounded_full()
+                        .rounded(radius::bar())
                         .bg(palette.primary),
                 )
             })
@@ -229,7 +228,7 @@ impl Sidebar {
                         .flex_none()
                         .px(px(9.))
                         .py(px(1.))
-                        .rounded_full()
+                        .rounded(radius::pill())
                         .bg(palette.card)
                         .type_style(TypeStyle::BADGE)
                         .text_color(ink)
@@ -255,7 +254,7 @@ impl Sidebar {
             .items_center()
             .justify_center()
             .size(px(40.))
-            .rounded(px(13.))
+            .rounded(radius::icon_box())
             .bg(palette.secondary)
             .child(AppIcon::Folder.draw(px(20.), palette.secondary_foreground));
         let dot = div().flex_none().size(px(7.)).rounded_full().bg(tone);
@@ -270,7 +269,7 @@ impl Sidebar {
             };
             return base
                 .relative()
-                .rounded(px(13.))
+                .rounded(radius::icon_box())
                 .tooltip(tip)
                 .child(icon)
                 .child(
@@ -296,7 +295,7 @@ impl Sidebar {
             .items_center()
             .gap_3()
             .p(px(14.))
-            .rounded(radius::MEDIUM)
+            .rounded(radius::medium())
             .bg(palette.card)
             .shadow(shadow::control(palette))
             .child(icon)

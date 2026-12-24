@@ -32,7 +32,7 @@ pub use back_to_top::BackToTopButton;
 pub use badge::{BadgeTone, SoftBadge, SoftPill};
 pub use brand_mark::BrandMark;
 pub use button::{ButtonVariant, SoftButton};
-pub use card::{HoverCard, RING as CARD_RING, SoftCard, lifted_surface};
+pub use card::{HoverCard, SoftCard, lifted_surface};
 pub use chip::SoftChip;
 pub use confirm::{Confirm, open_confirm};
 pub use cover::Cover;

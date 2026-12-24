@@ -6,7 +6,7 @@
 //! of going through a list element that would lay out, measure and round them
 //! again.
 
-use comicrd_ui::{AppIcon, READER, TypeStyle, TypeStyled as _};
+use comicrd_ui::{AppIcon, TypeStyle, TypeStyled as _, pick, reader_palette};
 use gpui_kit::{prelude::*, *};
 
 use super::session::{Blank, Break, ReaderSession, Scene};
@@ -69,26 +69,31 @@ impl StripView {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .child(AppIcon::Check.draw(px(16.), READER.accent))
-                    .child(line(small(FontWeight::BOLD), READER.accent_ink).child(text.finished)),
+                    .child(AppIcon::Check.draw(px(16.), reader_palette().accent))
+                    .child(
+                        line(small(FontWeight::BOLD), reader_palette().accent_ink)
+                            .child(text.finished),
+                    ),
             )
             .child(
-                line(TypeStyle::LABEL, READER.muted)
+                line(TypeStyle::LABEL, reader_palette().muted)
                     .mt(px(2.))
                     .child(finished.map_or_else(String::new, |it| it.title.clone())),
             )
-            .child(div().w(px(120.)).h(px(1.)).my_4().bg(READER.line))
-            .child(line(small(FontWeight::SEMIBOLD), READER.muted).child(text.next_chapter))
+            .child(div().w(px(120.)).h(px(1.)).my_4().bg(reader_palette().line))
+            .child(
+                line(small(FontWeight::SEMIBOLD), reader_palette().muted).child(text.next_chapter),
+            )
             .child(
                 line(
                     TypeStyle::new(17., 24., FontWeight::EXTRA_BOLD),
-                    READER.text,
+                    reader_palette().text,
                 )
                 .mt(px(2.))
                 .child(next.map_or_else(|| text.chapter.to_string(), |it| it.title.clone())),
             )
             .child(
-                line(small(FontWeight::MEDIUM), READER.muted)
+                line(small(FontWeight::MEDIUM), reader_palette().muted)
                     .mt(px(2.))
                     .child(facts),
             )
@@ -109,7 +114,7 @@ impl StripView {
                     .items_center()
                     .justify_center()
                     .p_4()
-                    .text_color(READER.text)
+                    .text_color(reader_palette().text)
                     .child(error)
             }))
     }
@@ -120,17 +125,17 @@ impl Render for StripView {
         for image in self.session.update(cx, |session, _| session.take_dropped()) {
             window.drop_image(image).ok();
         }
-        if self.session.read(cx).is_gliding() {
+        if self.session.read(cx).is_moving() {
             // The position moves between frames, not while drawing one.
             let session = self.session.downgrade();
             window.on_next_frame(move |_, cx| {
-                session
-                    .update(cx, |session, cx| session.step_glide(cx))
-                    .ok();
+                session.update(cx, |session, cx| session.step(cx)).ok();
             });
         }
 
         let scale = window.scale_factor();
+        // Set in the panel of the Graphite reader, so only in effect there.
+        let dim = pick(0., cx.prefs().dim);
         let scene = self.session.read(cx).scene_now(UPLOAD_AHEAD, cx);
         self.animating = scene.changes_in.map(|delay| {
             cx.spawn(async move |this, cx| {
@@ -163,7 +168,7 @@ impl Render for StripView {
             .child(
                 canvas(
                     |_, _, _| (),
-                    move |bounds, (), window, _| paint(&scene, bounds, window),
+                    move |bounds, (), window, _| paint(&scene, dim, bounds, window),
                 )
                 .absolute()
                 .size_full(),
@@ -173,8 +178,8 @@ impl Render for StripView {
     }
 }
 
-/// Paints the pages at whole device pixels.
-fn paint(scene: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
+/// Paints the pages at whole device pixels, `dim` of the way to black.
+fn paint(scene: &Scene, dim: f32, bounds: Bounds<Pixels>, window: &mut Window) {
     let scale = window.scale_factor();
     let place = |x: i64, y: i64, width: u32, height: u32| Bounds {
         origin: bounds.origin + point(px(x as f32 / scale), px(y as f32 / scale)),
@@ -183,7 +188,7 @@ fn paint(scene: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
         for blank in &scene.blanks {
             let bounds = place(blank.x, blank.y, blank.width, blank.height);
-            window.paint_quad(fill(bounds, READER.paper));
+            window.paint_quad(fill(bounds, reader_palette().paper));
         }
         for picture in &scene.pictures {
             let bounds = place(picture.x, picture.y, picture.width, picture.height);
@@ -197,6 +202,9 @@ fn paint(scene: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
             );
             if let Err(error) = painted {
                 log::warn!("painting a page: {error}");
+            }
+            if dim > 0. {
+                window.paint_quad(fill(bounds, black().opacity(dim)));
             }
         }
     });

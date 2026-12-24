@@ -9,14 +9,12 @@ use gpui_kit::{
 };
 
 use super::PressHandler;
-use crate::{PaletteExt as _, motion, shadow, tokens::radius};
+use crate::{
+    PaletteExt as _, motion, pick, shadow,
+    tokens::{radius, ring},
+};
 
-/// How thick the accent ring of a card is.
-pub const RING: Pixels = px(1.5);
-/// How far a card rises under the pointer.
-const LIFT: f32 = 2.;
-
-/// A white surface with the soft tinted shadow.
+/// The surface content sits on, with the shadow of the palette.
 ///
 /// Style it like a `div`: size, padding and layout are the page's business.
 /// Content that reaches the edge needs `.overflow_hidden()` to follow the
@@ -36,7 +34,7 @@ impl SoftCard {
         Self {
             style: StyleRefinement::default(),
             color: None,
-            radius: radius::CARD,
+            radius: radius::card(),
             shadow: true,
             ring: false,
             children: Vec::new(),
@@ -93,14 +91,14 @@ impl RenderOnce for SoftCard {
             Vec::new()
         };
         if self.ring {
-            shadows.extend(shadow::border_remainder(RING, palette.primary, window));
+            shadows.extend(shadow::border_remainder(ring(), palette.primary, window));
         }
         div()
             .bg(self.color.unwrap_or(palette.card))
             .rounded(self.radius)
             .shadow(shadows)
             .when(self.ring, |this| {
-                this.border(RING).border_color(palette.primary)
+                this.border(ring()).border_color(palette.primary)
             })
             .refine_style(&self.style)
             .children(self.children)
@@ -108,24 +106,27 @@ impl RenderOnce for SoftCard {
 }
 
 /// The surface of a card on its way from rest (`0.`) to lifted under the
-/// pointer (`1.`), for a card that follows the pointer itself.
+/// pointer (`1.`), for a card that follows the pointer itself. Its accent
+/// ring takes [`ring`] from the inside also while it does not show.
 ///
 /// It fills its parent, which should keep still and take the pointer: if the
 /// target itself rose, a pointer on its lower edge would fall off it and the
 /// card would flicker.
 pub fn lifted_surface(radius: Pixels, lift: f32, window: &Window, cx: &App) -> Div {
     let palette = cx.palette();
-    let ring = palette.primary.opacity(lift);
+    let accent = palette.primary.opacity(lift);
     let mut shadows = shadow::card_lift(palette, lift);
-    shadows.extend(shadow::border_remainder(RING, ring, window));
+    shadows.extend(shadow::border_remainder(ring(), accent, window));
+    // Without a shadow there is no height to rise to.
+    let rise = pick(2., 0.);
     div()
         .relative()
         .size_full()
-        .top(px(-LIFT * lift))
+        .top(px(-rise * lift))
         .bg(palette.card)
         .rounded(radius)
-        .border(RING)
-        .border_color(ring)
+        .border(ring())
+        .border_color(accent)
         .shadow(shadows)
 }
 
@@ -149,7 +150,7 @@ impl HoverCard {
         Self {
             id: id.into(),
             style: StyleRefinement::default(),
-            radius: radius::CARD,
+            radius: radius::card(),
             label: None,
             on_press: None,
             children: Vec::new(),

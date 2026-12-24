@@ -1,7 +1,9 @@
 //! The labelled button.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{App, ElementId, Hsla, Pixels, SharedString, Window, div, transparent_black};
+use gpui_kit::{
+    App, ElementId, FontWeight, Hsla, Pixels, SharedString, Window, div, px, transparent_black,
+};
 
 use super::{PressHandler, Pressable};
 use crate::{
@@ -45,7 +47,7 @@ impl SoftButton {
             icon: None,
             icon_color: None,
             variant: ButtonVariant::default(),
-            height: size::CONTROL,
+            height: size::control(),
             expand: false,
             pill: false,
             named: false,
@@ -81,7 +83,8 @@ impl SoftButton {
         self
     }
 
-    /// From 52 px up the button takes the large type, icon and corners.
+    /// From 52 px up the button takes the large type, icon and corners. Lower
+    /// than a control it takes smaller type, for a button inside a row.
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = height;
         self
@@ -89,7 +92,7 @@ impl SoftButton {
 
     /// The 52 px call to action.
     pub fn large(self) -> Self {
-        self.height(size::CONTROL_LARGE)
+        self.height(size::control_large())
     }
 
     /// Fills the width of its parent.
@@ -155,23 +158,31 @@ impl RenderOnce for SoftButton {
             ButtonVariant::Text => (None, palette.secondary_foreground),
         };
         let ink = faded(ink);
-        let large = self.height >= size::CONTROL_LARGE;
+        let large = self.height >= size::control_large();
+        let small = self.height < size::control();
         let (type_style, icon_size, gap) = if large {
             (TypeStyle::LABEL_LARGE, size::ICON_LARGE, space::MD)
+        } else if small {
+            (
+                TypeStyle::PILL.weight(FontWeight::BOLD),
+                size::ICON_SMALL,
+                space::SM,
+            )
         } else {
             (TypeStyle::LABEL_STRONG, size::ICON, space::SM)
         };
         let padding = match self.variant {
             ButtonVariant::Text => space::XS,
             _ if large => size::ICON_LARGE + space::SM,
+            _ if small => px(14.),
             _ => space::XL,
         };
         let corner = if self.pill {
-            radius::PILL
+            radius::pill()
         } else if large {
-            radius::MEDIUM
+            radius::medium()
         } else {
-            radius::CONTROL
+            radius::control()
         };
 
         self.base

@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use comicrd_core::ComicRdCore;
+use comicrd_ui::Style;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, ElementId, Entity, ScrollDelta, SharedString,
     TestAppContext, WindowBounds, WindowOptions, point, px, size, test::TestWindowExt as _,
@@ -268,6 +269,216 @@ fn the_page_bar_jumps_and_the_arrows_change_chapters(cx: &mut TestAppContext) {
     assert_eq!(at(cx).0, "Chapter 2");
     app.press("left", cx);
     assert_eq!(at(cx).0, "Chapter 1");
+}
+
+/// Opens the first chapter of `comic` in the Graphite reader.
+fn read_in_graphite(app: &App, comic: &str, cx: &mut TestAppContext) {
+    cx.update(|cx| cx.update_prefs(|prefs| prefs.style = Style::Graphite));
+    app.click(comic_id(comic), cx);
+    app.click("start", cx);
+    assert!(app.shows("chapters", cx));
+}
+
+/// The chapter being read, the page, and how far down the strip it is.
+fn reading(app: &App, cx: &TestAppContext) -> (String, u32, f32) {
+    app.shell.read_with(cx, |shell, cx| {
+        let reader = shell.reader().expect("the reader").read(cx);
+        let session = reader.session().read(cx);
+        let title = session.current().map(|chapter| chapter.title.clone());
+        let page = session.position().expect("a position").page;
+        (title.expect("a chapter"), page, session.probe().top)
+    })
+}
+
+#[gpui_kit::test]
+fn a_chapter_is_picked_from_the_list_in_the_reader(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let app = open(&library, cx);
+    let row = |chapter: &str| {
+        let path = std::path::Path::new(&comic).join(chapter);
+        SharedString::from(format!("read:{}", path.to_string_lossy()))
+    };
+    cx.update(|cx| cx.update_prefs(|prefs| prefs.unlimited_scroll = false));
+    read_in_graphite(&app, &comic, cx);
+    let first = app.route(cx);
+    // Not a neighbour, so it is opened anew.
+    app.press("l", cx);
+    app.click(row("Chapter 3"), cx);
+    assert_eq!(reading(&app, cx).0, "Chapter 3");
+    assert!(!app.shows(row("Chapter 3"), cx));
+
+    // Chained in, it is reached inside the strip, without another route.
+    cx.update(|cx| cx.update_prefs(|prefs| prefs.unlimited_scroll = true));
+    app.press("[", cx);
+    app.press("[", cx);
+    let route = app.route(cx);
+    assert_eq!(reading(&app, cx).0, "Chapter 1");
+    app.press("l", cx);
+    app.click(row("Chapter 2"), cx);
+    assert_eq!(reading(&app, cx).0, "Chapter 2");
+    assert_eq!(app.route(cx), route);
+
+    // The one being read closes the list and stays where it is.
+    app.press("pagedown", cx);
+    let at = reading(&app, cx);
+    app.press("l", cx);
+    app.click(row("Chapter 2"), cx);
+    assert_eq!(reading(&app, cx), at);
+    assert_eq!(first, Route::Reader(1));
+}
+
+/// The route names the chapter a session was opened at. Going back to that
+/// one after reading on into others is the same route, and still a new
+/// session.
+#[gpui_kit::test]
+fn the_list_leads_back_to_the_chapter_reading_began_with(cx: &mut TestAppContext) {
+    let library = Library::new();
+    let names: Vec<_> = (1..=7).map(|number| format!("Chapter {number}")).collect();
+    let chapters: Vec<_> = names.iter().map(|name| (name.as_str(), 6)).collect();
+    let comic = library.comic_of("Paper Ocean", &chapters, (80, 120));
+    let app = open(&library, cx);
+    cx.update(|cx| cx.update_prefs(|prefs| prefs.unlimited_scroll = true));
+    read_in_graphite(&app, &comic, cx);
+    let view = |cx: &TestAppContext| {
+        app.shell.read_with(cx, |shell, _| {
+            shell.reader().expect("the reader").entity_id()
+        })
+    };
+    let (route, began) = (app.route(cx), view(cx));
+    // The next chapter is chained in once the end comes near, and the first
+    // ones leave the strip again.
+    for name in &names[1..] {
+        app.press("end", cx);
+        app.press("]", cx);
+        assert_eq!(reading(&app, cx).0, *name);
+    }
+    assert_eq!((app.route(cx), view(cx)), (route.clone(), began));
+    app.press("l", cx);
+    let path = std::path::Path::new(&comic).join("Chapter 1");
+    app.click(
+        SharedString::from(format!("read:{}", path.to_string_lossy())),
+        cx,
+    );
+    assert_eq!(app.route(cx), route);
+    assert_ne!(view(cx), began);
+    assert_eq!(reading(&app, cx).0, "Chapter 1");
+    app.press("end", cx);
+    assert_eq!(reading(&app, cx).1, 5);
+}
+
+#[gpui_kit::test]
+fn the_pages_scroll_by_themselves_until_they_are_stopped(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let app = open(&library, cx);
+    read_in_graphite(&app, &comic, cx);
+    app.press("p", cx);
+    // The controls make room; what is left of them has the speed.
+    assert!(!app.shows("close", cx) && app.shows("pause", cx));
+    let before = reading(&app, cx).2;
+    app.settle(cx);
+    let after = reading(&app, cx).2;
+    // Twelve steps of 50 ms at 150 pixels a second.
+    assert!((after - before - 90.).abs() <= 2., "{}", after - before);
+    app.click("faster", cx);
+    assert_eq!(cx.read(|cx| cx.prefs().auto_scroll_speed), 180.);
+    // A hand on the wheel does not stop it.
+    let before = reading(&app, cx).2;
+    app.press("down", cx);
+    app.settle(cx);
+    assert!(reading(&app, cx).2 > before + 520.);
+
+    app.click("pause", cx);
+    assert!(app.shows("close", cx) && !app.shows("pause", cx));
+    let before = reading(&app, cx).2;
+    app.settle(cx);
+    assert_eq!(reading(&app, cx).2, before);
+
+    // Opening a panel stops it as well, and so does Escape.
+    app.press("p", cx);
+    app.press("h", cx);
+    assert!(app.shows("panel", cx) && !app.shows("pause", cx));
+    app.press("escape", cx);
+    app.press("p", cx);
+    app.press("escape", cx);
+    assert!(matches!(app.route(cx), Route::Reader(_)));
+    assert!(!app.shows("pause", cx));
+}
+
+/// Left alone it reads through every chapter, stops at the end, and all of
+/// them are stored as read.
+#[gpui_kit::test]
+fn scrolling_by_itself_ends_with_the_last_chapter(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let app = open(&library, cx);
+    cx.update(|cx| {
+        cx.update_prefs(|prefs| {
+            prefs.unlimited_scroll = true;
+            prefs.auto_scroll_speed = 600.;
+        });
+    });
+    read_in_graphite(&app, &comic, cx);
+    app.press("p", cx);
+    for _ in 0..200 {
+        if !app.shows("pause", cx) {
+            break;
+        }
+        app.settle(cx);
+    }
+    // The controls are back: what comes next is up to the reader.
+    assert!(app.shows("close", cx) && !app.shows("pause", cx));
+    assert_eq!(reading(&app, cx).0, "Chapter 3");
+    app.press("escape", cx);
+    for chapter in ["Chapter 1", "Chapter 2", "Chapter 3"] {
+        assert!(stored(&app.core, &comic, chapter).is_read, "{chapter}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_controls_of_the_graphite_reader(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let app = open(&library, cx);
+    read_in_graphite(&app, &comic, cx);
+    // The rail goes to the page it is pressed at, and stays while reading.
+    app.click("page-rail", cx);
+    assert_eq!(reading(&app, cx).1, 3);
+    app.press("x", cx);
+    assert!(app.shows("page-rail", cx) && !app.shows("zoom-in", cx));
+    app.press("x", cx);
+    app.click("zoom-in", cx);
+    app.click("force-portrait", cx);
+    let (zoom, portrait) = cx.read(|cx| (cx.prefs().zoom, cx.prefs().force_portrait));
+    assert_eq!((zoom, portrait), (1.1, true));
+    app.click("next-page", cx);
+    assert_eq!(reading(&app, cx).1, 4);
+    app.click("next-chapter", cx);
+    assert_eq!(reading(&app, cx).0, "Chapter 2");
+    app.click("mark", cx);
+    app.click("mark-favorite", cx);
+    assert!(app.core.is_favorited(&comic).unwrap());
+    app.press("escape", cx);
+    app.press("escape", cx);
+    assert_eq!(app.route(cx), Route::Comic(comic));
+}
+
+/// The style is a setting like the others, and the keys of the Graphite
+/// reader belong to it alone.
+#[gpui_kit::test]
+fn the_soft_reader_stays_as_it_was(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let app = open(&library, cx);
+    assert_eq!(comicrd_ui::style(), Style::Soft);
+    app.click(comic_id(&comic), cx);
+    app.click("start", cx);
+    for key in ["l", "p", "h", "]"] {
+        app.press(key, cx);
+        assert!(!app.shows("panel", cx) && !app.shows("pause", cx), "{key}");
+    }
+    assert_eq!(reading(&app, cx).0, "Chapter 1");
+    assert!(app.shows("page-track", cx) && !app.shows("page-rail", cx));
+    cx.update(|cx| cx.update_prefs(|prefs| prefs.style = Style::Graphite));
+    app.settle(cx);
+    assert_eq!(comicrd_ui::style(), Style::Graphite);
+    assert!(!app.shows("page-track", cx) && app.shows("page-rail", cx));
 }
 
 #[gpui_kit::test]

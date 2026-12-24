@@ -12,8 +12,8 @@ use std::{
 };
 
 use comicrd_reader::{
-    ChapterId, ChapterMeta, Command, End, Engine, Input, Item, ItemKind, PageJob, PageKey,
-    PageMeta, Position, ProgressWrite, StoredProgress, Target, Tiles, ViewSpec, When,
+    AutoScroll, ChapterId, ChapterMeta, Command, End, Engine, Input, Item, ItemKind, PageJob,
+    PageKey, PageMeta, Position, ProgressWrite, StoredProgress, Target, Tiles, ViewSpec, When,
 };
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Instant, RenderImage, Task};
 
@@ -39,6 +39,8 @@ pub enum SessionEvent {
     Scrolled,
     /// Go to a chapter that is not chained in: this session is over.
     OpenChapter(ChapterId),
+    /// Scrolling by itself came to the end of what there is to read.
+    ReachedEnd,
 }
 
 /// What the bars show about a chapter.
@@ -88,6 +90,15 @@ struct Glide {
     from: f64,
     to: f64,
     started: Instant,
+}
+
+/// Scrolling by itself.
+struct Auto {
+    scroll: AutoScroll,
+    /// Logical pixels per second.
+    speed: f32,
+    /// When it moved last.
+    moved: Instant,
 }
 
 /// A picture and where it goes, in device pixels from the viewport's corner.
@@ -160,6 +171,7 @@ pub struct ReaderSession {
     waiting: HashMap<ChapterId, (ProgressWrite, Task<()>)>,
     wake: Option<(u64, Task<()>)>,
     glide: Option<Glide>,
+    auto: Option<Auto>,
     /// Scrolled distance that did not amount to a whole row yet.
     remainder: f64,
     announced: Option<Position>,
@@ -201,6 +213,7 @@ impl ReaderSession {
                 waiting: HashMap::new(),
                 wake: None,
                 glide: None,
+                auto: None,
                 remainder: 0.,
                 announced: None,
                 opening: Some(opening),
@@ -243,6 +256,12 @@ impl ReaderSession {
 
     pub fn is_opening(&self) -> bool {
         self.opening.is_some()
+    }
+
+    /// Whether reading ended here: it was closed, or went on in a chapter that
+    /// was opened anew.
+    pub fn is_over(&self) -> bool {
+        self.engine.is_closed()
     }
 
     pub fn position(&self) -> Option<Position> {
@@ -443,15 +462,73 @@ impl ReaderSession {
         cx.emit(SessionEvent::Scrolled);
     }
 
-    pub fn is_gliding(&self) -> bool {
-        self.glide.is_some()
+    /// Starts scrolling by itself, or changes how fast it goes (logical pixels
+    /// per second); `None` stops it. The wheel, the keys and jumps work
+    /// meanwhile, and it goes on from where they lead.
+    pub fn set_auto_scroll(&mut self, speed: Option<f32>, cx: &mut Context<Self>) {
+        self.auto = match (self.auto.take(), speed) {
+            (_, None) => None,
+            (Some(running), Some(speed)) => Some(Auto { speed, ..running }),
+            // Nothing to scroll through yet.
+            (None, Some(_)) if self.position().is_none() => return,
+            (None, Some(speed)) => Some(Auto {
+                scroll: AutoScroll::default(),
+                speed,
+                moved: cx.background_executor().now(),
+            }),
+        };
+        cx.notify();
     }
 
-    /// Moves a smooth scroll on to where it should be by now. Called between
-    /// frames, never while one is being drawn.
-    pub fn step_glide(&mut self, cx: &mut Context<Self>) {
+    pub fn is_auto_scrolling(&self) -> bool {
+        self.auto.is_some()
+    }
+
+    /// Whether the strip moves without anyone's hand on it, so that the next
+    /// frame needs [`Self::step`].
+    pub fn is_moving(&self) -> bool {
+        self.glide.is_some() || self.auto.is_some()
+    }
+
+    /// Moves the strip on to where it should be by now. Called between frames,
+    /// never while one is being drawn.
+    pub fn step(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        if self.glide.is_some() {
+            self.step_glide(now, cx);
+            if let Some(auto) = &mut self.auto {
+                auto.moved = now;
+            }
+        } else {
+            self.step_auto(now, cx);
+        }
+        // Also when it did not move a whole row: the next step hangs on it.
+        cx.notify();
+    }
+
+    fn step_auto(&mut self, now: Instant, cx: &mut Context<Self>) {
+        let (Some(auto), Some(view)) = (&mut self.auto, self.view) else {
+            return;
+        };
+        let seconds = (now - auto.moved).as_secs_f64();
+        auto.moved = now;
+        let speed = f64::from(auto.speed) * f64::from(view.scale);
+        let rows = auto.scroll.advance(speed, seconds);
+        let (top, end) = (self.engine.top(), self.engine.max_top());
+        if top < end {
+            if rows > 0 {
+                self.move_to((top + rows).min(end), cx);
+            }
+        } else if self.loads[End::Bottom as usize].is_none() {
+            // Not on its way to a chapter that is still loading either.
+            self.auto = None;
+            cx.emit(SessionEvent::ReachedEnd);
+        }
+    }
+
+    fn step_glide(&mut self, now: Instant, cx: &mut Context<Self>) {
         let Some(glide) = &self.glide else { return };
-        let elapsed = cx.background_executor().now() - glide.started;
+        let elapsed = now - glide.started;
         let part = (elapsed.as_secs_f64() / GLIDE.as_secs_f64()).min(1.);
         // Ease out: quick to start, soft to land.
         let eased = 1. - (1. - part).powi(3);
@@ -460,8 +537,6 @@ impl ReaderSession {
             self.glide = None;
         }
         self.move_to(to.round() as i64, cx);
-        // Also when it did not move a whole row: the next step hangs on it.
-        cx.notify();
     }
 
     /// Puts row `top` at the top of the screen.
@@ -487,6 +562,7 @@ impl ReaderSession {
         self.flush(cx);
         self.wake = None;
         self.glide = None;
+        self.auto = None;
         self.loads = [None, None];
         for job in self.jobs.values() {
             job.cancel.set();

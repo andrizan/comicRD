@@ -2,7 +2,8 @@
 
 use comicrd_ui::{
     AppIcon, PaletteExt as _, Segment, SoftButton, SoftCard, SoftIconButton, SoftProgressBar,
-    SoftSegmented, SoftSwitch, TypeStyle, TypeStyled as _, tokens::radius,
+    SoftSegmented, SoftSwitch, Style, TypeStyle, TypeStyled as _,
+    tokens::{radius, size},
 };
 use gpui_kit::{
     component::{
@@ -128,9 +129,9 @@ fn library(
     let field = div()
         .flex()
         .items_center()
-        .h(px(44.))
+        .h(size::control())
         .pl_4()
-        .rounded(radius::CONTROL)
+        .rounded(radius::control())
         .bg(palette.muted)
         .child(
             div().flex_1().min_w_0().child(
@@ -306,6 +307,10 @@ fn reader(width: f32, text: &Strings, cx: &App) -> SoftCard {
 
 fn appearance(width: f32, text: &Strings, cx: &App) -> SoftCard {
     let prefs = cx.prefs();
+    let style = SoftSegmented::new("style", prefs.style)
+        .segment(Segment::new(Style::Soft, text.style_soft))
+        .segment(Segment::new(Style::Graphite, text.style_graphite))
+        .on_change(|style, _, cx| cx.update_prefs(|prefs| prefs.style = style));
     let theme = SoftSegmented::new("appearance", prefs.appearance)
         .segment(Segment::new(Appearance::System, text.theme_system).icon(AppIcon::Monitor))
         .segment(Segment::new(Appearance::Light, text.theme_light).icon(AppIcon::Sun))
@@ -319,6 +324,7 @@ fn appearance(width: f32, text: &Strings, cx: &App) -> SoftCard {
         .on_change(|locale, _, cx| cx.update_prefs(|prefs| prefs.locale = locale));
     card(
         [
+            Row::new(text.style, style).description(text.style_description),
             Row::new(text.theme, theme).description(text.theme_description),
             Row::new(text.locale, language).description(text.locale_description),
         ],
@@ -407,7 +413,7 @@ fn waiting() -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .size(px(44.))
+        .size(size::control())
         .child(Spinner::new())
         .into_any_element()
 }
@@ -474,7 +480,7 @@ fn update_offer(
             .max_h(px(140.))
             .overflow_y_scroll()
             .p(px(14.))
-            .rounded(radius::CONTROL)
+            .rounded(radius::control())
             .bg(palette.muted)
             .type_style(TypeStyle::SMALL)
             .text_color(palette.muted_foreground)

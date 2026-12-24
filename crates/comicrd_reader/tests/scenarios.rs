@@ -501,6 +501,23 @@ fn the_next_chapter_jump_stays_in_the_strip_when_it_is_chained() {
 }
 
 #[test]
+fn a_chapter_picked_from_the_list_goes_on_where_it_was_left() {
+    // Chained in: there at once.
+    let mut library = series(7, 8, &spreads(6), in_progress(0));
+    library.get_mut(&8).expect("chapter 8").progress = in_progress(2);
+    let mut reader = Reader::open(library, 7, VIEW, true);
+    reader.send(Input::Jump(Target::Chapter(8)));
+    assert_eq!(reader.at(), (8, 2));
+    assert!(reader.opened.is_empty());
+    // Not chained in, and not a neighbour either: it is opened.
+    let mut reader = Reader::open(series(7, 9, &spreads(6), in_progress(0)), 7, VIEW, false);
+    reader.send(Input::Jump(Target::Chapter(9)));
+    assert_eq!(reader.opened, [(9, None)]);
+    assert_eq!(reader.writes.len(), 1);
+    assert!(reader.engine.is_closed());
+}
+
+#[test]
 fn after_a_jump_the_page_stays_the_one_jumped_to() {
     // Opened at page 3 of six: the centre is on page 4.
     let mut reader = Reader::open(series(7, 7, &spreads(6), in_progress(3)), 7, VIEW, false);

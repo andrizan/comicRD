@@ -211,7 +211,7 @@ impl LibraryView {
         let palette = *cx.palette();
         Some(
             SoftCard::new()
-                .radius(radius::MEDIUM)
+                .radius(radius::medium())
                 .mt_5()
                 .p(px(14.))
                 .flex()
@@ -224,7 +224,7 @@ impl LibraryView {
                         .items_center()
                         .justify_center()
                         .size(px(40.))
-                        .rounded(px(13.))
+                        .rounded(radius::icon_box())
                         .bg(palette.badge_new)
                         .child(AppIcon::CircleAlert.draw(px(20.), palette.badge_new_foreground)),
                 )

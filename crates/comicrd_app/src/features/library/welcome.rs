@@ -4,6 +4,8 @@
 use comicrd_ui::{
     AppIcon, BadgeTone, PaletteExt as _, SoftBadge, SoftButton, SoftCard, SoftPill, SpacedText,
     TypeStyle, TypeStyled as _,
+    tokens::{radius, size},
+    weight,
 };
 use gpui_kit::{component::scroll::ScrollableElement as _, prelude::*, *};
 
@@ -71,7 +73,7 @@ fn intro(text: &Strings, narrow: bool, cx: &App) -> Div {
                 .h(px(36.))
                 .pl_3()
                 .pr(px(14.))
-                .rounded_full()
+                .rounded(radius::pill())
                 .bg(palette.secondary)
                 .child(AppIcon::Offline.draw(px(16.), palette.secondary_foreground))
                 .child(
@@ -105,7 +107,7 @@ fn intro(text: &Strings, narrow: bool, cx: &App) -> Div {
                     SoftButton::new("pick-folder", text.pick_comic_folder)
                         .primary()
                         .icon(AppIcon::FolderOpen)
-                        .height(px(56.))
+                        .height(size::control_extra_large())
                         .on_press(|_, cx| pick_library_folder(cx)),
                 )
                 .child(
@@ -146,7 +148,7 @@ fn folder_example(text: &Strings, cx: &App) -> impl IntoElement + use<> {
             .pl(px(12. + depth * 24.))
             .pr_3()
             .py(px(6.))
-            .rounded(px(14.))
+            .rounded(radius::tile())
             .child(icon.draw(px(20.), ink))
             .child(
                 div()
@@ -162,7 +164,7 @@ fn folder_example(text: &Strings, cx: &App) -> impl IntoElement + use<> {
     let title = || SoftBadge::new(text.one_title_tag).tone(BadgeTone::Accent);
     let part = || SoftBadge::new(text.chapter_tag).tone(BadgeTone::Amber);
     SoftCard::new()
-        .radius(px(32.))
+        .radius(radius::extra_large())
         .p(px(28.))
         .child(
             div().text_color(palette.foreground).child(
@@ -184,7 +186,7 @@ fn folder_example(text: &Strings, cx: &App) -> impl IntoElement + use<> {
                         SoftBadge::new(text.library_folder_tag),
                     )
                     .bg(palette.muted)
-                    .font_weight(FontWeight::BOLD),
+                    .font_weight(weight(FontWeight::BOLD)),
                 )
                 .child(row(1., AppIcon::Folder, comic, "The Dusk Keeper", title()))
                 .child(row(2., AppIcon::Folder, chapter, "Chapter 01", part()))

@@ -1,10 +1,11 @@
 //! The stored name and format of every setting.
 
+use comicrd_ui::Style;
 use serde_json::{Value, json};
 
 use super::{
-    Appearance, ChapterSort, DisplayMode, LibraryFilter, LibraryTab, PAGE_GAP_RANGE, Prefs,
-    ZOOM_RANGE,
+    AUTO_SCROLL_RANGE, Appearance, ChapterSort, DIM_RANGE, DisplayMode, LibraryFilter, LibraryTab,
+    PAGE_GAP_RANGE, Prefs, ZOOM_RANGE,
 };
 use crate::{
     i18n::Locale,
@@ -20,6 +21,9 @@ pub enum PrefKey {
     PageGap,
     UnlimitedScroll,
     ForcePortrait,
+    Style,
+    Dim,
+    AutoScrollSpeed,
     LibraryFolder,
     LibraryTab,
     LibraryFilter,
@@ -34,13 +38,16 @@ pub enum PrefKey {
 }
 
 impl PrefKey {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 20] = [
         Self::Appearance,
         Self::Locale,
         Self::Zoom,
         Self::PageGap,
         Self::UnlimitedScroll,
         Self::ForcePortrait,
+        Self::Style,
+        Self::Dim,
+        Self::AutoScrollSpeed,
         Self::LibraryFolder,
         Self::LibraryTab,
         Self::LibraryFilter,
@@ -63,6 +70,9 @@ impl PrefKey {
             Self::PageGap => "page_gap",
             Self::UnlimitedScroll => "unlimited_scroll",
             Self::ForcePortrait => "force_portrait",
+            Self::Style => "app_style",
+            Self::Dim => "page_dim",
+            Self::AutoScrollSpeed => "auto_scroll_speed",
             Self::LibraryFolder => "library_source_input",
             Self::LibraryTab => "library_selected_tab",
             Self::LibraryFilter => "library_view_mode",
@@ -95,6 +105,12 @@ impl PrefKey {
             Self::PageGap => format!("{:.0}", prefs.page_gap),
             Self::UnlimitedScroll => prefs.unlimited_scroll.to_string(),
             Self::ForcePortrait => prefs.force_portrait.to_string(),
+            Self::Style => text(match prefs.style {
+                Style::Soft => "soft",
+                Style::Graphite => "graphite",
+            }),
+            Self::Dim => format!("{:.2}", prefs.dim),
+            Self::AutoScrollSpeed => format!("{:.0}", prefs.auto_scroll_speed),
             Self::LibraryFolder => text(&prefs.library_folder),
             Self::LibraryTab => text(match prefs.library_tab {
                 LibraryTab::Library => "library",
@@ -155,6 +171,23 @@ impl PrefKey {
             Self::ForcePortrait => {
                 if let Some(on) = flag(&value) {
                     prefs.force_portrait = on;
+                }
+            }
+            Self::Style => {
+                prefs.style = match word {
+                    "soft" => Style::Soft,
+                    "graphite" => Style::Graphite,
+                    _ => return,
+                }
+            }
+            Self::Dim => {
+                if let Some(dim) = number(&value) {
+                    prefs.dim = dim.clamp(DIM_RANGE.0, DIM_RANGE.1);
+                }
+            }
+            Self::AutoScrollSpeed => {
+                if let Some(speed) = number(&value) {
+                    prefs.auto_scroll_speed = speed.clamp(AUTO_SCROLL_RANGE.0, AUTO_SCROLL_RANGE.1);
                 }
             }
             Self::LibraryFolder => prefs.library_folder = word.to_string(),
@@ -277,6 +310,9 @@ mod tests {
             page_gap: 0.,
             unlimited_scroll: true,
             force_portrait: true,
+            style: Style::Graphite,
+            dim: 0.35,
+            auto_scroll_speed: 240.,
             library_folder: r"D:\Komik \ Baru".to_string(),
             library_tab: LibraryTab::Favorites,
             library_filter: LibraryFilter::Reading,
@@ -350,11 +386,15 @@ mod tests {
     }
 
     #[test]
-    fn zoom_and_gap_stay_in_range() {
+    fn numbers_stay_in_range() {
         let mut prefs = Prefs::default();
         PrefKey::Zoom.decode("9", &mut prefs);
         PrefKey::PageGap.decode("-4", &mut prefs);
+        // Pages that are all black would look like a broken reader.
+        PrefKey::Dim.decode("1", &mut prefs);
+        PrefKey::AutoScrollSpeed.decode("0", &mut prefs);
         assert_eq!((prefs.zoom, prefs.page_gap), (1.5, 0.));
+        assert_eq!((prefs.dim, prefs.auto_scroll_speed), (0.8, 30.));
     }
 
     #[test]

@@ -55,6 +55,7 @@
 #![forbid(unsafe_code)]
 
 pub mod anchor;
+pub mod auto_scroll;
 pub mod engine;
 pub mod layout;
 pub mod model;
@@ -65,6 +66,7 @@ pub mod strip;
 pub mod tiles;
 pub mod window;
 
+pub use auto_scroll::AutoScroll;
 pub use engine::{Command, Engine, Input, Position, Stats, Target, Tiles};
 pub use layout::{Item, ItemKind, PageBox, StripLayout};
 pub use model::{

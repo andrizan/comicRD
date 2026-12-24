@@ -203,6 +203,7 @@ src/
 ├── window.rs        # which tiles are kept
 ├── schedule.rs      # which page is decoded next
 ├── progress.rs      # the active chapter and page, what is saved and when
+├── auto_scroll.rs   # whole rows to scroll by itself, from a speed and a time
 └── model.rs
 ```
 
@@ -394,6 +395,24 @@ into the next chapter saves the previous one as read and the new one as started,
 at once. Within a chapter the last page is saved after 450 ms of quiet. Closing
 saves only the active chapter, once, and does not wait for it.
 
+**Two sets of controls.** Both styles draw the same strip with the same session,
+engine and progress; only what lies over the pages differs. `features/reader/`
+holds what both use (session, strip, marks, sliders) and the bars of Soft,
+`features/reader/graphite/` the controls of Graphite: groups in the corners, a
+rail on the left edge with one segment per page (cyan is read, amber is
+bookmarked, a click goes there), and panels. Graphite also has
+
+- a chapter list. It is loaded when it opens, centred on the chapter being read.
+  A chapter in the strip is reached inside it, any other one is opened anew;
+- automatic scrolling at 30 to 600 px a second. It moves the strip through the
+  same path as the wheel, so chaining and progress work as usual, and the wheel
+  still works meanwhile. It stops at the end of the last chapter (of any chapter
+  without unlimited scroll), when a panel opens and when the reader closes. After
+  a long frame it goes on from where it is instead of catching up;
+- dimmed pages, painted as black over the pages only;
+- the keys W, S, [, ], P, L, X, F, H and ?, listed in a panel of their own. They
+  are bound to the key context `Reader && Graphite`, so Soft does not have them.
+
 SIMD comes from the decode and resize libraries (zune-jpeg, fast_image_resize),
 which choose AVX2, SSE4.1 or NEON at run time; the app is not compiled for one of
 them. Without it decoding takes 1.6 times and resizing 3 times as long.
@@ -432,20 +451,37 @@ there.
 
 ## Design System
 
-A lavender-cream ground with white cards and tinted shadows, radii of 12 to 28,
-one control height, the accent colour for what is active and amber for marks, set
-in Plus Jakarta Sans with Lucide icons. Folder paths are in Ioskeley Mono NL, one
-weight of it. Both fonts are under the OFL and built into the binary.
+There are two styles, chosen in the settings, and each has a light and a dark
+theme. The pages are laid out the same in both; the shape of the components, the
+colours and the reader's controls differ.
+
+| | Soft (default) | Graphite |
+| --- | --- | --- |
+| Ground | lavender-cream, white cards | neutral grey, flat cards |
+| Corners | 12 to 28 | 2 to 8 |
+| Shadows | tinted, soft | only under what floats |
+| Accent | violet | cyan in the dark, blue in the light |
+| Chapter list | cards | lines of 44 px |
+
+In both the accent is for what is active and amber for marks, the text is Plus
+Jakarta Sans and the icons are Lucide's. Folder paths are in Ioskeley Mono NL, one
+weight of it, and in Graphite counts, dates and page numbers too. Both fonts are
+under the OFL and built into the binary.
 
 - `palette.rs`, `tokens.rs` and `typography.rs` hold every colour, size and text
   style. Feature code uses no others.
+- `style.rs` holds the style in use. Where the two differ, the code says both
+  values side by side: `pick(soft, graphite)`. The style is one value per thread,
+  because the builders of components ask for sizes where there is no `App`;
+  `set_style` changes it and draws the window again.
 - `components/` has one file per component. The Kit's own (dialog, menu, tooltip,
   input, notification) follow the same theme.
 - `shadow.rs` converts shadows: the design gives a CSS blur radius, GPUI expects a
   standard deviation.
-- The reader's bars have a dark palette of their own, so pages look the same in
-  both themes.
-- `cargo run -p comicrd_ui --example gallery` shows every component in both themes.
+- The reader's controls have a dark palette of their own, so pages look the same
+  in both themes.
+- `cargo run -p comicrd_ui --example gallery` shows every component in both themes,
+  with `-- --graphite` in the Graphite style.
 
 ## Tests
 

@@ -1,4 +1,4 @@
-//! Every colour of the design, light and dark.
+//! Every colour of the design, light and dark, for both styles.
 //!
 //! This is the single source: [`crate::theme`] builds the Kit's theme from
 //! the same values, so the Kit's own components cannot drift from ours. The
@@ -7,12 +7,14 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Hsla};
 
+use crate::style::pick;
+
 /// The colours of one mode. Read the current one with [`PaletteExt::palette`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     /// The page ground.
     pub background: Hsla,
-    /// Main text, 15.45:1 light and 16.05:1 dark on the ground.
+    /// Main text.
     pub foreground: Hsla,
     /// The surface cards, inputs and panels sit on.
     pub card: Hsla,
@@ -26,7 +28,7 @@ pub struct Palette {
     pub secondary_foreground: Hsla,
     /// Tracks, segmented fills and placeholders.
     pub muted: Hsla,
-    /// Secondary text, 5.11:1 light and 7.23:1 dark.
+    /// Secondary text.
     pub muted_foreground: Hsla,
     pub destructive: Hsla,
     pub destructive_foreground: Hsla,
@@ -59,7 +61,7 @@ pub struct Palette {
 
     /// What is drawn over cover art, whose colours are unknown.
     pub on_cover: OnCover,
-    /// The colours of the brand mark besides `primary`.
+    /// The colours of the brand mark.
     pub brand: Brand,
 }
 
@@ -75,7 +77,7 @@ pub struct OnCover {
 
 /// Colours of the bars and panels that float over the always-dark canvas.
 ///
-/// They never follow the theme, so they are one constant, [`READER`].
+/// They follow the style but never light and dark; see [`reader_palette`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ReaderPalette {
     /// The ground behind the images.
@@ -83,6 +85,8 @@ pub struct ReaderPalette {
     /// The place of an image that has not arrived yet.
     pub paper: Hsla,
     pub text: Hsla,
+    /// The icon of a control at rest.
+    pub icon: Hsla,
     pub muted: Hsla,
     pub accent: Hsla,
     /// Text and icons on `accent_soft`.
@@ -96,6 +100,8 @@ pub struct ReaderPalette {
     pub amber_soft: Hsla,
     /// The box behind an amber icon.
     pub amber_box: Hsla,
+    /// Read to the end.
+    pub success: Hsla,
     /// The surface of a bar.
     pub glass: Hsla,
     /// The surface of a panel: more opaque, because it holds text.
@@ -117,9 +123,10 @@ pub struct ReaderPalette {
     pub tooltip: Hsla,
 }
 
-/// The page and its panels inside the brand mark.
+/// The brand mark: the tile, and the page with its panels on it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Brand {
+    pub tile: Hsla,
     pub page: Hsla,
     pub ink: Hsla,
     pub amber: Hsla,
@@ -175,6 +182,7 @@ const ON_COVER: OnCover = OnCover {
 };
 
 const BRAND: Brand = Brand {
+    tile: rgb(0x6D5DD3),
     page: rgb(0xFFFFFF),
     ink: rgb(0x3D3564),
     amber: rgb(0xFFB547),
@@ -182,11 +190,16 @@ const BRAND: Brand = Brand {
     black: rgb(0x221F2C),
 };
 
-/// The colours over the dark canvas, the same in both modes.
+/// The colours over the dark canvas, the same in light and dark.
+pub fn reader_palette() -> &'static ReaderPalette {
+    pick(&READER, &GRAPHITE_READER)
+}
+
 pub const READER: ReaderPalette = ReaderPalette {
     canvas: rgb(0x0E0D13),
     paper: rgb(0x141414),
     text: rgb(0xF2EFFA),
+    icon: rgb(0xF2EFFA),
     muted: rgb(0xB4AFC6),
     accent: rgb(0xA294FF),
     accent_ink: rgb(0xCFC7FF),
@@ -196,6 +209,7 @@ pub const READER: ReaderPalette = ReaderPalette {
     amber_ink: rgb(0x2A1D00),
     amber_soft: argb(0x24FFC15A),
     amber_box: argb(0x38FFC15A),
+    success: rgb(0x5FD3A8),
     glass: argb(0xE0181620),
     panel: argb(0xF51C1926),
     line: argb(0x17FFFFFF),
@@ -207,6 +221,34 @@ pub const READER: ReaderPalette = ReaderPalette {
     scrollbar: rgb(0x0E0D13),
     scrollbar_thumb: rgb(0x5B5670),
     tooltip: rgb(0x222831),
+};
+
+pub const GRAPHITE_READER: ReaderPalette = ReaderPalette {
+    canvas: rgb(0x22282A),
+    paper: rgb(0x2A3134),
+    text: rgb(0xE8F3F6),
+    icon: rgb(0xC8D4D8),
+    muted: rgb(0x97A5A9),
+    accent: rgb(0x66E8FA),
+    accent_ink: rgb(0x66E8FA),
+    accent_soft: argb(0x2666E8FA),
+    on_accent: rgb(0x082A30),
+    amber: rgb(0xEAB308),
+    amber_ink: rgb(0x2A1D00),
+    amber_soft: argb(0x1FEAB308),
+    amber_box: argb(0x33EAB308),
+    success: rgb(0x22C55E),
+    glass: rgb(0x2A3134),
+    panel: rgb(0x2A3134),
+    line: rgb(0x3A4248),
+    fill: rgb(0x323A3E),
+    fill_hover: rgb(0x3A4248),
+    key_fill: rgb(0x3A4248),
+    track: rgb(0x3A4248),
+    ring: rgb(0x6F7E83),
+    scrollbar: rgb(0x22282A),
+    scrollbar_thumb: rgb(0x6F7E83),
+    tooltip: rgb(0x323A3E),
 };
 
 /// Lavender-cream ground, white cards, violet accent.
@@ -268,8 +310,82 @@ pub const DARK: Palette = Palette {
     shadow: argb(0xB3000000),
     shadow_soft: argb(0x73000000),
     on_cover: ON_COVER,
+    brand: Brand {
+        tile: rgb(0xA294FF),
+        ..BRAND
+    },
+};
+
+/// Paper grey, darker cards without a shadow, blue accent.
+pub const GRAPHITE_LIGHT: Palette = Palette {
+    background: rgb(0xF8F8F7),
+    foreground: rgb(0x2B383C),
+    card: rgb(0xEBEBEB),
+    primary: rgb(0x1C6FB0),
+    primary_foreground: rgb(0xFFFFFF),
+    secondary: rgb(0xD3DCE4),
+    secondary_foreground: rgb(0x045798),
+    muted: rgb(0xE0E1E2),
+    muted_foreground: rgb(0x4F656D),
+    destructive: rgb(0xB42318),
+    destructive_foreground: rgb(0xFFFFFF),
+    error: rgb(0xBE123C),
+    error_foreground: rgb(0xFFFFFF),
+    border: rgb(0x74868D),
+    canvas: rgb(0x22282A),
+    progress: rgb(0x1C6FB0),
+    progress_track: rgb(0xE0E1E2),
+    badge_new: rgb(0xEBE1C2),
+    badge_new_foreground: rgb(0x735804),
+    star: rgb(0x8C6B05),
+    success: rgb(0x126B33),
+    success_soft: rgb(0xCFE5D8),
+    line: rgb(0xD3D6D7),
+    shadow: argb(0),
+    shadow_soft: argb(0),
+    on_cover: ON_COVER,
     brand: BRAND,
 };
+
+/// Slate ground, cyan accent.
+pub const GRAPHITE_DARK: Palette = Palette {
+    background: rgb(0x22282A),
+    foreground: rgb(0xE8F3F6),
+    card: rgb(0x2A3134),
+    primary: rgb(0x66E8FA),
+    primary_foreground: rgb(0x082A30),
+    secondary: rgb(0x32494E),
+    secondary_foreground: rgb(0x66E8FA),
+    muted: rgb(0x323A3E),
+    muted_foreground: rgb(0x97A5A9),
+    destructive: rgb(0xF08A7E),
+    destructive_foreground: rgb(0x22282A),
+    error: rgb(0xF48BA1),
+    error_foreground: rgb(0x22282A),
+    border: rgb(0x6F7E83),
+    canvas: rgb(0x22282A),
+    progress: rgb(0x66E8FA),
+    progress_track: rgb(0x323A3E),
+    badge_new: rgb(0x49462D),
+    badge_new_foreground: rgb(0xEAB308),
+    star: rgb(0xEAB308),
+    success: rgb(0x22C55E),
+    success_soft: rgb(0x29463A),
+    line: rgb(0x323A3E),
+    shadow: argb(0),
+    shadow_soft: argb(0),
+    on_cover: ON_COVER,
+    brand: BRAND,
+};
+
+/// The palette of the style in use.
+pub(crate) fn of_mode(dark: bool) -> &'static Palette {
+    if dark {
+        pick(&DARK, &GRAPHITE_DARK)
+    } else {
+        pick(&LIGHT, &GRAPHITE_LIGHT)
+    }
+}
 
 impl Palette {
     /// `color` as it looks at half opacity on the page.
@@ -283,7 +399,7 @@ impl Palette {
     }
 }
 
-/// Reads the palette of the current mode.
+/// Reads the palette of the current style and mode.
 pub trait PaletteExt {
     fn palette(&self) -> &'static Palette;
 }
@@ -291,11 +407,7 @@ pub trait PaletteExt {
 impl PaletteExt for App {
     /// Follows the Kit's own mode, so the two can never disagree.
     fn palette(&self) -> &'static Palette {
-        if self.theme().is_dark() {
-            &DARK
-        } else {
-            &LIGHT
-        }
+        of_mode(self.theme().is_dark())
     }
 }
 
@@ -333,5 +445,68 @@ mod tests {
             Rgba::from(faded),
         );
         assert!((faded.r - (page.r + full.r) / 2.).abs() < 0.01);
+    }
+
+    /// The WCAG contrast of two opaque colours.
+    fn contrast(a: Hsla, b: Hsla) -> f32 {
+        let luminance = |color: Hsla| {
+            let color = Rgba::from(color);
+            let linear = |channel: f32| {
+                if channel <= 0.04045 {
+                    channel / 12.92
+                } else {
+                    ((channel + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn text_and_controls_can_be_told_from_what_is_behind_them() {
+        for (name, palette) in [
+            ("light", &LIGHT),
+            ("dark", &DARK),
+            ("graphite light", &GRAPHITE_LIGHT),
+            ("graphite dark", &GRAPHITE_DARK),
+        ] {
+            let p = palette;
+            for (what, ink, ground, wanted) in [
+                ("text", p.foreground, p.background, 4.5),
+                ("text on a card", p.foreground, p.card, 4.5),
+                ("muted text", p.muted_foreground, p.background, 4.5),
+                ("muted text on a card", p.muted_foreground, p.card, 4.5),
+                ("the main button", p.primary_foreground, p.primary, 4.5),
+                ("a soft button", p.secondary_foreground, p.secondary, 4.5),
+                ("an accent on a card", p.secondary_foreground, p.card, 4.5),
+                ("a badge", p.badge_new_foreground, p.badge_new, 4.5),
+                ("finished", p.success, p.card, 4.5),
+                ("an error", p.destructive, p.card, 4.5),
+                ("an outline", p.border, p.card, 3.),
+                ("a star", p.star, p.card, 3.),
+            ] {
+                let measured = contrast(ink, ground);
+                assert!(measured >= wanted, "{name}, {what}: {measured:.2}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_graphite_reader_is_readable() {
+        let p = &GRAPHITE_READER;
+        for (ink, wanted) in [
+            (p.text, 4.5),
+            (p.icon, 4.5),
+            (p.muted, 4.5),
+            (p.accent, 4.5),
+            (p.success, 4.5),
+            (p.amber, 3.),
+        ] {
+            assert!(contrast(ink, p.panel) >= wanted);
+        }
+        // Read and unread segments of the page rail, side by side.
+        assert!(contrast(p.accent, p.track) >= 3.);
     }
 }

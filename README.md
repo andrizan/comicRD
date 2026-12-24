@@ -11,6 +11,8 @@ Linux, Windows and macOS (Apple Silicon).
 | ![A comic's page: cover, progress and the list of chapters](docs/screenshots/comic.png) | ![The reader with its toolbar, page bar and display panel](docs/screenshots/reader.png) |
 | **Dark theme** | **First start** |
 | ![The library in the dark theme](docs/screenshots/dark.png) | ![The first screen: choosing a folder, with an example of how to lay it out](docs/screenshots/welcome.png) |
+| **Graphite, the other style** | **Its reader** |
+| ![The library in the Graphite style: flat, square cards on dark grey with a cyan accent](docs/screenshots/graphite.png) | ![The Graphite reader with controls in the corners and the list of chapters open](docs/screenshots/graphite-reader.png) |
 
 > [!NOTE]
 > This is version 3, a rewrite that is not released yet. The
@@ -49,7 +51,9 @@ Linux, Windows and macOS (Apple Silicon).
 
 **And the rest**
 
-- Light and dark theme, in English and Indonesian.
+- Two styles, Soft and Graphite, each with a light and a dark theme, in English
+  and Indonesian. The Graphite reader keeps its controls in the corners and adds a
+  list of chapters, automatic scrolling and dimmed pages.
 - Backups you can take to another PC, whatever system it runs.
 - The only thing it asks the internet for is whether there is a new version: at
   every start on Windows, elsewhere when you press the button.

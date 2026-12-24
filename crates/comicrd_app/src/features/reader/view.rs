@@ -1,13 +1,17 @@
-//! The reader's window: the pages, and over them the bars that show when the
-//! pointer comes near an edge and step back while reading.
+//! The reader's window: the pages, and over them the controls that show when
+//! the pointer comes near an edge and step back while reading. The controls of
+//! the Soft style are drawn here, those of Graphite in [`super::graphite`].
 
 use std::{collections::HashSet, time::Duration};
 
 use comicrd_reader::{Target, ViewSpec};
-use comicrd_ui::{AppIcon, EmptyState, GlassIconButton, GlassPanel, READER, motion};
+use comicrd_ui::{
+    AppIcon, EmptyState, GlassIconButton, GlassPanel, Style, motion, pick, reader_palette, style,
+};
 use gpui_kit::{component::spinner::Spinner, prelude::*, *};
 
 use super::{
+    graphite::{self, chapter_list::ChapterList, rail::RailState},
     marks::{MarkLevel, Marks},
     page_bar::{PageBar, PageBarState},
     panels,
@@ -19,6 +23,7 @@ use super::{
 use crate::{
     nav::{Navigate as _, Route},
     page::PressExt as _,
+    prefs::AUTO_SCROLL_RANGE,
     services::ServicesExt as _,
 };
 
@@ -35,6 +40,10 @@ actions!(
         NextChapter,
         ToggleFullscreen,
         Back,
+        ToggleAutoScroll,
+        ToggleChapterList,
+        ToggleControls,
+        ToggleShortcuts,
     ]
 );
 
@@ -45,9 +54,15 @@ const SLIDE: Duration = Duration::from_millis(300);
 /// How near the top or bottom edge the pointer brings the bars back.
 const EDGE_TOP: f32 = 22.;
 const EDGE_BOTTOM: f32 = 48.;
+/// The same for the right edge, where Graphite has its tools.
+const EDGE_RIGHT: f32 = 48.;
+/// How much one press makes scrolling by itself faster or slower.
+const AUTO_STEP: f32 = 30.;
+
 /// Free room over the first page and under the last, for the bars.
-const PAD_TOP: f32 = 78.;
-const PAD_BOTTOM: f32 = 80.;
+fn padding() -> (f32, f32) {
+    pick((78., 80.), (64., 64.))
+}
 
 pub fn bind_keys(cx: &mut App) {
     let reader = Some("Reader");
@@ -66,23 +81,45 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f11", ToggleFullscreen, reader),
         KeyBinding::new("escape", Back, reader),
     ]);
+    // Listed in the panel of shortcuts, which only this style has.
+    let graphite = Some("Reader && Graphite");
+    cx.bind_keys([
+        KeyBinding::new("w", LineUp, graphite),
+        KeyBinding::new("s", LineDown, graphite),
+        KeyBinding::new("[", PreviousChapter, graphite),
+        KeyBinding::new("]", NextChapter, graphite),
+        KeyBinding::new("p", ToggleAutoScroll, graphite),
+        KeyBinding::new("l", ToggleChapterList, graphite),
+        KeyBinding::new("x", ToggleControls, graphite),
+        KeyBinding::new("f", ToggleFullscreen, graphite),
+        KeyBinding::new("h", ToggleShortcuts, graphite),
+        KeyBinding::new("?", ToggleShortcuts, graphite),
+        KeyBinding::new("shift-/", ToggleShortcuts, graphite),
+    ]);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
     Display,
     Mark,
+    /// The chapters of the comic; in Graphite only, like the next one.
+    Chapters,
+    Shortcuts,
 }
 
 pub struct ReaderView {
-    session: Entity<ReaderSession>,
+    pub(super) session: Entity<ReaderSession>,
     strip: Entity<StripView>,
     scrollbar: Entity<ReaderScrollbar>,
     /// Marks of the chapter being read, with its id.
-    marks: Option<(i64, Entity<Marks>)>,
-    bars: bool,
-    panel: Option<Panel>,
+    pub(super) marks: Option<(i64, Entity<Marks>)>,
+    /// Whether the controls show.
+    pub(super) bars: bool,
+    pub(super) panel: Option<Panel>,
     pub(super) page_bar: PageBarState,
+    pub(super) rail: RailState,
+    /// The list in its panel, kept once it was opened.
+    pub(super) chapters: Option<Entity<ChapterList>>,
     focus: FocusHandle,
 }
 
@@ -99,9 +136,14 @@ impl ReaderView {
             .detach();
         let prefs = cx.services().prefs.clone();
         cx.observe_in(&prefs, window, |this, prefs, window, cx| {
-            let unlimited = prefs.read(cx).get().unlimited_scroll;
-            this.session
-                .update(cx, |session, cx| session.set_unlimited(unlimited, cx));
+            let prefs = prefs.read(cx).get();
+            let (unlimited, speed) = (prefs.unlimited_scroll, prefs.auto_scroll_speed);
+            this.session.update(cx, |session, cx| {
+                session.set_unlimited(unlimited, cx);
+                if session.is_auto_scrolling() {
+                    session.set_auto_scroll(Some(speed), cx);
+                }
+            });
             this.sync_view(window, cx);
             cx.notify();
         })
@@ -114,6 +156,8 @@ impl ReaderView {
             bars: true,
             panel: None,
             page_bar: PageBarState::default(),
+            rail: RailState::default(),
+            chapters: None,
             focus: cx.focus_handle(),
         };
         this.sync_view(window, cx);
@@ -126,11 +170,17 @@ impl ReaderView {
         &self.session
     }
 
+    /// Whether reading went on in another chapter, which needs a new view.
+    pub fn is_over(&self, cx: &App) -> bool {
+        self.session.read(cx).is_over()
+    }
+
     /// Tells the session how large the window is and how pages are shown.
     fn sync_view(&self, window: &Window, cx: &mut Context<Self>) {
         let (size, scale) = (window.viewport_size(), window.scale_factor());
         let device = |length: Pixels| (length.as_f32() * scale).round().max(0.) as u32;
         let prefs = cx.prefs();
+        let (pad_top, pad_bottom) = padding();
         let view = ViewSpec {
             width: device(size.width),
             height: device(size.height),
@@ -138,8 +188,8 @@ impl ReaderView {
             zoom: prefs.zoom,
             page_gap: prefs.page_gap,
             force_portrait: prefs.force_portrait,
-            pad_top: PAD_TOP,
-            pad_bottom: PAD_BOTTOM + prefs.page_gap,
+            pad_top,
+            pad_bottom: pad_bottom + prefs.page_gap,
         };
         self.session
             .update(cx, |session, cx| session.set_view(view, cx));
@@ -171,6 +221,9 @@ impl ReaderView {
                 let id = *id;
                 cx.go(Route::Reader(id));
             }
+            // Nothing left to scroll through: what to do next is up to the
+            // reader again.
+            SessionEvent::ReachedEnd => self.show_bars(true, cx),
         }
     }
 
@@ -185,8 +238,90 @@ impl ReaderView {
     }
 
     pub fn toggle_panel(&mut self, panel: Panel, cx: &mut Context<Self>) {
-        self.panel = (self.panel != Some(panel)).then_some(panel);
+        if self.panel == Some(panel) {
+            self.panel = None;
+        } else {
+            self.panel = Some(panel);
+            // Opened by a key, too, while the controls were away.
+            self.stop_auto_scroll(cx);
+            self.bars = true;
+            if panel == Panel::Chapters {
+                self.show_chapters(cx);
+            }
+        }
         cx.notify();
+    }
+
+    fn show_chapters(&mut self, cx: &mut Context<Self>) {
+        let Some(chapter) = self.session.read(cx).current().cloned() else {
+            return;
+        };
+        let list = self.chapters.get_or_insert_with(|| {
+            let list = ChapterList::new(chapter.comic, cx);
+            cx.observe(&list, |_, _, cx| cx.notify()).detach();
+            list
+        });
+        list.update(cx, |list, cx| list.enter(&chapter.path, cx));
+    }
+
+    /// Goes to a chapter picked from the list.
+    pub(super) fn read_chapter(&mut self, path: String, cx: &mut Context<Self>) {
+        self.panel = None;
+        cx.notify();
+        let current = self.session.read(cx).current();
+        let Some(comic) = current
+            .filter(|chapter| chapter.path != path)
+            .map(|chapter| chapter.comic.clone())
+        else {
+            return;
+        };
+        let opening = cx.backend().open_chapter(comic, path, cx);
+        cx.spawn(async move |this, cx| match opening.await {
+            Ok(id) => {
+                this.update(cx, |this, cx| this.go(Target::Chapter(id), cx))
+                    .ok();
+            }
+            Err(error) => log::warn!("opening a chapter: {error}"),
+        })
+        .detach();
+    }
+
+    pub(super) fn is_auto_scrolling(&self, cx: &App) -> bool {
+        self.session.read(cx).is_auto_scrolling()
+    }
+
+    /// Answers whether it was scrolling by itself.
+    fn stop_auto_scroll(&mut self, cx: &mut Context<Self>) -> bool {
+        let running = self.is_auto_scrolling(cx);
+        if running {
+            self.session
+                .update(cx, |session, cx| session.set_auto_scroll(None, cx));
+        }
+        running
+    }
+
+    pub(super) fn toggle_auto_scroll(&mut self, cx: &mut Context<Self>) {
+        if self.stop_auto_scroll(cx) {
+            self.show_bars(true, cx);
+        } else {
+            let speed = cx.prefs().auto_scroll_speed;
+            self.session
+                .update(cx, |session, cx| session.set_auto_scroll(Some(speed), cx));
+            // While the chapter is still opening there is nothing to scroll.
+            if self.is_auto_scrolling(cx) {
+                self.show_bars(false, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Makes scrolling by itself one step faster (`1.`) or slower (`-1.`).
+    pub(super) fn change_speed(steps: f32, cx: &mut App) {
+        let (min, max) = AUTO_SCROLL_RANGE;
+        cx.update_prefs(|prefs| {
+            let speed = prefs.auto_scroll_speed + steps * AUTO_STEP;
+            prefs.auto_scroll_speed = speed.clamp(min, max);
+        });
     }
 
     pub fn go(&mut self, target: Target, cx: &mut Context<Self>) {
@@ -207,6 +342,8 @@ impl ReaderView {
     fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.panel.take().is_some() {
             cx.notify();
+        } else if self.is_auto_scrolling(cx) {
+            self.toggle_auto_scroll(cx);
         } else if window.is_fullscreen() {
             window.toggle_fullscreen();
         } else {
@@ -239,44 +376,49 @@ impl ReaderView {
 
     // --- drawing -------------------------------------------------------
 
-    /// A strip along an edge that brings the bars back.
+    /// A strip along an edge that brings the bars back, unless the pages
+    /// scroll by themselves: then the pointer is somewhere by chance.
     fn edge(id: &'static str, cx: &Context<Self>) -> Stateful<Div> {
         div()
             .id(id)
             .absolute()
-            .left_0()
             .right_0()
             .on_hover(cx.listener(|this, entered: &bool, _, cx| {
-                if *entered {
+                if *entered && !this.is_auto_scrolling(cx) {
                     this.show_bars(true, cx);
                 }
             }))
     }
 
+    /// Under an open panel: a press beside it closes it.
+    fn draw_backdrop(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        self.panel?;
+        let backdrop = div()
+            .id("panel-backdrop")
+            .absolute()
+            .size_full()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.panel = None;
+                cx.notify();
+            }));
+        Some(backdrop.into_any_element())
+    }
+
+    /// How far the controls came in, from away (`0.`) to there (`1.`).
+    pub(super) fn shown(&self, window: &mut Window, cx: &mut App) -> f32 {
+        motion::progress("reader-bars", self.bars, SLIDE, window, cx)
+    }
+
     fn draw_bars(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let shown = motion::progress("reader-bars", self.bars, SLIDE, window, cx);
+        let shown = self.shown(window, cx);
         let folded = motion::progress("page-bar", self.bars, motion::PANEL, window, cx);
         let width = window.viewport_size().width.as_f32();
         let session = self.session.read(cx);
         let at = session.position();
         let page = at.map_or(0, |at| at.page);
         let marks = self.marks.as_ref().map(|(_, marks)| marks);
-        let mut drawn = Vec::new();
+        let mut drawn = Vec::from_iter(self.draw_backdrop(cx));
 
-        // A press beside an open panel closes it.
-        if self.panel.is_some() {
-            drawn.push(
-                div()
-                    .id("panel-backdrop")
-                    .absolute()
-                    .size_full()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.panel = None;
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
-        }
         if shown > 0. {
             let bar = TopBar {
                 chapter: session.current(),
@@ -302,6 +444,7 @@ impl ReaderView {
                 Panel::Display => panels::display_panel(width, cx).into_any_element(),
                 Panel::Mark => panels::mark_panel(marks?, session.current()?, page, width, cx)
                     .into_any_element(),
+                Panel::Chapters | Panel::Shortcuts => return None,
             })
         });
         drawn.extend(panel.map(|panel| {
@@ -338,6 +481,7 @@ impl ReaderView {
                 .map(|marks| marks.read(cx).marked_pages().collect())
                 .unwrap_or_default();
             Self::edge("page-bar", cx)
+                .left_0()
                 .bottom_0()
                 .child(
                     PageBar {
@@ -364,16 +508,23 @@ impl Render for ReaderView {
         let session = self.session.read(cx);
         let error = session.error().map(str::to_string);
         let opening = session.is_opening();
-        let bars = self.draw_bars(window, cx);
+        let soft = style() == Style::Soft;
+        let bars = if soft {
+            self.draw_bars(window, cx)
+        } else {
+            let mut drawn = Vec::from_iter(self.draw_backdrop(cx));
+            drawn.extend(graphite::draw(self, window, cx));
+            drawn
+        };
         div()
             .id("reader")
-            .key_context("Reader")
+            .key_context(pick("Reader", "Reader Graphite"))
             .track_focus(&self.focus)
             .relative()
             .size_full()
             .overflow_hidden()
-            .bg(READER.canvas)
-            .text_color(READER.text)
+            .bg(reader_palette().canvas)
+            .text_color(reader_palette().text)
             .on_action(cx.listener(|this, _: &LineUp, _, cx| this.glide(-LINE, cx)))
             .on_action(cx.listener(|this, _: &LineDown, _, cx| this.glide(LINE, cx)))
             .on_action(cx.listener(|this, _: &PageUp, _, cx| this.glide_screens(-PAGE, cx)))
@@ -391,11 +542,37 @@ impl Render for ReaderView {
                 this.go(Target::NextChapter, cx);
             }))
             .on_action(|_: &ToggleFullscreen, window, _| window.toggle_fullscreen())
+            .on_action(cx.listener(|this, _: &ToggleAutoScroll, _, cx| {
+                this.toggle_auto_scroll(cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleChapterList, _, cx| {
+                this.toggle_panel(Panel::Chapters, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleShortcuts, _, cx| {
+                this.toggle_panel(Panel::Shortcuts, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleControls, _, cx| {
+                this.stop_auto_scroll(cx);
+                this.show_bars(!this.bars, cx);
+            }))
             .on_action(cx.listener(|this, _: &Back, window, cx| this.back(window, cx)))
             .child(self.strip.clone())
-            .child(self.scrollbar.clone())
-            .child(Self::edge("edge-top", cx).top_0().h(px(EDGE_TOP)))
-            .child(Self::edge("edge-bottom", cx).bottom_0().h(px(EDGE_BOTTOM)))
+            .when(soft, |this| this.child(self.scrollbar.clone()))
+            .child(Self::edge("edge-top", cx).left_0().top_0().h(px(EDGE_TOP)))
+            .child(
+                Self::edge("edge-bottom", cx)
+                    .left_0()
+                    .bottom_0()
+                    .h(px(EDGE_BOTTOM)),
+            )
+            .when(!soft, |this| {
+                this.child(
+                    Self::edge("edge-right", cx)
+                        .top_0()
+                        .bottom_0()
+                        .w(px(EDGE_RIGHT)),
+                )
+            })
             .children(error.map(|error| {
                 div()
                     .absolute()
@@ -410,7 +587,7 @@ impl Render for ReaderView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(Spinner::new().color(READER.muted)),
+                        .child(Spinner::new().color(reader_palette().muted)),
                 )
             })
             .children(bars)

@@ -10,7 +10,7 @@ use gpui_kit::{prelude::*, *};
 pub fn card(rows: impl IntoIterator<Item = Row>, width: f32, cx: &App) -> SoftCard {
     let line = cx.palette().line;
     SoftCard::new()
-        .radius(radius::LARGE)
+        .radius(radius::large())
         .overflow_hidden()
         .w(px(width))
         .children(rows.into_iter().enumerate().map(|(at, row)| {

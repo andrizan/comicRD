@@ -2,7 +2,8 @@
 //! screen on the right.
 
 use comicrd_ui::{
-    AppIcon, GlassButton, GlassIconButton, GlassPanel, Marked, READER, TypeStyle, TypeStyled as _,
+    AppIcon, GlassButton, GlassIconButton, GlassPanel, Marked, TypeStyle, TypeStyled as _,
+    reader_palette,
 };
 use gpui_kit::{prelude::*, *};
 
@@ -60,7 +61,13 @@ impl TopBar<'_> {
                                 ),
                         ),
                     )
-                    .child(div().w(px(1.)).h(px(24.)).mx_2().bg(READER.fill_hover))
+                    .child(
+                        div()
+                            .w(px(1.))
+                            .h(px(24.))
+                            .mx_2()
+                            .bg(reader_palette().fill_hover),
+                    )
                     .child(
                         GlassIconButton::new(
                             "fullscreen",
@@ -113,7 +120,7 @@ impl TopBar<'_> {
                     .child(
                         line(
                             TypeStyle::new(14., 20., FontWeight::EXTRA_BOLD),
-                            READER.text,
+                            reader_palette().text,
                         )
                         .truncate()
                         .child(comic),
@@ -123,13 +130,13 @@ impl TopBar<'_> {
                             .flex()
                             .min_w_0()
                             .child(
-                                line(TypeStyle::SMALL, READER.muted)
+                                line(TypeStyle::SMALL, reader_palette().muted)
                                     .min_w_0()
                                     .truncate()
                                     .child(title),
                             )
                             .children(place.map(|place| {
-                                line(TypeStyle::SMALL, READER.muted)
+                                line(TypeStyle::SMALL, reader_palette().muted)
                                     .flex_none()
                                     .whitespace_nowrap()
                                     .child(place)

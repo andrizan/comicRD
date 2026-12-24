@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use comicrd_reader::{Position, Target};
 use comicrd_ui::{
-    AppIcon, GlassIconButton, GlassPanel, READER, TypeStyle, TypeStyled as _, shadow,
+    AppIcon, GlassIconButton, GlassPanel, TypeStyle, TypeStyled as _, reader_palette, shadow,
 };
 use gpui_kit::{
     base::{ElementExt as _, TestSupportExt as _},
@@ -26,8 +26,8 @@ pub struct PageBarState {
     hovered: Option<u32>,
 }
 
-/// The page whose segment is at `x` of a track `width` wide.
-fn page_at(x: f32, width: f32, pages: u32) -> u32 {
+/// The page whose segment is at `x` of a track `width` long.
+pub(super) fn page_at(x: f32, width: f32, pages: u32) -> u32 {
     if pages <= 1 || width <= 0. {
         return 0;
     }
@@ -77,11 +77,11 @@ impl PageBar {
                 .justify_center()
                 .rounded(px(8.))
                 .border_1()
-                .border_color(READER.line)
-                .bg(READER.tooltip)
+                .border_color(reader_palette().line)
+                .bg(reader_palette().tooltip)
                 .shadow(shadow::bubble())
                 .type_style(TypeStyle::new(12., 15., FontWeight::BOLD))
-                .text_color(READER.text)
+                .text_color(reader_palette().text)
                 .child((page + 1).to_string())
         });
         let view = cx.weak_entity();
@@ -150,17 +150,17 @@ impl PageBar {
                                 size: size(px(right - left), px(height)),
                             };
                             let color = if is_marked {
-                                READER.amber
+                                reader_palette().amber
                             } else if page <= at.page {
-                                READER.accent
+                                reader_palette().accent
                             } else {
-                                READER.track
+                                reader_palette().track
                             };
                             window.paint_quad(fill(rect, color).corner_radii(px(height / 2.)));
                             if page == at.page && open {
                                 let ring = rect.dilate(px(2.5));
                                 window.paint_quad(
-                                    outline(ring, READER.text, BorderStyle::Solid)
+                                    outline(ring, reader_palette().text, BorderStyle::Solid)
                                         .corner_radii(px(height / 2. + 2.5))
                                         .border_widths(px(2.)),
                                 );
@@ -214,7 +214,7 @@ impl PageBar {
                         .on_press(go(Target::PageBy(-1))),
                 )
                 .child(
-                    number(at.page + 1, READER.text, FontWeight::EXTRA_BOLD)
+                    number(at.page + 1, reader_palette().text, FontWeight::EXTRA_BOLD)
                         .ml(px(6.))
                         .mr_2()
                         .flex()
@@ -222,7 +222,7 @@ impl PageBar {
                 )
                 .child(track)
                 .child(
-                    number(at.pages, READER.muted, FontWeight::SEMIBOLD)
+                    number(at.pages, reader_palette().muted, FontWeight::SEMIBOLD)
                         .ml_2()
                         .mr(px(6.)),
                 )

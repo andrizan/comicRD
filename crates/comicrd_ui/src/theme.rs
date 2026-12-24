@@ -7,7 +7,8 @@ use gpui_kit::component::{Theme, ThemeConfig, ThemeMode as KitMode};
 use gpui_kit::{App, Global, Hsla, Rgba, SharedString, Subscription, Window, WindowAppearance};
 
 use crate::{
-    palette::{DARK, LIGHT, Palette},
+    palette::{self, Palette},
+    style::{self, Style},
     tokens::radius,
     typography::{FONT_FAMILY, MONO_FONT_FAMILY},
 };
@@ -32,15 +33,29 @@ impl Global for Chosen {}
 /// parses into. Building the config from the palette skips the file, which
 /// would repeat every colour and could disagree with it.
 pub(crate) fn install(cx: &mut App) {
-    Theme::update(cx, |theme| {
-        theme.light_theme = Rc::new(config(KitMode::Light, &LIGHT));
-        theme.dark_theme = Rc::new(config(KitMode::Dark, &DARK));
-    });
+    style::set_current(Style::default());
+    load(cx);
     // GPUI Fast can show a menu in a surface of its own that reaches past the
     // window. The design keeps menus inside it, where they slide back from an
     // edge, and that needs nothing from the desktop's window manager.
     set_popups_beyond_window(false, cx);
     set_mode(Mode::default(), cx);
+}
+
+/// Hands the Kit both modes of the style in use.
+fn load(cx: &mut App) {
+    Theme::update(cx, |theme| {
+        theme.light_theme = Rc::new(config(KitMode::Light, palette::of_mode(false)));
+        theme.dark_theme = Rc::new(config(KitMode::Dark, palette::of_mode(true)));
+    });
+}
+
+/// Switches the whole app to another style, in the mode it is in.
+pub fn set_style(style: Style, cx: &mut App) {
+    style::set_current(style);
+    load(cx);
+    // Also makes every window draw itself again.
+    Theme::change(Theme::global(cx).mode, None, cx);
 }
 
 /// Switches the whole app, the Kit's components included, in one step.
@@ -98,16 +113,14 @@ fn config(mode: KitMode, palette: &Palette) -> ThemeConfig {
     let soft = |color: Hsla, opacity: f32| hex(color.opacity(opacity));
 
     let mut config = ThemeConfig::default();
-    config.name = if mode.is_dark() {
-        "ComicRD Dark".into()
-    } else {
-        "ComicRD Light".into()
-    };
+    let mode_name = if mode.is_dark() { "Dark" } else { "Light" };
+    let style_name = style::pick("ComicRD", "ComicRD Graphite");
+    config.name = format!("{style_name} {mode_name}").into();
     config.mode = mode;
     config.font_family = Some(FONT_FAMILY.into());
     config.mono_font_family = Some(MONO_FONT_FAMILY.into());
-    config.radius = Some(f32::from(radius::POPUP) as usize);
-    config.radius_lg = Some(f32::from(radius::POPUP) as usize);
+    config.radius = Some(f32::from(radius::popup()) as usize);
+    config.radius_lg = Some(f32::from(radius::popup()) as usize);
 
     let colors = &mut config.colors;
     colors.background = hex(palette.background);
@@ -183,6 +196,7 @@ fn hex_rgba(color: Hsla) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::palette::{DARK, LIGHT};
 
     #[test]
     fn colours_are_written_without_losing_a_step() {

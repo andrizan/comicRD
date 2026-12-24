@@ -1,8 +1,9 @@
 //! The two panels under the top bar: how pages are shown, and what is marked.
+//! Their rows are also those of the Graphite reader, in its own measures.
 
 use comicrd_ui::{
-    AppIcon, GlassPanel, Pressable, READER, SoftSlider, SoftSwitch, SpacedText, TypeStyle,
-    TypeStyled as _,
+    AppIcon, GlassPanel, Pressable, SoftSlider, SoftSwitch, SpacedText, Style, TypeStyle,
+    TypeStyled as _, pick, reader_palette, style, tokens::radius, weight,
 };
 use gpui_kit::{prelude::*, *};
 
@@ -14,15 +15,15 @@ use crate::{
 
 fn title(title: &'static str) -> Div {
     div()
-        .text_color(READER.text)
+        .text_color(reader_palette().text)
         .child(SpacedText::new(title, TypeStyle::PANEL.letter_spacing).type_style(TypeStyle::PANEL))
 }
 
 fn divider() -> Div {
-    div().h(px(1.)).my(px(14.)).bg(READER.line)
+    div().h(px(1.)).my(px(14.)).bg(reader_palette().line)
 }
 
-fn slider(
+pub(super) fn slider(
     id: &'static str,
     label: &'static str,
     shown: String,
@@ -36,13 +37,14 @@ fn slider(
             div()
                 .flex()
                 .justify_between()
-                .type_style(TypeStyle::BODY.weight(FontWeight::BOLD))
-                .text_color(READER.text)
+                .type_style(name_style())
+                .text_color(pick(reader_palette().text, reader_palette().icon))
                 .child(label)
                 .child(
                     div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(READER.muted)
+                        .font_weight(weight(FontWeight::SEMIBOLD))
+                        .figures()
+                        .text_color(reader_palette().muted)
                         .child(shown),
                 ),
         )
@@ -55,8 +57,23 @@ fn slider(
         )
 }
 
+/// The name of a setting, and what is said about it.
+fn name_style() -> TypeStyle {
+    pick(
+        TypeStyle::BODY.weight(FontWeight::BOLD),
+        TypeStyle::new(13., 20., FontWeight::MEDIUM),
+    )
+}
+
+fn detail_style() -> TypeStyle {
+    pick(
+        TypeStyle::SMALL,
+        TypeStyle::new(12., 17., FontWeight::MEDIUM),
+    )
+}
+
 /// A switch whose whole row can be pressed.
-fn switch(
+pub(super) fn switch(
     id: &'static str,
     label: &'static str,
     description: &'static str,
@@ -68,7 +85,7 @@ fn switch(
         .flex()
         .items_center()
         .gap_3()
-        .min_h(px(56.))
+        .min_h(px(pick(56., 0.)))
         .cursor_pointer()
         .on_click(move |_, _, cx| cx.update_prefs(|prefs| store(prefs, !on)))
         .child(
@@ -77,14 +94,14 @@ fn switch(
                 .min_w_0()
                 .child(
                     div()
-                        .type_style(TypeStyle::BODY.weight(FontWeight::BOLD))
-                        .text_color(READER.text)
+                        .type_style(name_style())
+                        .text_color(pick(reader_palette().text, reader_palette().icon))
                         .child(label),
                 )
                 .child(
                     div()
-                        .type_style(TypeStyle::SMALL)
-                        .text_color(READER.muted)
+                        .type_style(detail_style())
+                        .text_color(reader_palette().muted)
                         .child(description),
                 ),
         )
@@ -108,15 +125,15 @@ fn key_hint(keys: &'static str, label: &'static str) -> Div {
                 .px_2()
                 .py(px(1.))
                 .rounded(px(8.))
-                .bg(READER.key_fill)
+                .bg(reader_palette().key_fill)
                 .type_style(TypeStyle::new(12., 18., FontWeight::BOLD))
-                .text_color(READER.text)
+                .text_color(reader_palette().text)
                 .child(keys),
         )
         .child(
             div()
                 .type_style(TypeStyle::SMALL)
-                .text_color(READER.muted)
+                .text_color(reader_palette().muted)
                 .child(label),
         )
 }
@@ -192,28 +209,62 @@ struct MarkRow {
 
 impl MarkRow {
     fn draw(self, on_press: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
+        let palette = reader_palette();
         let on = self.on;
         let line =
             |style: TypeStyle, color: Hsla| div().truncate().type_style(style).text_color(color);
-        Pressable::new(self.id)
+        let (fill, hover) = if on {
+            (palette.amber_soft, palette.amber_soft)
+        } else {
+            pick(
+                (transparent_black(), palette.fill),
+                (palette.fill, palette.fill_hover),
+            )
+        };
+        let title_style = pick(
+            TypeStyle::BODY.weight(FontWeight::BOLD),
+            TypeStyle::new(13.5, 20., FontWeight::BOLD),
+        );
+        let row = Pressable::new(self.id)
             .label(format!("{}. {}", self.title, self.subtitle))
             .toggled(on)
-            .ring_color(READER.accent)
+            .ring_color(palette.accent)
             .w_full()
-            .min_h(px(68.))
             .flex()
             .items_center()
+            .rounded(radius::medium())
+            .bg(fill)
+            .hover(move |style| style.bg(hover))
+            .on_press(on_press);
+        let texts = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .items_start()
+            .child(
+                line(title_style, palette.text)
+                    .max_w_full()
+                    .child(self.title),
+            )
+            .child(
+                line(detail_style(), palette.muted)
+                    .max_w_full()
+                    .child(self.subtitle),
+            );
+        if style() == Style::Graphite {
+            let ink = if on { palette.amber } else { palette.muted };
+            return row
+                .min_h(px(52.))
+                .gap_3()
+                .px_3()
+                .child(self.icon.draw(px(18.), ink))
+                .child(texts);
+        }
+        row.min_h(px(68.))
             .gap(px(14.))
             .px(px(14.))
             .py_3()
-            .rounded(px(20.))
-            .bg(if on {
-                READER.amber_soft
-            } else {
-                transparent_black()
-            })
-            .hover(move |style| style.bg(if on { READER.amber_soft } else { READER.fill }))
-            .on_press(on_press)
             .child(
                 div()
                     .flex()
@@ -221,31 +272,14 @@ impl MarkRow {
                     .items_center()
                     .justify_center()
                     .size(px(40.))
-                    .rounded(px(14.))
-                    .bg(if on { READER.amber_box } else { READER.fill })
+                    .rounded(radius::tile())
+                    .bg(if on { palette.amber_box } else { palette.fill })
                     .child(
                         self.icon
-                            .draw(px(20.), if on { READER.amber } else { READER.text }),
+                            .draw(px(20.), if on { palette.amber } else { palette.text }),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .items_start()
-                    .child(
-                        line(TypeStyle::BODY.weight(FontWeight::BOLD), READER.text)
-                            .max_w_full()
-                            .child(self.title),
-                    )
-                    .child(
-                        line(TypeStyle::SMALL, READER.muted)
-                            .max_w_full()
-                            .child(self.subtitle),
-                    ),
-            )
+            .child(texts)
             .child(
                 div()
                     .flex()
@@ -256,10 +290,10 @@ impl MarkRow {
                     .rounded_full()
                     .map(|this| {
                         if on {
-                            this.bg(READER.amber)
-                                .child(AppIcon::Check.draw(px(16.), READER.amber_ink))
+                            this.bg(palette.amber)
+                                .child(AppIcon::Check.draw(px(16.), palette.amber_ink))
                         } else {
-                            this.border_2().border_color(READER.ring)
+                            this.border_2().border_color(palette.ring)
                         }
                     }),
             )
@@ -267,13 +301,7 @@ impl MarkRow {
 }
 
 /// Bookmark of the page, bookmark of the chapter, and the comic's star.
-pub fn mark_panel(
-    marks: &Entity<Marks>,
-    chapter: &ChapterInfo,
-    page: u32,
-    room: f32,
-    cx: &App,
-) -> impl IntoElement + use<> {
+pub(super) fn mark_rows(marks: &Entity<Marks>, chapter: &ChapterInfo, page: u32, cx: &App) -> Div {
     let text = cx.strings();
     let this = marks.read(cx);
     let number = page as usize + 1;
@@ -331,6 +359,23 @@ pub fn mark_panel(
         },
         on: star_on,
     };
+    div()
+        .flex()
+        .flex_col()
+        .child(page_row.draw(act(|marks, page, cx| marks.toggle_page(page, cx))))
+        .child(chapter_row.draw(act(|marks, _, cx| marks.toggle_chapter(cx))))
+        .child(star_row.draw(act(|marks, _, cx| marks.toggle_favorite(cx))))
+}
+
+/// What is marked of the page being read.
+pub fn mark_panel(
+    marks: &Entity<Marks>,
+    chapter: &ChapterInfo,
+    page: u32,
+    room: f32,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let text = cx.strings();
     panel(372., room)
         .child(
             div()
@@ -341,18 +386,9 @@ pub fn mark_panel(
                 .child(
                     div()
                         .type_style(TypeStyle::SMALL)
-                        .text_color(READER.muted)
-                        .child((text.page_of_template)(number, chapter.pages)),
+                        .text_color(reader_palette().muted)
+                        .child((text.page_of_template)(page as usize + 1, chapter.pages)),
                 ),
         )
-        .child(
-            div()
-                .mt(px(14.))
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(page_row.draw(act(|marks, page, cx| marks.toggle_page(page, cx))))
-                .child(chapter_row.draw(act(|marks, _, cx| marks.toggle_chapter(cx))))
-                .child(star_row.draw(act(|marks, _, cx| marks.toggle_favorite(cx)))),
-        )
+        .child(mark_rows(marks, chapter, page, cx).mt(px(14.)).gap(px(6.)))
 }

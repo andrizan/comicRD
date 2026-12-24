@@ -4,6 +4,8 @@ use std::borrow::Cow;
 
 use gpui_kit::{App, FontWeight, Pixels, Styled, TextRenderingMode, px, relative};
 
+use crate::style::{Style, pick, style};
+
 /// The font family of the app, embedded in the binary.
 pub const FONT_FAMILY: &str = "Plus Jakarta Sans";
 
@@ -37,7 +39,8 @@ pub(crate) fn install(cx: &mut App) {
 
 /// Size, line height, weight and letter spacing of a piece of text.
 ///
-/// The constants are the roles the design uses. Apply one with
+/// The constants and functions are the roles the design uses; the functions
+/// are the ones whose size depends on the style. Apply one with
 /// [`TypeStyled::type_style`]; letter spacing only takes effect through
 /// [`crate::SpacedText`], because GPUI has no such style.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,15 +53,30 @@ pub struct TypeStyle {
 
 impl TypeStyle {
     /// The title of a page.
-    pub const PAGE_TITLE: Self = Self::new(32., 40., FontWeight::EXTRA_BOLD).spaced(-0.8);
+    pub fn page_title() -> Self {
+        pick(
+            Self::new(32., 40., FontWeight::EXTRA_BOLD).spaced(-0.8),
+            Self::new(26., 40., FontWeight::EXTRA_BOLD),
+        )
+    }
+    /// The title of the one thing a page is about.
+    pub fn display() -> Self {
+        pick(
+            Self::new(38., 46., FontWeight::EXTRA_BOLD).spaced(-1.14),
+            Self::new(28., 46., FontWeight::EXTRA_BOLD),
+        )
+    }
+    /// The same in a narrow window.
+    pub fn display_compact() -> Self {
+        pick(
+            Self::new(28., 36., FontWeight::EXTRA_BOLD).spaced(-0.84),
+            Self::new(24., 36., FontWeight::EXTRA_BOLD),
+        )
+    }
     /// The headline of a landing page.
     pub const HERO: Self = Self::new(46., 54., FontWeight::EXTRA_BOLD).spaced(-1.6);
     /// The headline of a landing page in a narrow window.
     pub const HERO_COMPACT: Self = Self::new(34., 42., FontWeight::EXTRA_BOLD).spaced(-1.);
-    /// The title of the one thing a page is about.
-    pub const DISPLAY: Self = Self::new(38., 46., FontWeight::EXTRA_BOLD).spaced(-1.14);
-    /// The same in a narrow window.
-    pub const DISPLAY_COMPACT: Self = Self::new(28., 36., FontWeight::EXTRA_BOLD).spaced(-0.84);
     /// A large figure.
     pub const FIGURE: Self = Self::new(36., 44., FontWeight::EXTRA_BOLD).spaced(-1.08);
     /// The heading over a page's main list.
@@ -117,12 +135,28 @@ impl TypeStyle {
     }
 }
 
+/// `weight` as the style in use sets it: one step lighter in Graphite.
+pub fn weight(weight: FontWeight) -> FontWeight {
+    match style() {
+        Style::Soft => weight,
+        Style::Graphite => FontWeight((weight.0 - 100.).max(FontWeight::NORMAL.0)),
+    }
+}
+
 /// Applies a [`TypeStyle`] to anything GPUI can style.
 pub trait TypeStyled: Styled + Sized {
     fn type_style(self, style: TypeStyle) -> Self {
         self.text_size(style.size)
             .line_height(style.line_height)
-            .font_weight(style.weight)
+            .font_weight(weight(style.weight))
+    }
+
+    /// Text that is mostly figures: counts, sizes, dates, a place in a list.
+    fn figures(self) -> Self {
+        match style() {
+            Style::Soft => self,
+            Style::Graphite => self.font_family(MONO_FONT_FAMILY),
+        }
     }
 
     /// The text every page starts from: 14 px, regular, 1.25 lines.

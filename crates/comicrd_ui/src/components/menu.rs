@@ -348,7 +348,7 @@ fn surface(
         .max_w(px(250.))
         .py(px(3.))
         .px(space::XS)
-        .rounded(radius::POPUP)
+        .rounded(radius::popup())
         .border_1()
         .border_color(palette.border)
         .bg(palette.card)
@@ -408,7 +408,7 @@ fn row(
         .h(px(31.))
         .pl(px(10.))
         .pr(px(5.))
-        .rounded(px(9.))
+        .rounded(radius::item())
         .text_color(ink)
         .when(highlighted, |this| this.bg(palette.secondary))
         .when(!action.disabled, |this| {

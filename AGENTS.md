@@ -103,12 +103,14 @@ The library listing (`list_library_comics_raw`) uses the **filesystem** as its s
 - There is one unlimited-scroll switch, for both directions. A neighbour that failed to load is not retried by itself.
 - The scrollbar spans only the chapter in view and behaves like a stock one: a click on the track scrolls a screen towards it, and pressing the thumb only grabs it. Moving the page to the pointer on press made it jump.
 - The Mark button shows an amber dot while some of its three toggles (page bookmark, chapter bookmark, favorite) are on, and is solid amber without the dot once all three are.
+- The Graphite style has controls of its own (`features/reader/graphite/`) over the same session and strip. Its extras, the chapter list, automatic scrolling, dimmed pages and more keys, belong to that style only. Automatic scrolling moves the strip the way the wheel does, never by setting a position, so progress and chaining stay one code path.
 - Memory: what is kept is counted in screens and capped (`comicrd_reader/src/window.rs`, `docs/technical.md` › Memory). Do not raise the caps, keep more page sources or widen the window without the user's word.
 - A change to the reader or the image pipeline has to pass `cargo run -p xtask -- bench --comic <dir> --chapter <file>` on an idle machine; the budgets are in `xtask/src/bench/budgets.rs`. Never measure while anything else builds or runs tests.
 
 ### Design System
 
 - Feature code uses the tokens, palette and components of `comicrd_ui`: no colour codes or sizes of its own.
+- There are two styles, `Soft` (the default) and `Graphite`, each in light and dark. They share every page and its layout; what differs is written in place as `pick(soft, graphite)`. A change to a component has to look right in both, and a change meant for one must leave the pictures of the other as they are.
 - Shadows come from `comicrd_ui::shadow` (GPUI's blur is a standard deviation, not a CSS radius), icons need `comicrd_ui::Assets`, and faded controls use `palette.disabled(color)`, because opacity applies to each shape.
 - Build it through its example or tests (`cargo build -p comicrd_ui --example gallery`): the bare library has other features and recompiles GPUI.
 - To look at a screen, use `cargo run -p xtask -- shot --out FILE --title ComicRD -- target/debug/comicrd --data-dir DIR --page library` (also `--comic DIR`, `--chapter PATH`). It runs in an invisible session; never open windows on the user's desktop. Components are looked at with `target/debug/examples/gallery` the same way.

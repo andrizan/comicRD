@@ -4,7 +4,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, SharedString, Window, div, px};
 
 use crate::{
-    AppIcon, PaletteExt as _, TypeStyle, TypeStyled as _,
+    AppIcon, PaletteExt as _, Style, TypeStyle, TypeStyled as _, style,
     tokens::{radius, space},
 };
 
@@ -61,7 +61,7 @@ impl RenderOnce for SoftBadge {
             .gap(px(6.))
             .px(px(10.))
             .py(px(2.))
-            .rounded(radius::PILL)
+            .rounded(radius::tag())
             .bg(fill)
             .type_style(TypeStyle::BADGE)
             .whitespace_nowrap()
@@ -71,7 +71,7 @@ impl RenderOnce for SoftBadge {
     }
 }
 
-/// A 32 px outline pill for a passive fact, such as a count or a format.
+/// A passive fact, such as a count or a format.
 #[derive(IntoElement)]
 pub struct SoftPill {
     label: SharedString,
@@ -100,12 +100,16 @@ impl RenderOnce for SoftPill {
             .flex_none()
             .items_center()
             .gap(px(6.))
-            .h(space::XL + space::MD)
-            .px(px(14.))
-            .rounded(radius::PILL)
-            .bg(palette.card)
-            .border_1()
-            .border_color(palette.line)
+            .rounded(radius::tag())
+            .map(|this| match style() {
+                Style::Soft => this
+                    .h(space::XL + space::MD)
+                    .px(px(14.))
+                    .bg(palette.card)
+                    .border_1()
+                    .border_color(palette.line),
+                Style::Graphite => this.h(px(26.)).px(px(9.)).bg(palette.muted),
+            })
             .type_style(TypeStyle::PILL)
             .whitespace_nowrap()
             .text_color(palette.muted_foreground)

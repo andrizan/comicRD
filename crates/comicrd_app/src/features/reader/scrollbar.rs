@@ -5,7 +5,7 @@
 //! it; pressing the thumb only grabs it and nothing moves until the pointer
 //! does. (Moving the page to the pointer on press made it jump.)
 
-use comicrd_ui::READER;
+use comicrd_ui::reader_palette;
 use gpui_kit::{prelude::*, *};
 
 use super::session::ReaderSession;
@@ -177,7 +177,7 @@ impl Render for ReaderScrollbar {
                     .right_0()
                     .h_full()
                     .w(px(THICKNESS))
-                    .bg(READER.scrollbar)
+                    .bg(reader_palette().scrollbar)
                     .children(thumb.map(|thumb| {
                         div()
                             .absolute()
@@ -186,7 +186,7 @@ impl Render for ReaderScrollbar {
                             .top(px(thumb.top))
                             .h(px(thumb.length))
                             .rounded_full()
-                            .bg(READER.scrollbar_thumb)
+                            .bg(reader_palette().scrollbar_thumb)
                     })),
             )
     }

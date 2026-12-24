@@ -15,9 +15,10 @@ use super::{ChangeHandler, SoftIconButton};
 use crate::{
     AppIcon, PaletteExt as _, shadow,
     tokens::{radius, size, space},
+    weight,
 };
 
-/// A 44 px input with a leading glass and a button that clears it.
+/// An input with a leading glass and a button that clears it.
 ///
 /// The text lives in the Kit's `InputState`, which the page creates with its
 /// placeholder and keeps. Give the field a width like any element; it is
@@ -117,9 +118,9 @@ impl RenderOnce for SearchField {
             .flex_none()
             .items_center()
             .w(px(320.))
-            .h(size::CONTROL)
+            .h(size::control())
             .pl(space::LG)
-            .rounded(radius::CONTROL)
+            .rounded(radius::control())
             .map(|this| {
                 if self.filled {
                     this.bg(palette.muted)
@@ -152,7 +153,7 @@ impl RenderOnce for SearchField {
                     .pr(if empty { space::LG } else { space::XS })
                     .text_size(px(14.))
                     .line_height(relative(1.26))
-                    .font_weight(FontWeight::MEDIUM)
+                    .font_weight(weight(FontWeight::MEDIUM))
                     .text_color(palette.foreground),
             )
             .when(!empty, |this| {

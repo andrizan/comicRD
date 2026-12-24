@@ -12,24 +12,19 @@ use gpui_kit::{
 
 use super::ChangeHandler;
 use crate::{
-    PaletteExt as _, READER, motion,
+    PaletteExt as _, motion, pick, reader_palette,
     tokens::{radius, size},
 };
 
-/// From the edge of the control to the end of the track.
-const INSET: Pixels = px(18.);
+/// From the edge of the control to the end of the track: in Soft room for the
+/// halo of the thumb, in Graphite for half the thumb.
+fn inset() -> Pixels {
+    pick(px(18.), px(4.))
+}
 /// How much the ends of the track reach past the centre of the thumb.
 const OVERHANG: Pixels = px(3.);
-const TRACK: Pixels = px(6.);
-/// The filled part is a little thicker than the rest.
-const FILLED: Pixels = px(8.);
-const THUMB: Pixels = px(20.);
-/// The accent ring around the thumb.
-const RING: Pixels = px(3.);
-/// The soft disc behind a thumb that is pointed at, dragged or focused.
-const HALO: Pixels = px(36.);
 
-/// A 44 px high slider with a white, accent-ringed thumb.
+/// A slider as high as a control.
 ///
 /// The value belongs to the page: it renders the slider with the value it
 /// has and stores what [`Self::on_change`] reports. Arrow keys move one step,
@@ -180,6 +175,7 @@ impl RenderOnce for SoftSlider {
             0.
         };
         let look = Look::of(self.on_glass, cx);
+        let side = look.thumb_side;
 
         let set = |change: fn(&mut Model, bool)| {
             let model = model.clone();
@@ -196,7 +192,7 @@ impl RenderOnce for SoftSlider {
         );
         let (release, release_outside) = (press.clone(), press.clone());
 
-        let outer = THUMB + look.ring * 2.;
+        let outer = side + look.ring * 2.;
         let thumb = SliderThumb::new(&slider)
             .absolute()
             .left(relative(filled))
@@ -210,15 +206,15 @@ impl RenderOnce for SoftSlider {
             .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
                 release_outside(false, cx)
             })
-            .child(disc(HALO, outer, look.accent.opacity(look.halo * halo), 0.))
-            .child(disc(
-                THUMB + look.shadow_spread * 2.,
-                outer,
-                look.shadow,
-                1.,
-            ))
-            .child(disc(outer, outer, look.accent, 0.))
-            .child(disc(THUMB, outer, look.thumb, 0.));
+            .child(look.disc(look.halo_side, look.accent.opacity(look.halo * halo), 0.))
+            .children(
+                look.shadow
+                    .map(|(color, spread)| look.disc(side + spread * 2., color, 1.)),
+            )
+            .when(look.ring > px(0.), |this| {
+                this.child(look.disc(outer, look.accent, 0.))
+            })
+            .child(look.disc(side, look.thumb, 0.));
 
         // The Kit maps the pointer onto the bounds of the indicator, so that
         // is exactly the stretch the centre of the thumb travels; what is
@@ -226,9 +222,9 @@ impl RenderOnce for SoftSlider {
         let indicator = SliderIndicator::new(&slider)
             .relative()
             .size_full()
-            .child(bar(TRACK, look.track).right(-OVERHANG))
+            .child(bar(look.track_height, look.track).right(-OVERHANG))
             .child(
-                bar(FILLED, look.accent)
+                bar(look.filled_height, look.accent)
                     .w(relative(filled))
                     // Up to the middle of the thumb, which hides the end.
                     .pr(OVERHANG),
@@ -240,52 +236,78 @@ impl RenderOnce for SoftSlider {
                 .track_focus(&focus.tab_stop(true))
                 .accessibility_label(self.label)
                 .w_full()
-                .h(size::CONTROL)
+                .h(size::control())
                 .child(
                     SliderTrack::new(&slider)
                         .cursor_pointer()
                         .size_full()
-                        .px(INSET + OVERHANG)
+                        .px(inset() + OVERHANG)
                         .child(indicator),
                 ),
         )
     }
 }
 
-/// The colours that differ between a page and glass.
+/// What differs between the styles, and between a page and glass.
 struct Look {
     accent: Hsla,
     track: Hsla,
+    track_height: Pixels,
+    /// The filled part can be a little thicker than the rest.
+    filled_height: Pixels,
     thumb: Hsla,
+    thumb_side: Pixels,
+    /// The accent ring around the thumb.
     ring: Pixels,
+    /// The soft spot behind a thumb that is pointed at, dragged or focused.
+    halo_side: Pixels,
     halo: f32,
-    shadow: Hsla,
-    shadow_spread: Pixels,
+    /// Its colour, and how far it reaches past the thumb.
+    shadow: Option<(Hsla, Pixels)>,
 }
 
 impl Look {
     fn of(on_glass: bool, cx: &App) -> Self {
-        if on_glass {
-            return Self {
-                accent: READER.accent,
-                track: READER.track,
-                thumb: READER.text,
-                ring: px(0.),
-                halo: 0.24,
-                shadow: black().opacity(0.3),
-                shadow_spread: px(0.),
-            };
-        }
+        let shadow = |opacity, spread| pick(Some((black().opacity(opacity), px(spread))), None);
         let palette = cx.palette();
-        Self {
+        let on_page = Self {
             accent: palette.primary,
             track: palette.progress_track,
-            thumb: white(),
-            ring: RING,
+            track_height: pick(px(6.), px(4.)),
+            filled_height: pick(px(8.), px(4.)),
+            thumb: pick(white(), palette.foreground),
+            thumb_side: pick(px(20.), px(14.)),
+            ring: pick(px(3.), px(0.)),
+            halo_side: pick(px(36.), px(26.)),
             halo: 0.18,
-            shadow: black().opacity(0.18),
-            shadow_spread: px(1.),
+            shadow: shadow(0.18, 1.),
+        };
+        if !on_glass {
+            return on_page;
         }
+        let palette = reader_palette();
+        Self {
+            accent: palette.accent,
+            track: palette.track,
+            thumb: palette.text,
+            ring: px(0.),
+            halo: 0.24,
+            shadow: shadow(0.3, 0.),
+            ..on_page
+        }
+    }
+
+    /// A disc, or a square where the style has no circles, over the middle of
+    /// the thumb, `down` pixels lower.
+    fn disc(&self, side: Pixels, color: Hsla, down: f32) -> impl IntoElement + use<> {
+        let offset = (self.thumb_side + self.ring * 2. - side) / 2.;
+        div()
+            .absolute()
+            .left(offset)
+            .top(offset + px(down))
+            .size(side)
+            .rounded(pick(radius::pill(), px(4.)))
+            .bg(color)
     }
 }
 
@@ -297,18 +319,6 @@ fn bar(height: Pixels, color: Hsla) -> gpui_kit::Div {
         .top_1_2()
         .mt(-height / 2.)
         .h(height)
-        .rounded(radius::PILL)
-        .bg(color)
-}
-
-/// A disc centred in a square of side `outer`, `down` pixels lower.
-fn disc(side: Pixels, outer: Pixels, color: Hsla, down: f32) -> impl IntoElement {
-    let offset = (outer - side) / 2.;
-    div()
-        .absolute()
-        .left(offset)
-        .top(offset + px(down))
-        .size(side)
-        .rounded(radius::PILL)
+        .rounded(radius::bar())
         .bg(color)
 }

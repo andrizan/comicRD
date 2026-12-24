@@ -9,7 +9,7 @@ use gpui_kit::{
     canvas, div, point, px, relative,
 };
 
-use crate::{PaletteExt as _, tokens::space, typography::FONT_FAMILY};
+use crate::{PaletteExt as _, pick, tokens::space, typography::FONT_FAMILY};
 
 /// How long the pointer rests before the tooltip shows.
 const DELAY: Duration = Duration::from_millis(500);
@@ -99,7 +99,7 @@ impl Render for Tooltip {
                             .items_center()
                             .h(HEIGHT)
                             .px(space::MD)
-                            .rounded(px(8.))
+                            .rounded(pick(px(8.), px(4.)))
                             .bg(palette.foreground)
                             .font_family(FONT_FAMILY)
                             .text_size(px(12.))

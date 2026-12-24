@@ -80,6 +80,11 @@ app_icons! {
     ExternalLink => ExternalLink,
     FileArchive => FileArchive,
     PanelLeft => PanelLeft,
+    Pause => Pause,
+    Keyboard => Keyboard,
+    Minus => Minus,
+    Plus => Plus,
+    Width => MoveHorizontal,
 }
 
 impl AppIcon {

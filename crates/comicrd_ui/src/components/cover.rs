@@ -2,7 +2,9 @@
 
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, ImageSource, ObjectFit, Pixels, StyleRefinement, Window, div, img, px};
+use gpui_kit::{
+    App, Corners, ImageSource, ObjectFit, Pixels, StyleRefinement, Window, div, img, px,
+};
 
 use crate::{AppIcon, PaletteExt as _, tokens::radius};
 
@@ -14,7 +16,7 @@ use crate::{AppIcon, PaletteExt as _, tokens::radius};
 pub struct Cover {
     style: StyleRefinement,
     image: Option<ImageSource>,
-    radius: Pixels,
+    corners: Corners<Pixels>,
     placeholder: AppIcon,
     placeholder_size: Pixels,
 }
@@ -24,7 +26,7 @@ impl Cover {
         Self {
             style: StyleRefinement::default(),
             image: None,
-            radius: radius::MEDIUM,
+            corners: Corners::all(radius::medium()),
             placeholder: AppIcon::Library,
             placeholder_size: px(28.),
         }
@@ -37,7 +39,17 @@ impl Cover {
     }
 
     pub fn radius(mut self, radius: Pixels) -> Self {
-        self.radius = radius;
+        self.corners = Corners::all(radius);
+        self
+    }
+
+    /// Round at the top only, for a cover something is attached to below.
+    pub fn top_radius(mut self, radius: Pixels) -> Self {
+        self.corners = Corners {
+            top_left: radius,
+            top_right: radius,
+            ..Default::default()
+        };
         self
     }
 
@@ -64,20 +76,28 @@ impl Styled for Cover {
     }
 }
 
+fn rounded<E: Styled>(element: E, corners: Corners<Pixels>) -> E {
+    element
+        .rounded_tl(corners.top_left)
+        .rounded_tr(corners.top_right)
+        .rounded_br(corners.bottom_right)
+        .rounded_bl(corners.bottom_left)
+}
+
 impl RenderOnce for Cover {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = cx.palette();
         let icon = self
             .placeholder
             .draw(self.placeholder_size, palette.muted_foreground);
-        let radius = self.radius;
+        let corners = self.corners;
         div()
             .relative()
             .flex()
             .flex_none()
             .items_center()
             .justify_center()
-            .rounded(radius)
+            .map(|this| rounded(this, corners))
             .bg(palette.muted)
             .refine_style(&self.style)
             .map(|this| match self.image {
@@ -89,7 +109,7 @@ impl RenderOnce for Cover {
                         .absolute()
                         .inset_0()
                         .size_full()
-                        .rounded(radius)
+                        .map(|this| rounded(this, corners))
                         .object_fit(ObjectFit::Cover)
                         .with_fallback(move || {
                             div()

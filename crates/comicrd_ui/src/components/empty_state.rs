@@ -3,7 +3,10 @@
 use gpui_kit::prelude::*;
 use gpui_kit::{App, SharedString, Window, div, px};
 
-use crate::{AppIcon, PaletteExt as _, TypeStyle, TypeStyled as _, tokens::space};
+use crate::{
+    AppIcon, PaletteExt as _, TypeStyle, TypeStyled as _, pick,
+    tokens::{radius, space},
+};
 
 /// A centred message, with an icon over it, that fills its parent.
 #[derive(IntoElement)]
@@ -60,7 +63,7 @@ impl RenderOnce for EmptyState {
                     .items_center()
                     .justify_center()
                     .size(px(56.))
-                    .rounded(px(18.))
+                    .rounded(pick(px(18.), radius::icon_box()))
                     .bg(fill)
                     .child(icon.draw(px(24.), ink))
             }))

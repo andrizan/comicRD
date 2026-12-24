@@ -193,9 +193,9 @@ fn fifty_page_downs_all_land(cx: &mut TestAppContext) {
     for press in 1..=50_u16 {
         session.update(cx, |session, cx| session.glide_screens(0.85, cx));
         let mut frames = 0;
-        while session.read_with(cx, |session, _| session.is_gliding()) {
+        while session.read_with(cx, |session, _| session.is_moving()) {
             wait(16, cx);
-            session.update(cx, |session, cx| session.step_glide(cx));
+            session.update(cx, |session, cx| session.step(cx));
             frames += 1;
             assert!(frames < 40, "press {press} never landed");
         }
@@ -214,13 +214,13 @@ fn a_key_held_down_keeps_its_pace(cx: &mut TestAppContext) {
     for _ in 0..5 {
         session.update(cx, |session, cx| session.glide_by(520., cx));
         wait(50, cx);
-        session.update(cx, |session, cx| session.step_glide(cx));
+        session.update(cx, |session, cx| session.step(cx));
     }
     wait(400, cx);
     session.update(cx, |session, cx| {
-        session.step_glide(cx);
+        session.step(cx);
         assert_eq!(session.probe().top, 2600.);
-        assert!(!session.is_gliding());
+        assert!(!session.is_moving());
     });
 }
 

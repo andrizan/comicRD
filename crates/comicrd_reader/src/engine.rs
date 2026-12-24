@@ -61,6 +61,8 @@ pub enum Target {
     ChapterEnd,
     PrevChapter,
     NextChapter,
+    /// Any chapter, where it was left. One that is not chained in is opened.
+    Chapter(ChapterId),
     /// A page of any chapter. A chapter that is not chained in is opened.
     ChapterPage {
         chapter: ChapterId,
@@ -570,6 +572,9 @@ impl Engine {
                 let Some(id) = neighbour else {
                     return;
                 };
+                return self.jump(Target::Chapter(id), turn);
+            }
+            Target::Chapter(id) => {
                 let chained = self
                     .strip
                     .slot_of(id)

@@ -20,6 +20,7 @@ use std::{
 };
 
 use comicrd_core::{ComicRdCore, OpenChapterPayload, SavePageBookmarkPayload, SaveProgressPayload};
+use comicrd_ui::Style;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, WindowBounds,
     WindowOptions, point, px, size, test::TestWindowExt as _,
@@ -169,6 +170,16 @@ fn pictures_of_the_documentation() {
 
     let mut app = Stage::open(&core, Appearance::Dark);
     app.photograph(&out.join("dark.png"));
+    drop(app);
+
+    let mut app = Stage::open(&core, Appearance::Dark);
+    app.cx
+        .update(|cx| cx.update_prefs(|prefs| prefs.style = Style::Graphite));
+    app.photograph(&out.join("graphite.png"));
+    app.go(Route::Comic(library.comic(FEATURED)));
+    app.click("continue");
+    app.click("chapters");
+    app.photograph(&out.join("graphite-reader.png"));
     drop(app);
 
     let empty = Arc::new(ComicRdCore::open(temp.path().join("empty")).expect("the core"));

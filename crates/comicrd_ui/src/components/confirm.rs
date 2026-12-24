@@ -63,7 +63,7 @@ pub fn open_confirm(confirm: Confirm, window: &mut Window, cx: &mut App) {
             .overlay_closable(false)
             .entrance(DialogEntrance::Fade)
             .p_0()
-            .rounded(radius::POPUP)
+            .rounded(radius::popup())
             .border_color(palette.border)
             .bg(palette.card)
             .shadow(Vec::new())

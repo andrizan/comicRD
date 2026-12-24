@@ -48,7 +48,7 @@ impl RenderOnce for PageHeading {
             .flex()
             .flex_col()
             .gap(space::XS)
-            .child(heading(self.title, TypeStyle::PAGE_TITLE, 1, cx))
+            .child(heading(self.title, TypeStyle::page_title(), 1, cx))
             .children(self.subtitle.map(|subtitle| {
                 div()
                     .type_style(TypeStyle::BODY)

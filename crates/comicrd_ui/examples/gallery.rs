@@ -4,6 +4,7 @@
 //! cargo run -p comicrd_ui --example gallery -- [options]
 //!
 //!   --dark           start in the dark mode
+//!   --graphite       in the other style
 //!   --section NAME   show one section, without the header
 //!   --hover X,Y      put the pointer there once the window is up
 //!   --click X,Y      press there
@@ -18,9 +19,10 @@ use std::{sync::Arc, time::Duration};
 use comicrd_ui::{
     AppIcon, BackToTopButton, BadgeTone, BrandMark, Confirm, Cover, EmptyState, GlassButton,
     GlassIconButton, GlassPanel, HoverCard, Marked, MenuItem, Mode, PageHeading, PaletteExt as _,
-    READER, SearchField, SectionHeading, Segment, SoftBadge, SoftButton, SoftCard, SoftChip,
+    SearchField, SectionHeading, Segment, SoftBadge, SoftButton, SoftCard, SoftChip,
     SoftIconButton, SoftMenu, SoftPill, SoftProgressBar, SoftSegmented, SoftSlider, SoftSortMenu,
-    SoftSwitch, SortOption, SpacedText, TypeStyle, TypeStyled as _, open_confirm, set_mode,
+    SoftSwitch, SortOption, SpacedText, Style, TypeStyle, TypeStyled as _, open_confirm,
+    reader_palette, set_mode, set_style,
     tokens::{radius, space},
 };
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -437,7 +439,7 @@ impl Gallery {
                 .child(
                     SoftCard::new()
                         .p(space::XL)
-                        .radius(radius::LARGE)
+                        .radius(radius::large())
                         .child(content("Card, large radius")),
                 )
                 .into_any_element(),
@@ -463,7 +465,7 @@ impl Gallery {
                     Cover::new()
                         .w(px(64.))
                         .h(px(92.))
-                        .radius(radius::CONTROL)
+                        .radius(radius::control())
                         .placeholder_size(px(20.)),
                 )
                 // Cropped to a wide box, and a picture that cannot be read.
@@ -494,7 +496,7 @@ impl Gallery {
                 .child(SectionHeading::new("Continue Reading"))
                 .into_any_element(),
             row("Display", 56., cx)
-                .child(SectionHeading::new("Twilight Keeper").style(TypeStyle::DISPLAY))
+                .child(SectionHeading::new("Twilight Keeper").style(TypeStyle::display()))
                 .into_any_element(),
             row("Empty state", 180., cx)
                 .child(empty(
@@ -528,9 +530,9 @@ impl Gallery {
                     div().w(px(360.)).child(
                         SpacedText::new(
                             "The Lighthouse Keeper Who Wrote Letters to a Town That Stopped",
-                            TypeStyle::DISPLAY.letter_spacing,
+                            TypeStyle::display().letter_spacing,
                         )
-                        .type_style(TypeStyle::DISPLAY)
+                        .type_style(TypeStyle::display())
                         .max_lines(2),
                     ),
                 )
@@ -542,7 +544,7 @@ impl Gallery {
         let stage = linear_gradient(
             135.,
             linear_color_stop(cx.palette().badge_new, 0.),
-            linear_color_stop(READER.accent, 1.),
+            linear_color_stop(reader_palette().accent, 1.),
         );
         let bar = GlassPanel::pill()
             .flex()
@@ -719,6 +721,7 @@ impl RenderOnce for Row {
 #[derive(Clone, Default)]
 struct Options {
     dark: bool,
+    graphite: bool,
     section: Option<usize>,
     hover: Option<Point<Pixels>>,
     click: Option<Point<Pixels>>,
@@ -732,6 +735,10 @@ impl Options {
         while let Some(name) = args.next() {
             if name == "--dark" {
                 options.dark = true;
+                continue;
+            }
+            if name == "--graphite" {
+                options.graphite = true;
                 continue;
             }
             let value = args.next().ok_or_else(|| format!("{name} needs a value"))?;
@@ -803,6 +810,9 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             comicrd_ui::init(cx);
+            if options.graphite {
+                set_style(Style::Graphite, cx);
+            }
             set_mode(
                 if options.dark {
                     Mode::Dark

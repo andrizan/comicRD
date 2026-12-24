@@ -1,9 +1,11 @@
 //! A comic as a card: a cover in the grid, or a line in the list.
 
 use comicrd_ui::{
-    AppIcon, BadgeTone, CARD_RING, Cover, HoverCard, MenuItem, MenuState, PaletteExt as _,
-    Pressable, SoftBadge, SoftIconButton, SoftMenu, SoftProgressBar, TooltipExt as _, TypeStyle,
-    TypeStyled as _, lifted_surface, motion, shadow, tokens::radius,
+    AppIcon, BadgeTone, Cover, HoverCard, MenuItem, MenuState, PaletteExt as _, Pressable,
+    SoftBadge, SoftIconButton, SoftMenu, SoftProgressBar, Style, TooltipExt as _, TypeStyle,
+    TypeStyled as _, lifted_surface, motion, pick, shadow, style,
+    tokens::{radius, ring},
+    weight,
 };
 use gpui_kit::{base::TestSupportExt as _, prelude::*, *};
 
@@ -18,32 +20,39 @@ use crate::{
 /// Height of a card in the list.
 pub const ROW_HEIGHT: f32 = 147.;
 
-/// From the edge of a card in the grid to its cover, the ring included.
-const INSET: f32 = 10.;
-/// How much further in the text under the cover starts, so that it keeps clear
-/// of the card's round corners.
-const TEXT_INSET: f32 = 4.;
+/// From the edge of a card in the grid to its cover, the ring included. In
+/// Graphite the cover is the top of the card.
+fn inset() -> f32 {
+    pick(10., 0.)
+}
+
+/// From the edge of a card in the grid to the text under the cover, clear of
+/// the card's round corners.
+fn text_inset() -> f32 {
+    pick(14., 12.)
+}
+
 /// Under the cover: one line of title over the chapter count, and the room
 /// around them.
-const CAPTION_HEIGHT: f32 = 10. + 20. + 2. + 18. + 2. + INSET;
+const CAPTION_HEIGHT: f32 = 10. + 20. + 2. + 18. + 12.;
 const GRID_TITLE: TypeStyle = TypeStyle::new(14., 20., FontWeight::BOLD);
 
 /// Width of the cover in a card of the grid.
 fn cover_width(card: f32) -> f32 {
-    card - 2. * INSET
+    card - 2. * inset()
 }
 
 /// Height of a card in the grid.
 pub fn grid_card_height(width: f32) -> f32 {
-    INSET + cover_width(width) * 1.5 + CAPTION_HEIGHT
+    inset() + cover_width(width) * 1.5 + CAPTION_HEIGHT
 }
 
 /// Whether the title of a card in the grid is cut off.
 fn is_cut(title: &str, width: f32, window: &Window) -> bool {
     let mut style = window.text_style();
-    style.font_weight = GRID_TITLE.weight;
+    style.font_weight = weight(GRID_TITLE.weight);
     let run = style.to_run(title.len());
-    let room = px(cover_width(width) - 2. * TEXT_INSET);
+    let room = px(width - 2. * text_inset());
     window
         .text_system()
         .shape_text(
@@ -107,7 +116,7 @@ fn shield(id: &'static str, child: impl IntoElement) -> impl IntoElement {
         .child(child)
 }
 
-/// A round button on a cover: a dark disc, 32 pixels wide in a 44 pixel target.
+/// A button on a cover: a dark disc, 32 pixels wide in a 44 pixel target.
 fn cover_button(
     id: &'static str,
     icon: AppIcon,
@@ -122,14 +131,14 @@ fn cover_button(
         .items_center()
         .justify_center()
         .size(px(44.))
-        .rounded_full()
+        .rounded(radius::round(px(44.)))
         .child(
             div()
                 .flex()
                 .items_center()
                 .justify_center()
                 .size(px(32.))
-                .rounded_full()
+                .rounded(radius::round(px(32.)))
                 .bg(cx.palette().on_cover.scrim)
                 .child(icon.draw(px(16.), color)),
         )
@@ -217,24 +226,30 @@ impl RenderOnce for GridCard {
                 .child(SoftBadge::new(text.new_badge).tone(BadgeTone::Amber))
         });
 
+        // The surface leaves room for its ring all around. A cover that
+        // reaches the edge goes under the ring, which is drawn over it.
+        let padding = (px(inset()) - ring()).max(px(0.));
+        let reach = (ring() - px(inset())).max(px(0.));
+        // Its corners run along the ones of the card.
+        let corner = radius::card() - px(inset());
+        let picture = Cover::new().image(image).size_full();
         let cover = div()
             .relative()
             .flex_none()
+            .mt(-reach)
+            .mx(-reach)
             .h(px(cover_width(width) * 1.5))
-            // Its corners run along the ones of the card.
-            .child(
-                Cover::new()
-                    .image(image)
-                    .radius(radius::CARD - px(INSET))
-                    .size_full(),
-            )
+            .child(match style() {
+                Style::Soft => picture.radius(corner),
+                Style::Graphite => picture.top_radius(corner),
+            })
             .children(badge)
             .children(star)
             .children(more)
             .children(progress);
         let caption = div()
             .mt(px(10.))
-            .px(px(TEXT_INSET))
+            .px(px(text_inset()) - ring() - padding)
             .child(
                 div()
                     .truncate()
@@ -247,6 +262,7 @@ impl RenderOnce for GridCard {
                     .mt(px(2.))
                     .truncate()
                     .type_style(TypeStyle::SMALL)
+                    .figures()
                     .text_color(palette.muted_foreground)
                     .child(card.summary(text)),
             );
@@ -276,8 +292,8 @@ impl RenderOnce for GridCard {
             .on_click(move |_, _, cx| cx.go(Route::Comic(opened.clone())))
             .when_some(full_title, |this, title| this.soft_tooltip_below(title))
             .child(
-                lifted_surface(radius::CARD, lift, window, cx)
-                    .p(px(INSET) - CARD_RING)
+                lifted_surface(radius::card(), lift, window, cx)
+                    .p(padding)
                     .child(cover)
                     .child(caption),
             )
@@ -323,12 +339,12 @@ pub fn row_cover(path: &str, window: &Window, cx: &mut App) -> impl IntoElement 
         .flex_none()
         .w(px(80.))
         .h(px(120.))
-        .rounded(radius::CONTROL)
+        .rounded(radius::control())
         .shadow(shadow::control(cx.palette()))
         .child(
             Cover::new()
                 .image(image)
-                .radius(radius::CONTROL)
+                .radius(radius::control())
                 .size_full(),
         )
 }

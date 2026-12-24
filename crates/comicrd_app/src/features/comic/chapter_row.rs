@@ -2,7 +2,8 @@
 
 use comicrd_ui::{
     AppIcon, BadgeTone, MenuItem, MenuState, PaletteExt as _, SoftBadge, SoftButton,
-    SoftIconButton, SoftMenu, SoftProgressBar, TypeStyle, TypeStyled as _, tokens::radius,
+    SoftIconButton, SoftMenu, SoftProgressBar, Style, TypeStyle, TypeStyled as _, pick, style,
+    tokens::{radius, ring, size},
 };
 use gpui_kit::{base::TestSupportExt as _, prelude::*, *};
 use jiff::ZonedDateTime;
@@ -15,9 +16,19 @@ use crate::{
 };
 
 /// Height of a row with the gap under it.
-pub const HEIGHT: f32 = 72.;
+pub fn height() -> f32 {
+    pick(72., 44.)
+}
+
 /// The gap, which the list draws.
-pub const GAP: f32 = 4.;
+pub fn gap() -> f32 {
+    pick(4., 2.)
+}
+
+/// From this width on a Graphite row has room for the date and size, and for
+/// the bar of a chapter that is being read.
+const FACTS_FROM: f32 = 600.;
+const BAR_FROM: f32 = 700.;
 
 #[derive(IntoElement)]
 pub struct ChapterRow {
@@ -28,6 +39,8 @@ pub struct ChapterRow {
     pub current: bool,
     /// Ticked or not, in selection mode.
     pub selected: Option<bool>,
+    /// The room it has.
+    pub width: f32,
 }
 
 /// The number in the box: the place in the reading order.
@@ -41,7 +54,10 @@ fn number(chapter: &RawChapter) -> String {
 
 fn facts(chapter: &RawChapter, text: &Strings) -> String {
     let mut facts = Vec::new();
-    if let Ok(pages @ 1..) = usize::try_from(chapter.page_count) {
+    // A Graphite row is one line: the pages show once it is being read.
+    if let Ok(pages @ 1..) = usize::try_from(chapter.page_count)
+        && style() == Style::Soft
+    {
         facts.push((text.pages_count_template)(pages));
     }
     if chapter.date_modified > 0 {
@@ -66,6 +82,21 @@ fn place(chapter: &RawChapter) -> (usize, usize) {
 }
 
 impl ChapterRow {
+    /// The button of the chapter "Continue" opens.
+    fn resume(&self, text: &Strings) -> SoftButton {
+        let (store, path) = (self.store.clone(), self.chapter.source_path.clone());
+        SoftButton::new("resume", text.continue_reading)
+            .primary()
+            .on_press(move |_, cx| {
+                store.update(cx, |store, cx| store.open(path.clone(), cx));
+                cx.stop_propagation();
+            })
+    }
+
+    fn is_new(&self) -> bool {
+        format::local_day(self.chapter.date_modified) == Some(ZonedDateTime::now().date())
+    }
+
     fn status(&self, current: bool, text: &Strings, cx: &App) -> AnyElement {
         let palette = *cx.palette();
         let chapter = &self.chapter;
@@ -74,15 +105,6 @@ impl ChapterRow {
                 .type_style(TypeStyle::PILL.weight(weight))
                 .text_color(color)
                 .child(word)
-        };
-        let resume = || {
-            let (store, path) = (self.store.clone(), chapter.source_path.clone());
-            SoftButton::new("resume", text.continue_reading)
-                .primary()
-                .on_press(move |_, cx| {
-                    store.update(cx, |store, cx| store.open(path.clone(), cx));
-                    cx.stop_propagation();
-                })
         };
         if is_being_read(chapter) {
             let (page, total) = place(chapter);
@@ -114,7 +136,7 @@ impl ChapterRow {
                             ),
                         ),
                 )
-                .when(current, |this| this.child(resume()))
+                .when(current, |this| this.child(self.resume(text)))
                 .into_any_element();
         }
         if chapter.is_read {
@@ -128,14 +150,86 @@ impl ChapterRow {
         }
         if current {
             // Reading picks up here though nothing of it was read yet.
-            return resume().into_any_element();
+            return self.resume(text).into_any_element();
         }
-        if format::local_day(chapter.date_modified) == Some(ZonedDateTime::now().date()) {
+        if self.is_new() {
             return SoftBadge::new(text.new_badge)
                 .tone(BadgeTone::Amber)
                 .into_any_element();
         }
         word(palette.muted_foreground, FontWeight::SEMIBOLD, text.unread).into_any_element()
+    }
+
+    /// The same in one line, for a Graphite row. There a chapter that was not
+    /// read says so by its title, bold and in the accent.
+    fn line_status(&self, current: bool, text: &Strings, cx: &App) -> Div {
+        let palette = *cx.palette();
+        let status = div().flex().flex_none().items_center();
+        let resume = || self.resume(text).height(px(30.));
+        if is_being_read(&self.chapter) {
+            let (page, total) = place(&self.chapter);
+            let share = if total == 0 {
+                0.
+            } else {
+                page as f32 / total as f32
+            };
+            return status
+                .gap_3()
+                .when(self.width >= BAR_FROM, |this| {
+                    this.child(
+                        div().w(px(72.)).child(
+                            SoftProgressBar::new(share)
+                                .height(px(4.))
+                                .track_color(palette.background),
+                        ),
+                    )
+                })
+                .child(
+                    div()
+                        .type_style(TypeStyle::new(12., 18., FontWeight::MEDIUM))
+                        .figures()
+                        .text_color(palette.secondary_foreground)
+                        .child(format!("{page}/{total}")),
+                )
+                .when(current, |this| this.child(resume()));
+        }
+        if self.chapter.is_read {
+            return status
+                .gap(px(6.))
+                .child(AppIcon::Check.draw(px(14.), palette.success))
+                .child(
+                    div()
+                        .type_style(TypeStyle::new(12., 18., FontWeight::BOLD))
+                        .text_color(palette.success)
+                        .child(text.finished),
+                );
+        }
+        if current {
+            return status.child(resume());
+        }
+        status.when(self.is_new(), |this| {
+            this.child(SoftBadge::new(text.new_badge).tone(BadgeTone::Amber))
+        })
+    }
+
+    /// The tick at the start of a Graphite row, in selection mode.
+    fn tick(selected: bool, cx: &App) -> Div {
+        let palette = *cx.palette();
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(20.))
+            .rounded(radius::tile())
+            .map(|this| {
+                if selected {
+                    this.bg(palette.primary)
+                        .child(AppIcon::Check.draw(px(14.), palette.primary_foreground))
+                } else {
+                    this.border_1().border_color(palette.border)
+                }
+            })
     }
 
     /// The box at the start of a row: its number, or its tick.
@@ -147,7 +241,7 @@ impl ChapterRow {
             .items_center()
             .justify_center()
             .size(px(44.))
-            .rounded(px(14.));
+            .rounded(radius::tile());
         if let Some(selected) = self.selected {
             return if selected {
                 tile.bg(palette.primary)
@@ -169,6 +263,95 @@ impl ChapterRow {
             .type_style(TypeStyle::new(size, size * 1.26, FontWeight::EXTRA_BOLD))
             .text_color(ink)
             .child(number)
+    }
+}
+
+impl ChapterRow {
+    /// What a Soft row holds before its buttons.
+    fn draw_card(&self, current: bool, facts: String, text: &Strings, cx: &App) -> Vec<AnyElement> {
+        let palette = *cx.palette();
+        let title = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .truncate()
+                    .type_style(TypeStyle::new(15., 22., FontWeight::BOLD))
+                    .text_color(palette.foreground)
+                    .child(self.chapter.title.clone()),
+            )
+            .when(!facts.is_empty(), |this| {
+                this.child(
+                    div()
+                        .truncate()
+                        .type_style(TypeStyle::SMALL)
+                        .text_color(palette.muted_foreground)
+                        .child(facts),
+                )
+            });
+        let status = div().flex_none().child(self.status(current, text, cx));
+        vec![
+            self.mark(current, cx).into_any_element(),
+            title.into_any_element(),
+            status.into_any_element(),
+        ]
+    }
+
+    /// The same for a Graphite row, in one line.
+    fn draw_line(&self, current: bool, facts: String, text: &Strings, cx: &App) -> Vec<AnyElement> {
+        let palette = *cx.palette();
+        let (ink, weight) = if self.chapter.is_read {
+            (palette.muted_foreground, FontWeight::SEMIBOLD)
+        } else {
+            (palette.secondary_foreground, FontWeight::BOLD)
+        };
+        let title = div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .type_style(TypeStyle::new(14., 20., weight))
+            .text_color(ink)
+            .child(self.chapter.title.clone());
+        let mut content = Vec::with_capacity(5);
+        if current {
+            // Over the border, along the edge.
+            let edge = div()
+                .absolute()
+                .left(-ring())
+                .top(-ring())
+                .bottom(-ring())
+                .w(px(2.))
+                .rounded_l(radius::tile())
+                .bg(palette.primary);
+            content.push(edge.into_any_element());
+        }
+        content.extend(
+            self.selected
+                .map(|selected| Self::tick(selected, cx).into_any_element()),
+        );
+        content.push(title.into_any_element());
+        content.push(self.line_status(current, text, cx).into_any_element());
+        if self.width >= FACTS_FROM {
+            let facts = div()
+                .flex()
+                .flex_none()
+                .justify_end()
+                // Tighter where the title needs the room.
+                .w(px(if self.width >= BAR_FROM { 188. } else { 152. }))
+                .whitespace_nowrap()
+                .type_style(TypeStyle::new(12., 18., FontWeight::MEDIUM))
+                .figures()
+                .text_color(if current {
+                    palette.foreground
+                } else {
+                    palette.muted_foreground
+                })
+                .child(facts);
+            content.push(facts.into_any_element());
+        }
+        content
     }
 }
 
@@ -219,9 +402,11 @@ impl RenderOnce for ChapterRow {
         let (text, palette) = (cx.strings(), *cx.palette());
         let selecting = self.selected.is_some();
         let current = self.current && !selecting;
-        let status = self.status(current, text, cx);
-        let mark = self.mark(current, cx);
         let facts = facts(&self.chapter, text);
+        let content = match style() {
+            Style::Soft => self.draw_card(current, facts, text, cx),
+            Style::Graphite => self.draw_line(current, facts, text, cx),
+        };
         let Self {
             store,
             chapter,
@@ -256,12 +441,19 @@ impl RenderOnce for ChapterRow {
         let fill = if current {
             palette.secondary
         } else {
-            transparent_black()
+            pick(transparent_black(), palette.card)
         };
         let hover = if current {
             palette.secondary
         } else {
             palette.muted
+        };
+        let button = |id: &'static str, icon: AppIcon, label: &'static str| {
+            SoftIconButton::new(id, icon, label)
+                .ghost()
+                .round()
+                .size(pick(size::control(), size::CONTROL_SMALL))
+                .icon_size(pick(size::ICON, size::ICON_SMALL))
         };
         div()
             .id(id)
@@ -269,14 +461,15 @@ impl RenderOnce for ChapterRow {
             .track_focus(&focus.tab_stop(true))
             .role(Role::Button)
             .aria_label(chapter.title.clone())
-            .h(px(HEIGHT - GAP))
-            .pl_3()
-            .pr_2()
+            .relative()
+            .h(px(height() - gap()))
+            .pl(pick(px(12.), px(13.)))
+            .pr(pick(px(8.), px(5.)))
             .flex()
             .items_center()
-            .gap_4()
-            .rounded(radius::MEDIUM)
-            .border(px(1.5))
+            .gap(pick(px(16.), px(14.)))
+            .rounded(pick(radius::medium(), radius::tile()))
+            .border(ring())
             .border_color(if focused {
                 palette.primary
             } else {
@@ -292,31 +485,7 @@ impl RenderOnce for ChapterRow {
                     menu.update(cx, |menu, cx| menu.open(window, cx));
                 })
             })
-            .child(mark)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .truncate()
-                            .type_style(TypeStyle::new(15., 22., FontWeight::BOLD))
-                            .text_color(palette.foreground)
-                            .child(chapter.title.clone()),
-                    )
-                    .when(!facts.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .truncate()
-                                .type_style(TypeStyle::SMALL)
-                                .text_color(palette.muted_foreground)
-                                .child(facts),
-                        )
-                    }),
-            )
-            .child(div().flex_none().child(status))
+            .children(content)
             .when(!selecting, |this| {
                 this.child(
                     div()
@@ -325,9 +494,7 @@ impl RenderOnce for ChapterRow {
                         .flex_none()
                         .on_click(|_, _, cx| cx.stop_propagation())
                         .child(
-                            SoftIconButton::new("bookmark", AppIcon::Bookmark, label)
-                                .ghost()
-                                .round()
+                            button("bookmark", AppIcon::Bookmark, label)
                                 .color(color)
                                 .toggled(bookmarked)
                                 .on_press(toggle_bookmark),
@@ -335,9 +502,7 @@ impl RenderOnce for ChapterRow {
                         .child(
                             SoftMenu::new(
                                 "chapter-menu",
-                                SoftIconButton::new("more", AppIcon::More, text.chapter_actions)
-                                    .ghost()
-                                    .round(),
+                                button("more", AppIcon::More, text.chapter_actions),
                             )
                             .state(&menu)
                             .anchor(Anchor::TopRight)

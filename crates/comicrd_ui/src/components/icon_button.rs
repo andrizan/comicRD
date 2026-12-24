@@ -18,7 +18,7 @@ enum Look {
     Ghost,
 }
 
-/// A 44 px square icon button. Its tooltip is also its spoken name.
+/// A square icon button. Its tooltip is also its spoken name.
 #[derive(IntoElement)]
 pub struct SoftIconButton {
     base: Pressable,
@@ -38,7 +38,7 @@ impl SoftIconButton {
             base: Pressable::new(id).label(tooltip.clone()).tooltip(tooltip),
             icon,
             look: Look::default(),
-            side: size::CONTROL,
+            side: size::control(),
             icon_size: size::ICON,
             round: false,
             color: None,
@@ -75,7 +75,7 @@ impl SoftIconButton {
         self
     }
 
-    /// A circle instead of a square.
+    /// A circle instead of a square, in a style that has circles.
     pub fn round(mut self) -> Self {
         self.round = true;
         self
@@ -126,9 +126,9 @@ impl RenderOnce for SoftIconButton {
             .flex_none()
             .size(self.side)
             .rounded(if self.round {
-                self.side / 2.
+                radius::round(self.side)
             } else {
-                radius::CONTROL
+                radius::control()
             })
             .bg(fill)
             .when(self.look == Look::Outline, |this| {

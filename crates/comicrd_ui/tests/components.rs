@@ -6,8 +6,8 @@ use std::time::Duration;
 use comicrd_ui::{
     AppIcon, BackToTopButton, Confirm, HoverCard, MenuItem, MenuState, Mode, PageHeading,
     PaletteExt as _, SearchField, SectionHeading, Segment, SoftButton, SoftChip, SoftIconButton,
-    SoftMenu, SoftProgressBar, SoftSegmented, SoftSlider, SoftSortMenu, SoftSwitch,
-    TypeStyled as _, open_confirm, palette, set_mode,
+    SoftMenu, SoftProgressBar, SoftSegmented, SoftSlider, SoftSortMenu, SoftSwitch, Style,
+    TypeStyled as _, open_confirm, palette, set_mode, set_style,
 };
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
@@ -684,11 +684,18 @@ fn a_confirmation_runs_only_when_confirmed(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_mode_switches_our_palette_and_the_kits_theme_together(cx: &mut TestAppContext) {
+fn mode_and_style_switch_our_palette_and_the_kits_theme_together(cx: &mut TestAppContext) {
     let (_, _) = open(cx, |_, _, _| div());
     cx.update(|cx| {
-        for (mode, expected) in [(Mode::Dark, &palette::DARK), (Mode::Light, &palette::LIGHT)] {
+        for (style, mode, expected) in [
+            (Style::Soft, Mode::Dark, &palette::DARK),
+            (Style::Soft, Mode::Light, &palette::LIGHT),
+            (Style::Graphite, Mode::Light, &palette::GRAPHITE_LIGHT),
+            (Style::Graphite, Mode::Dark, &palette::GRAPHITE_DARK),
+        ] {
             set_mode(mode, cx);
+            // Changing the style leaves the mode as it is.
+            set_style(style, cx);
             assert_eq!(comicrd_ui::mode(cx), mode);
             assert_eq!(cx.palette(), expected);
             let theme = cx.theme();
@@ -712,16 +719,47 @@ fn the_mode_switches_our_palette_and_the_kits_theme_together(cx: &mut TestAppCon
                 theme.mono_font_family,
                 comicrd_ui::typography::MONO_FONT_FAMILY
             );
-            assert_eq!(theme.radius, px(10.));
+            let radius = if style == Style::Soft { 10. } else { 6. };
+            assert_eq!(theme.radius, px(radius));
         }
     });
+}
+
+#[gpui_kit::test]
+fn a_window_that_is_open_takes_the_other_style(cx: &mut TestAppContext) {
+    let (window, _) = open(cx, |_, _, _| {
+        div()
+            .child(SoftButton::new("button", "Label"))
+            .child(SoftButton::new("large", "Label").large())
+            .child(SoftIconButton::new("icon", AppIcon::Star, "Star").round())
+            .child(SoftSwitch::new("switch", "Switch", true))
+            .child(PageHeading::new("Library"))
+    });
+    for (style, control, large) in [
+        (Style::Soft, 44., 52.),
+        (Style::Graphite, 40., 44.),
+        (Style::Soft, 44., 52.),
+    ] {
+        cx.update(|cx| set_style(style, cx));
+        step(cx, window, |window, _| {
+            for (id, height) in [
+                ("button", control),
+                ("large", large),
+                ("icon", control),
+                ("switch", control),
+            ] {
+                let found = window.find(id).bounds().size.height;
+                assert_eq!(found, px(height), "{id} in {style:?}");
+            }
+        });
+    }
 }
 
 #[gpui_kit::test]
 fn every_icon_is_in_the_asset_source(_: &mut TestAppContext) {
     use gpui_kit::{AssetSource as _, component::IconNamed as _};
 
-    assert_eq!(AppIcon::ALL.len(), 45);
+    assert_eq!(AppIcon::ALL.len(), 50);
     for icon in AppIcon::ALL {
         let svg = comicrd_ui::Assets.load(&icon.path());
         assert!(matches!(svg, Ok(Some(_))), "{icon:?}");

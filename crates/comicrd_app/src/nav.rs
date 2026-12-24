@@ -30,11 +30,11 @@ impl Navigator {
         &self.route
     }
 
+    /// Also tells about a route that is on screen already: who shows it knows
+    /// whether there is anything to do.
     fn go(&mut self, route: Route, cx: &mut Context<Self>) {
-        if self.route != route {
-            self.route = route;
-            cx.notify();
-        }
+        self.route = route;
+        cx.notify();
     }
 }
 

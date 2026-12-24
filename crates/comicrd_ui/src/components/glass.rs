@@ -1,7 +1,7 @@
 //! Dark bars and panels that float over the canvas.
 //!
-//! They look the same in both modes, because what is under them does: every
-//! colour here comes from [`crate::READER`].
+//! They look the same in light and dark, because what is under them does:
+//! every colour here comes from [`crate::reader_palette`].
 
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::prelude::*;
@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use super::Pressable;
 use crate::{
-    AppIcon, READER, TypeStyle, TypeStyled as _, shadow,
+    AppIcon, Style, TypeStyle, TypeStyled as _, pick, reader_palette, shadow, style,
     tokens::{radius, size, space},
 };
 
@@ -30,12 +30,12 @@ pub struct GlassPanel {
 }
 
 impl GlassPanel {
-    /// A bar of controls: a pill as long as it is 52 px high or less.
+    /// A bar of controls: with round ends as long as it is 52 px high or less.
     pub fn pill() -> Self {
         Self {
             style: StyleRefinement::default(),
-            fill: READER.glass,
-            radius: px(26.),
+            fill: reader_palette().glass,
+            radius: pick(px(26.), radius::card()),
             shadow: shadow::glass(),
             children: Vec::new(),
         }
@@ -44,8 +44,8 @@ impl GlassPanel {
     /// A panel of settings: more opaque, rounder and higher up.
     pub fn elevated() -> Self {
         Self {
-            fill: READER.panel,
-            radius: radius::LARGE,
+            fill: reader_palette().panel,
+            radius: radius::large(),
             shadow: shadow::glass_panel(),
             ..Self::pill()
         }
@@ -74,23 +74,26 @@ impl RenderOnce for GlassPanel {
         div()
             .bg(self.fill)
             .rounded(self.radius)
-            .border_1()
-            .border_color(READER.line)
+            .when(style() == Style::Soft, |this| {
+                this.border_1().border_color(reader_palette().line)
+            })
             .shadow(self.shadow)
-            .text_color(READER.text)
+            .text_color(reader_palette().text)
             .refine_style(&self.style)
             .children(self.children)
     }
 }
 
-/// A 44 px round icon button on glass.
+/// An icon button on glass, round where the style has circles.
 #[derive(IntoElement)]
 pub struct GlassIconButton {
     base: Pressable,
     icon: AppIcon,
     icon_size: Pixels,
+    side: Pixels,
     filled: bool,
     active: bool,
+    marked: Marked,
     disabled: bool,
 }
 
@@ -102,10 +105,25 @@ impl GlassIconButton {
             base: Pressable::new(id).label(tooltip.clone()).tooltip(tooltip),
             icon,
             icon_size: size::ICON,
+            side: size::control(),
             filled: false,
             active: false,
+            marked: Marked::default(),
             disabled: false,
         }
+    }
+
+    /// A smaller button with a smaller icon, for a tight bar.
+    pub fn small(mut self) -> Self {
+        self.side = size::CONTROL_SMALL;
+        self.icon_size = size::ICON_SMALL;
+        self
+    }
+
+    /// How much of what the button stands for is on.
+    pub fn marked(mut self, marked: Marked) -> Self {
+        self.marked = marked;
+        self
     }
 
     pub fn icon_size(mut self, icon_size: Pixels) -> Self {
@@ -139,31 +157,49 @@ impl GlassIconButton {
 
 impl RenderOnce for GlassIconButton {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let palette = reader_palette();
+        let all = self.marked == Marked::All;
         let (fill, hover) = match (self.active, self.filled) {
-            (true, _) => (READER.accent_soft, READER.accent_soft),
-            (false, true) => (READER.fill, READER.fill_hover),
-            (false, false) => (transparent_black(), READER.fill),
+            _ if all => (palette.amber, palette.amber),
+            (true, _) => (palette.accent_soft, palette.accent_soft),
+            (false, true) => (palette.fill, palette.fill_hover),
+            (false, false) => (transparent_black(), palette.fill),
         };
-        let ink = if self.active {
-            READER.accent_ink
+        let ink = if all {
+            palette.amber_ink
+        } else if self.active {
+            palette.accent_ink
         } else if self.disabled {
-            READER.text.opacity(0.35)
+            palette.icon.opacity(0.35)
         } else {
-            READER.text
+            palette.icon
         };
         self.base
             .disabled(self.disabled)
-            .ring_color(READER.accent)
+            .ring_color(palette.accent)
             .flex_none()
-            .size(size::CONTROL)
-            .rounded(radius::PILL)
+            .size(self.side)
+            .rounded(radius::pill())
             .bg(fill)
             .hover(|this| this.bg(hover))
             .child(self.icon.draw(self.icon_size, ink))
+            .when(self.marked == Marked::Some, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top(px(5.))
+                        .right(px(5.))
+                        .size(px(12.))
+                        .rounded_full()
+                        .bg(palette.amber)
+                        .border_2()
+                        .border_color(palette.glass),
+                )
+            })
     }
 }
 
-/// How much of what a [`GlassButton`] stands for is on.
+/// How much of what a button on glass stands for is on.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Marked {
     #[default]
@@ -223,11 +259,23 @@ impl GlassButton {
 impl RenderOnce for GlassButton {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let (fill, hover, ink) = if self.marked == Marked::All {
-            (READER.amber, READER.amber, READER.amber_ink)
+            (
+                reader_palette().amber,
+                reader_palette().amber,
+                reader_palette().amber_ink,
+            )
         } else if self.active {
-            (READER.accent_soft, READER.accent_soft, READER.accent_ink)
+            (
+                reader_palette().accent_soft,
+                reader_palette().accent_soft,
+                reader_palette().accent_ink,
+            )
         } else {
-            (transparent_black(), READER.fill, READER.text)
+            (
+                transparent_black(),
+                reader_palette().fill,
+                reader_palette().text,
+            )
         };
         let dot = (self.marked == Marked::Some).then(|| {
             div()
@@ -235,25 +283,25 @@ impl RenderOnce for GlassButton {
                 .top(px(-3.))
                 .right(px(-4.))
                 .size(px(9.))
-                .rounded(radius::PILL)
-                .bg(READER.amber)
+                .rounded(radius::pill())
+                .bg(reader_palette().amber)
                 .border_2()
-                .border_color(READER.glass)
+                .border_color(reader_palette().glass)
         });
         self.base
             .label(self.label.clone())
             .toggled(self.active)
             .when(!self.show_label, |this| this.tooltip(self.label.clone()))
-            .ring_color(READER.accent)
+            .ring_color(reader_palette().accent)
             .flex()
             .flex_none()
             .items_center()
             .gap(space::SM)
-            .h(size::CONTROL)
+            .h(size::control())
             // Two pixels more than the padding in the design, which counts
             // the invisible border its focus ring is drawn on.
             .px(if self.show_label { size::ICON } else { px(15.) })
-            .rounded(radius::MEDIUM)
+            .rounded(radius::medium())
             .bg(fill)
             .hover(|this| this.bg(hover))
             .type_style(TypeStyle::LABEL_STRONG)
