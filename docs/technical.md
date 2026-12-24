@@ -582,8 +582,10 @@ built or from the cache).
 
 **To release**, set the version in `crates/comicrd_app/Cargo.toml`, commit, and tag
 that commit `v<version>`. A tag that says something else is refused before
-anything is built. git-cliff writes the notes. A version with a suffix
-(`3.0.0-beta.1`) becomes a pre-release and stays out of the AUR. The release does
+anything is built. git-cliff lists the changes, for a stable version since the last
+stable one; an introduction in `.github/release-notes/v<version>.md`, if there is
+one, goes above them. A version with a suffix (`3.0.0-beta.1`) becomes a
+pre-release and stays out of the AUR. The release does
 not wait for macOS; its bundle is added when it is ready. Afterwards set the version
 to one that ends in `-dev` again: a build of any other takes over the data of the
 installed app.

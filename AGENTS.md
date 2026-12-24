@@ -4,7 +4,7 @@ ComicRD is a desktop comic reader written in Rust on GPUI Kit with the GPUI Fast
 
 Run shell commands directly (no wrapper). Examples: `cargo test`, `git status --short`.
 
-Everything is in English: technical documents, assets, and sample content shown in the app (titles, folder names). The exception is `docs/gpui/` (`architecture.md`, `tasks.md`, `benchmark.md`), the plan of the rewrite: it is in Indonesian and is removed once the rewrite is done. What has to last belongs in `docs/technical.md`.
+Everything is in English: technical documents, assets, and sample content shown in the app (titles, folder names).
 
 "2.x" below means the released versions up to 2.11, the Flutter app, which lives on the branch `flutter`. Do not touch that branch from here. Compatibility with 2.x covers its database, its settings, its backups and its Windows installation, nothing else.
 
@@ -137,7 +137,7 @@ Core integration tests, in `crates/comicrd_core/tests/`, are split by concern: `
 - The notification offers the update and "Ignore", which is stored (`ignored_release`): that version is not announced again, the next one is, and looking by hand finds both. Pressing the notification itself leads to the update in the settings, not to the top of the page.
 - Installing closes the app through the window's normal close path, never `exit()`, so progress is saved; the installer reopens the app through the `/RELAUNCH=1` entry in `packaging/windows/comicrd.iss`. Keep the two in step. The script needs Inno Setup 7.1.1 or later.
 - The installer keeps the `AppId` of 2.x and deletes the files 2.x installed, by name.
-- The version is the one in `crates/comicrd_app/Cargo.toml`. Set it, commit, and tag that commit `v<version>`; `rust-app.yml` refuses a tag that says something else, and one with a suffix (`v3.0.0-beta.1`) becomes a pre-release that stays out of the AUR. Then set it back to `<next version>-dev`.
+- The version is the one in `crates/comicrd_app/Cargo.toml`. Set it, commit, and tag that commit `v<version>`; `rust-app.yml` refuses a tag that says something else, and one with a suffix (`v3.0.0-beta.1`) becomes a pre-release that stays out of the AUR. What users have to know before updating goes into `.github/release-notes/v<version>.md`, which ends up above the list of changes. Then set it back to `<next version>-dev`.
 - The version also picks the data folder (`platform/paths.rs`): one that ends in `-dev` keeps its own, every other takes over the folder of 2.x and changes its database for good. Start such a build with `--data-dir` when trying things out.
 
 ## Website
