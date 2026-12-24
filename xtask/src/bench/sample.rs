@@ -1,8 +1,9 @@
 //! What a running process costs, read from outside it.
 //!
-//! Linux only: memory from `smaps_rollup`, GPU buffers from the DRM `fdinfo`
-//! entries and CPU time from `stat`. Elsewhere nothing is sampled and the
-//! memory and CPU budgets are reported as not measured.
+//! On Linux: memory from `smaps_rollup`, GPU buffers from the DRM `fdinfo`
+//! entries and CPU time from `stat`. On Windows the same from the system's
+//! process and performance counters (`windows.rs`). Elsewhere nothing is sampled
+//! and the memory and CPU budgets are reported as not measured.
 
 // The readings are parsed by plain functions that the tests cover everywhere.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -16,7 +17,7 @@ pub struct Sample {
     pub rss_kb: u64,
     /// Memory the process allocated itself (heap, stacks, anonymous maps).
     pub anon_kb: u64,
-    /// GPU buffers of every DRM client the process holds.
+    /// GPU buffers, in video memory and in system memory.
     pub gpu_kb: u64,
     /// CPU time used so far, user plus system.
     pub cpu_ms: u64,
@@ -51,7 +52,10 @@ pub fn take(pid: u32) -> Option<Sample> {
     })
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub use super::windows::{drop_cache, take};
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn take(_pid: u32) -> Option<Sample> {
     None
 }
@@ -158,7 +162,7 @@ pub fn drop_cache(files: &[std::path::PathBuf]) -> bool {
     true
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn drop_cache(_files: &[std::path::PathBuf]) -> bool {
     false
 }

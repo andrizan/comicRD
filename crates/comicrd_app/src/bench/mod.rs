@@ -107,7 +107,7 @@ pub fn run(bench: Bench, session: Entity<ReaderSession>, window: &mut Window, cx
                         .into_iter()
                         .map(|event| frame_json(event, epoch)),
                 );
-                cx.background_executor().timer(TICK).await;
+                process::pause(cx.background_executor(), TICK).await;
             }
             eprintln!("BENCH scroll_end");
             cx.background_executor().timer(Duration::from_secs(1)).await;

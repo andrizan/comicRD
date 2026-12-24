@@ -159,6 +159,12 @@ fn open_window(options: Options, core: &ComicRdCore, cx: &mut App) {
             ..Default::default()
         }),
         app_id: Some(APP_ID.into()),
+        // GPUI draws a window that is not the active one at 30 fps. Fine for
+        // reading, but a measurement must not depend on where the focus is.
+        #[cfg(feature = "bench")]
+        inactive_frame_interval: WindowOptions::default()
+            .inactive_frame_interval
+            .filter(|_| options.bench.is_none()),
         ..Default::default()
     };
     gpui_kit::open_window(window, cx, move |window, cx| {

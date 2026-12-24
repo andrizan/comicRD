@@ -1203,6 +1203,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "ureq",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -9220,6 +9221,7 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "serde_json",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

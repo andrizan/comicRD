@@ -8,6 +8,8 @@
 mod budgets;
 mod report;
 mod sample;
+#[cfg(windows)]
+mod windows;
 
 use std::{
     cmp::Ordering,
