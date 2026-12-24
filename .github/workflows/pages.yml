@@ -10,8 +10,8 @@ on:
     paths:
       - "site/**"
       - "docs/screenshots/**"
-      - "app_flutter/assets/icon/comicrd_icon.svg"
-      - "app_flutter/assets/fonts/**"
+      - "packaging/icon.svg"
+      - "crates/comicrd_ui/assets/fonts/**"
       - ".github/workflows/pages.yml"
 
 permissions:

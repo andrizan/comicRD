@@ -1,5 +1,5 @@
 /* ComicRD landing page. Colors and type follow the app's tokens
-   (app_flutter/lib/utils/forui_theme.dart). */
+   (crates/comicrd_ui/src/palette.rs). */
 
 @font-face { font-family: "Plus Jakarta Sans"; font-weight: 400; font-display: swap; src: url("fonts/PlusJakartaSans-Regular.ttf") format("truetype"); }
 @font-face { font-family: "Plus Jakarta Sans"; font-weight: 600; font-display: swap; src: url("fonts/PlusJakartaSans-SemiBold.ttf") format("truetype"); }

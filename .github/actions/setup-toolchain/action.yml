@@ -1,53 +1,19 @@
 name: Setup toolchain
 description: >-
-  Flutter and Rust toolchains with their caches, plus the native build
-  dependencies of the current runner OS. Shared by every job so the lists
-  live in one place.
+  The Rust toolchain with its cache, plus the native build dependencies of
+  the current runner OS. Shared by every job so the lists live in one place.
 
 inputs:
-  flutter-version:
-    description: Flutter SDK version to install (ignored when flutter is "false").
-    required: false
-    default: ""
-  flutter:
-    description: Install Flutter and fetch app_flutter dependencies.
-    required: false
-    default: "true"
-  desktop:
-    description: >-
-      Also install what Flutter on Linux builds against (GTK, X11, Xi,
-      CMake, Ninja): the desktop bundle, and `flutter test`, whose native
-      build hooks (window_manager's nativeapi) compile against GTK. Only
-      the Rust-only CodeQL job leaves it out.
-    required: false
-    default: "false"
   rust-cache:
     description: >-
-      Restore (and on master save) the Rust build cache. The release build
-      jobs only run on tags, which never save, so they would always miss.
+      Restore (and on master save) the Rust build cache. The app's own jobs
+      leave it out: setup-rust-app keeps a cache of its own.
     required: false
     default: "true"
 
 runs:
   using: composite
   steps:
-    # flutter-action unpacks the SDK with `unzip`, which the Windows runner
-    # image stopped shipping (exit 127 in the v2.11.0 build).
-    - name: Install unzip (Windows)
-      if: runner.os == 'Windows' && inputs.flutter == 'true'
-      shell: bash
-      run: command -v unzip >/dev/null || choco install unzip -y --no-progress
-
-    # Only Linux jobs run on master, so only a Linux SDK cache is ever saved
-    # where later runs can read it. Windows and macOS jobs run on tags alone:
-    # their restore always missed and the save cost a minute on Windows.
-    - name: Setup Flutter
-      if: inputs.flutter == 'true'
-      uses: subosito/flutter-action@v2
-      with:
-        flutter-version: ${{ inputs.flutter-version }}
-        cache: ${{ runner.os == 'Linux' }}
-
     - name: Setup Rust
       uses: dtolnay/rust-toolchain@stable
 
@@ -59,22 +25,17 @@ runs:
       with:
         save-if: ${{ github.ref == 'refs/heads/master' }}
 
-    # dav1d (AVIF decode) is the only native library the Rust workspace links
-    # against; GTK and X11 are for the Flutter desktop embedder alone.
+    # dav1d (AVIF decode) is the only native library the core links against;
+    # setup-rust-app adds what the app itself needs.
     - name: Install Linux build dependencies
       if: runner.os == 'Linux'
       shell: bash
-      env:
-        DESKTOP: ${{ inputs.desktop }}
+      # Retry fetches: a mirror hiccup once failed both Linux jobs of a release
+      # with apt's exit code 100 while every other run passed.
       run: |
-        packages=(build-essential clang curl file git libdav1d-dev pkg-config unzip xz-utils)
-        if [[ "$DESKTOP" == "true" ]]; then
-          packages+=(cmake libgtk-3-dev libx11-dev libxi-dev ninja-build)
-        fi
-        # Retry fetches: a mirror hiccup once failed both Linux jobs of a
-        # release with apt's exit code 100 while every other run passed.
         sudo apt-get -o Acquire::Retries=3 update
-        sudo apt-get -o Acquire::Retries=3 install -y "${packages[@]}"
+        sudo apt-get -o Acquire::Retries=3 install -y \
+          build-essential clang curl file git libdav1d-dev pkg-config unzip xz-utils
 
     - name: Install macOS build dependencies
       if: runner.os == 'macOS'
@@ -82,9 +43,3 @@ runs:
       run: |
         brew install dav1d pkg-config
         echo "PKG_CONFIG_PATH=$(brew --prefix dav1d)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig" >> "$GITHUB_ENV"
-
-    - name: Fetch Flutter dependencies
-      if: inputs.flutter == 'true'
-      shell: bash
-      working-directory: app_flutter
-      run: flutter pub get

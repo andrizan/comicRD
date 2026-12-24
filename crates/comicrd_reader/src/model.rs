@@ -83,10 +83,9 @@ pub struct ViewSpec {
     /// Draw every page at the portrait width.
     pub force_portrait: bool,
     /// Logical pixels left free above the first page, for a bar that floats
-    /// over the pages. The Flutter reader used 78.
+    /// over the pages.
     pub pad_top: f32,
-    /// Logical pixels left free below the last page. The Flutter reader used
-    /// 80 plus the page gap.
+    /// Logical pixels left free below the last page.
     pub pad_bottom: f32,
 }
 

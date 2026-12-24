@@ -1,8 +1,8 @@
 //! The limits a change has to stay within.
 //!
-//! They are the table in `docs/gpui/architecture.md`, section 1, measured on
-//! the reference PC described in `docs/gpui/benchmark.md`. Loosening one is a
-//! decision to record there, not a way to get a run to pass.
+//! What they were measured on, and the results, are in `docs/technical.md`,
+//! "Benchmarks". Loosening one is a decision to record there, not a way to get
+//! a run to pass.
 //!
 //! Measure on a machine that is idle and has cooled down. Right after long
 //! builds the same binary dropped more frames and used a few percent more CPU;

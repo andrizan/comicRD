@@ -80,6 +80,8 @@ jobs:
       os: windows-latest
       package: ${{ github.event_name != 'pull_request' }}
 
+  # Apple Silicon only: that is what this runner is, and nothing is built for
+  # Intel Macs.
   macos:
     name: macOS
     needs: version

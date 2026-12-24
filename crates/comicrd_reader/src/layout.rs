@@ -141,7 +141,7 @@ impl ChapterLayout {
     /// The page being read when the chapter's row `y` is under the reading
     /// point: the first page whose picture ends at or below it, else the last
     /// page. A point in the gap below a page therefore belongs to the next
-    /// one, as in the Flutter reader (`tileForOffset`).
+    /// one.
     #[must_use]
     pub fn page_at(&self, y: i64) -> usize {
         self.bottoms

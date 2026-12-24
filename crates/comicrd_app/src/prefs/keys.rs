@@ -81,8 +81,8 @@ impl PrefKey {
         Self::ALL.into_iter().find(|key| key.name() == name)
     }
 
-    /// The setting as stored: a JSON value, in the exact form the Flutter app
-    /// writes it.
+    /// The setting as stored: a JSON value, in the exact form 2.x writes
+    /// it.
     pub fn encode(self, prefs: &Prefs) -> String {
         match self {
             Self::Appearance => text(match prefs.appearance {
@@ -305,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn values_are_written_the_way_the_flutter_app_writes_them() {
+    fn values_are_written_the_way_2_x_writes_them() {
         let prefs = changed();
         for (key, stored) in [
             (PrefKey::Appearance, r#""dark""#),

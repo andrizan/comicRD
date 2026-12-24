@@ -1,5 +1,5 @@
-//! The reader's rules, each as the Flutter reader's tests describe them:
-//! chaining chapters, what is written when, and a whole reading session.
+//! The reader's rules: chaining chapters, what is written when, and a whole
+//! reading session.
 
 mod support;
 

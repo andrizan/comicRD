@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-/// The folder's name until the app takes over from the Flutter one (task T7.1
-/// in docs/gpui/tasks.md): its own, so trying it never touches real data.
+/// The folder's name until the app takes over the data of 2.x: its own, so
+/// trying it never touches real data.
 const FOLDER: &str = "comicrd-gpui-prototype";
 
 /// The folder of the database, covers and logs.

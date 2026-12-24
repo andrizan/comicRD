@@ -3,7 +3,7 @@
 //! Layout of the chained chapters, where reading is, which pictures to keep
 //! and what progress to write. Nothing here draws, reads a file or depends on
 //! another crate: the app feeds it events and carries out what it answers.
-//! See `docs/gpui/architecture.md`, section 7.
+//! See `docs/technical.md`, "Reader".
 //!
 //! # How the app drives it
 //!

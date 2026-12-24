@@ -1,5 +1,5 @@
 //! The user's settings: typed here, stored as JSON values under the keys the
-//! app has always used, so a database from the Flutter app keeps its settings.
+//! app has always used, so a database from 2.x keeps its settings.
 
 mod keys;
 mod store;

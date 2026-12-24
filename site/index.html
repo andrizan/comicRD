@@ -193,7 +193,7 @@
         </article>
         <article class="platform">
           <div class="platform-head"><h3>macOS</h3><span class="tag tag-warn" data-i18n="download.mac.tag">Untested</span></div>
-          <p data-i18n="download.mac.note">Builds are published, but nobody has run them on a real Mac yet. Reports welcome.</p>
+          <p data-i18n="download.mac.note">For Apple Silicon only. Nobody has run it on a real Mac yet, so reports are welcome.</p>
           <code data-asset-name="macos">…-macos.zip</code>
           <a class="btn btn-primary" href="https://github.com/andrizan/comicRD/releases/latest" data-asset="macos"><span data-i18n="download.mac.cta">Download .zip</span><span class="size" data-asset-size="macos"></span></a>
         </article>
@@ -204,19 +204,18 @@
   <section class="container section build">
     <div class="build-text">
       <p class="eyebrow" data-i18n="build.eyebrow">Build from source</p>
-      <h2 data-i18n="build.title">Flutter on the outside, Rust on the inside.</h2>
-      <p data-i18n-html="build.body">The interface is Flutter; scanning, archives, image decoding and the SQLite library live in a Rust core joined by flutter_rust_bridge. Requirements, packaging and CI are in the <a href="https://github.com/andrizan/comicRD/blob/master/docs/technical.md">technical guide</a>.</p>
+      <h2 data-i18n="build.title">Rust, from the window to the archive.</h2>
+      <p data-i18n-html="build.body">One native program: the interface is GPUI, drawn with Vulkan, Direct3D or Metal, on top of a core for scanning, archives, image decoding and the SQLite library. Requirements, packaging and CI are in the <a href="https://github.com/andrizan/comicRD/blob/master/docs/technical.md">technical guide</a>.</p>
     </div>
     <pre class="terminal"><span aria-hidden="true">$ </span>git clone https://github.com/andrizan/comicRD
-<span aria-hidden="true">$ </span>cd comicRD/app_flutter
-<span aria-hidden="true">$ </span>flutter pub get
-<span aria-hidden="true">$ </span>flutter run -d linux</pre>
+<span aria-hidden="true">$ </span>cd comicRD
+<span aria-hidden="true">$ </span>cargo run --release -p comicrd_app</pre>
   </section>
 </main>
 
 <footer class="site-footer">
   <div class="container footer">
-    <p class="footer-brand"><img src="icon.svg" alt="" width="28" height="28"><span><strong>ComicRD</strong> · <span data-i18n="footer.license">MIT License · Made with Flutter and Rust</span></span></p>
+    <p class="footer-brand"><img src="icon.svg" alt="" width="28" height="28"><span><strong>ComicRD</strong> · <span data-i18n="footer.license">MIT License · Made with Rust</span></span></p>
     <nav class="footer-links" data-i18n-label="footer.label" aria-label="Project links">
       <a href="https://github.com/andrizan/comicRD">GitHub</a>
       <a href="https://github.com/andrizan/comicRD/releases" data-i18n="footer.releases">Releases</a>

@@ -27,7 +27,6 @@ permissions:
 
 jobs:
   analyze:
-    # CodeQL has no Dart support, so only the Rust workspace is scanned.
     name: Analyze (rust)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -45,8 +44,6 @@ jobs:
       # extractor needs cargo (and the native libraries' pkg-config files).
       - name: Setup toolchain
         uses: ./.github/actions/setup-toolchain
-        with:
-          flutter: "false"
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4

@@ -6,12 +6,8 @@ members = [
   "crates/comicrd_ui",
   "xtask",
 ]
-# The Flutter app's bridge. On this branch it is reference material for the
-# port, like `app_flutter/`: not built, not tested (docs/gpui/architecture.md,
-# decision D12).
-exclude = ["crates/comicrd_bridge"]
-# What a bare `cargo build` or `cargo test` covers. The Rust app and its UI
-# crate pull in GPUI (about 800 crates), so they are built by name:
+# What a bare `cargo build` or `cargo test` covers. The app and its UI crate
+# pull in GPUI (about 800 crates), so they are built by name:
 # `cargo run -p comicrd_app`, `cargo run -p xtask -- check`.
 default-members = [
   "crates/comicrd_core",
@@ -38,9 +34,8 @@ edition = "2021"
 rust-version = "1.100"
 license = "MIT"
 
-# Debug builds (`flutter run` calls `cargo build` without `--release`) would
-# otherwise compile image decoding, resizing and zip inflate at opt-level 0,
-# which made one JPEG page take ~9 s instead of ~0.4 s to open. Optimise the
+# Debug builds would otherwise compile image decoding, resizing and zip inflate
+# at opt-level 0, where one JPEG page takes seconds to open. Optimise the
 # dependencies (they rarely change, so this is compiled once) and keep the
 # app's own crates cheap to rebuild and debug.
 [profile.dev.package."*"]
@@ -51,9 +46,9 @@ opt-level = 2
 
 [profile.release]
 # Fat LTO + one codegen unit: whole-program inlining across the image
-# decode/resize crates and a 32% smaller bridge library (12.3 -> 8.4 MB).
-# `panic = "abort"` is deliberately not set: flutter_rust_bridge turns Rust
-# panics into Dart errors through catch_unwind.
+# decode/resize crates and a smaller program (45 MB instead of 53 MB on
+# Windows). `panic = "abort"` is deliberately not set: a page that makes a
+# decoder panic is caught (`services/lanes.rs`) and shown as a broken page.
 lto = "fat"
 codegen-units = 1
 strip = true

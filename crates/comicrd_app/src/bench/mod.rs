@@ -1,5 +1,5 @@
-//! `--bench`: scrolls the reader the way the Flutter harness does (one wheel
-//! event every 16 ms) and writes what every frame cost.
+//! `--bench`: scrolls the reader with one wheel event every 16 ms and writes
+//! what every frame cost.
 
 use std::time::{Duration, Instant};
 

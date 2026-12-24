@@ -2,7 +2,7 @@
 //!
 //! A store reloads its data when an event says it is stale; views never listen
 //! here. Which event concerns which store is the table in
-//! `docs/gpui/architecture.md`, section 5.
+//! `docs/technical.md`, under `comicrd_app`.
 
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Subscription};
 

@@ -1,7 +1,7 @@
 //! What reading progress to write, and when.
 //!
-//! The rules are the Flutter reader's. The engine only says what to write;
-//! the app writes it, in the order it was told.
+//! The engine only says what to write; the app writes it, in the order it was
+//! told.
 
 use std::collections::BTreeMap;
 
@@ -40,8 +40,8 @@ pub enum When {
     /// reader is closing. It replaces a write still waiting for the same
     /// chapter.
     Now,
-    /// After a short quiet spell (the Flutter reader waited 450 ms), keeping
-    /// only the latest write per chapter: the page changed while reading on.
+    /// After a short quiet spell, keeping only the latest write per chapter:
+    /// the page changed while reading on.
     Coalesced,
 }
 

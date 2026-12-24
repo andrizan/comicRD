@@ -1,8 +1,7 @@
 //! How wide and how tall a page is drawn.
 //!
-//! The width rules are the Flutter reader's (`_ReaderPageLayout`), so both
-//! draw a chapter the same way. Sizes leave here as whole device pixels: a
-//! page is then resized straight from its source to exactly that size.
+//! Sizes leave here as whole device pixels: a page is then resized straight
+//! from its source to exactly that size.
 
 use crate::model::{PageMeta, ViewSpec};
 

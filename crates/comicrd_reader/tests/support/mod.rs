@@ -11,8 +11,8 @@ use comicrd_reader::{
     StoredProgress, Tiles, ViewSpec, When,
 };
 
-/// The window of the Flutter reader's tests: 1200x800 at 100%, pages 10 px
-/// apart, 78 px free above the first page and 90 below the last.
+/// The window of these tests: 1200x800 at 100%, pages 10 px apart, 78 px free
+/// above the first page and 90 below the last.
 pub const VIEW: ViewSpec = ViewSpec {
     width: 1200,
     height: 800,

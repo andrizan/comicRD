@@ -1,32 +1,22 @@
 #!/usr/bin/env bash
-# Renders the desktop app icons (macOS, Linux, Windows) from the single SVG source.
+# Renders the icons in packaging/ (Linux, Windows, macOS) from packaging/icon.svg.
 # Requires: rsvg-convert (librsvg) and magick (ImageMagick).
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_DIR="$ROOT_DIR/app_flutter"
-SOURCE="$APP_DIR/assets/icon/comicrd_icon.svg"
-MACOS_DIR="$APP_DIR/macos/Runner/Assets.xcassets/AppIcon.appiconset"
-LINUX_PNG="$APP_DIR/linux/data/comicrd.png"
-WINDOWS_ICO="$APP_DIR/windows/runner/resources/app_icon.ico"
+PACKAGING="$(cd "$(dirname "${BASH_SOURCE[0]}")/../packaging" && pwd)"
 
 for tool in rsvg-convert magick; do
   command -v "$tool" >/dev/null || { echo "Missing required tool: $tool" >&2; exit 1; }
 done
 
 render() {
-  rsvg-convert -w "$1" -h "$1" "$SOURCE" -o "$2"
+  rsvg-convert -w "$1" -h "$1" "$PACKAGING/icon.svg" -o "$2"
 }
 
-echo "==> macOS"
-for size in 16 32 64 128 256 512 1024; do
-  render "$size" "$MACOS_DIR/app_icon_${size}.png"
-done
+# The macOS bundle's icon set is made from this one by `xtask package`.
+render 1024 "$PACKAGING/icon.png"
+render 512 "$PACKAGING/linux/comicrd.png"
 
-echo "==> Linux"
-render 256 "$LINUX_PNG"
-
-echo "==> Windows"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 ico_inputs=()
@@ -34,6 +24,4 @@ for size in 16 24 32 48 64 128 256; do
   render "$size" "$TMP_DIR/${size}.png"
   ico_inputs+=("$TMP_DIR/${size}.png")
 done
-magick "${ico_inputs[@]}" "$WINDOWS_ICO"
-
-echo "Done."
+magick "${ico_inputs[@]}" "$PACKAGING/windows/comicrd.ico"

@@ -5,7 +5,7 @@ Write-Host "==> Checking Visual Studio..."
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 
 if (!(Test-Path $vswhere)) {
-    throw "vswhere.exe tidak ditemukan. Install Visual Studio Build Tools."
+    throw "vswhere.exe was not found. Install the Visual Studio Build Tools."
 }
 
 $vsPath = & $vswhere `
@@ -15,7 +15,7 @@ $vsPath = & $vswhere `
     -property installationPath
 
 if (-not $vsPath) {
-    throw "Visual Studio C++ Build Tools tidak ditemukan."
+    throw "The Visual Studio C++ Build Tools were not found."
 }
 
 $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
@@ -29,9 +29,9 @@ ForEach-Object {
 
 Write-Host "==> Installing tools..."
 
-# Memastikan Scoop sudah terinstal di PC Anda
+# Scoop installs what is missing below.
 if (-not (Get-Command scoop -ErrorAction SilentlyContinue)) {
-    throw "Scoop tidak ditemukan. Jalankan: iwr -useb get.scoop.sh | iex"
+    throw "Scoop was not found. Install it: iwr -useb get.scoop.sh | iex"
 }
 
 if (-not (Get-Command meson -ErrorAction SilentlyContinue)) {
@@ -50,7 +50,7 @@ if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
     scoop install nasm
 }
 
-# Gunakan forward slash (/) agar aman untuk Meson dan Pkg-config
+# Forward slashes, which Meson and pkg-config both take.
 $temp = (Join-Path $env:TEMP "dav1d-build") -replace '\\', '/'
 $prefix = (Join-Path $env:LOCALAPPDATA "dav1d") -replace '\\', '/'
 

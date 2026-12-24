@@ -2,7 +2,7 @@
 //!
 //! Crate boundaries are enforced by cargo; these are the rules inside
 //! `comicrd_app` and the two manifests that must stay bare. See
-//! `docs/gpui/architecture.md`, section 3.
+//! `docs/technical.md`, Architecture.
 
 use std::{
     fs,

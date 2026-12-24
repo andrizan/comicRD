@@ -6,7 +6,7 @@
 //! - `services`: the core and everything that runs off the UI thread;
 //! - `platform`: what differs between systems.
 //!
-//! The design is described in `docs/gpui/architecture.md`.
+//! The design is described in `docs/technical.md`.
 
 // Without this Windows opens a console next to the window. Development builds
 // keep it, for the log.

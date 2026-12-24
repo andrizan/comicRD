@@ -95,8 +95,7 @@ fn parse(value: &Value) -> Report {
             .collect(),
     );
 
-    // Frames that began while the scroll was running, like the Flutter
-    // harness counts them.
+    // Frames that began while the scroll was running.
     let mut starts: Vec<f64> = of_kind("draw")
         .map(|frame| number(frame, "t"))
         .filter(|at| (start..=end).contains(at))

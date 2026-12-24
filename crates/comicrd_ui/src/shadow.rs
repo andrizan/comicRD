@@ -4,7 +4,7 @@ use gpui_kit::{BoxShadow, Hsla, Pixels, Window, black, px};
 
 use crate::Palette;
 
-/// A drop shadow given the way the design (and Flutter) writes it.
+/// A drop shadow given the way the design writes it.
 ///
 /// The renderer takes a blur radius as the standard deviation itself, where
 /// the design's figure is a radius that becomes a deviation of `r / √3 + 0.5`.

@@ -102,9 +102,8 @@ macro_rules! texts {
     };
 }
 
-// The texts in the order of `AppStrings` in the Flutter app, so the two can be
-// read side by side. The two tables keep that order, with the function texts
-// among the plain ones.
+// `en.rs` and `id.rs` keep this order, with the function texts among the plain
+// ones, so the two can be read side by side.
 texts! {
     plain {
         // App identity
@@ -373,8 +372,6 @@ mod tests {
         [Locale::En, Locale::Id].map(|locale| (locale.code(), locale.strings()))
     }
 
-    // The cases of `strings_test.dart` in the Flutter app.
-
     #[test]
     fn the_code_id_gives_the_indonesian_table() {
         assert!(ptr::eq(Locale::from_code("id").strings(), &ID));
@@ -389,8 +386,7 @@ mod tests {
         assert_eq!(Locale::from_code("en").strings().library, "Library");
     }
 
-    /// The Flutter test asked every template to keep its `{placeholders}`;
-    /// a function text has to show every value it is given.
+    /// A function text has to show every value it is given.
     #[test]
     fn every_function_text_shows_its_values() {
         for (code, table) in tables() {

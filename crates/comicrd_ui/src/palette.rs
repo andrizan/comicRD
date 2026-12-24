@@ -132,8 +132,7 @@ const fn rgb(hex: u32) -> Hsla {
     argb(0xFF00_0000 | hex)
 }
 
-/// A colour in Flutter's `0xAARRGGBB` order, so the values can be compared
-/// with the design's source digit by digit.
+/// A `0xAARRGGBB` colour.
 ///
 /// GPUI's own conversion cannot run at compile time; this is the same formula.
 const fn argb(hex: u32) -> Hsla {

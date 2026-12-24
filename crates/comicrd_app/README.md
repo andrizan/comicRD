@@ -1,12 +1,11 @@
 # comicrd_app
 
 The ComicRD desktop app in Rust, on [GPUI Kit](https://github.com/longbridge/gpui-kit)
-with the GPUI Fast engine. The plan and its progress are in
-[`docs/gpui/tasks.md`](../../docs/gpui/tasks.md) (Indonesian), the design in
-[`architecture.md`](../../docs/gpui/architecture.md).
+with the GPUI Fast engine. The design is described in
+[`docs/technical.md`](../../docs/technical.md).
 
-Until it replaces the Flutter app it keeps its own data folder
-(`comicrd-gpui-prototype`) and never opens the shipped app's database.
+Until its first release it keeps its own data folder (`comicrd-gpui-prototype`)
+and never opens the database of an installed 2.x.
 
 ## Run
 

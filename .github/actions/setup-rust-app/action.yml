@@ -9,7 +9,6 @@ runs:
     - name: Setup toolchain
       uses: ./.github/actions/setup-toolchain
       with:
-        flutter: "false"
         rust-cache: "false"
 
     # A cache of its own: the shared one only saves on master, and GPUI is
