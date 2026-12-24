@@ -160,6 +160,33 @@ fn a_comic_opens_from_its_card_and_escape_leads_back(cx: &mut TestAppContext) {
     assert_eq!(app.route(cx), Route::Library);
 }
 
+/// The grid shows one line of a title. The whole of it is under the card while
+/// the pointer rests there, and only when something was cut off.
+#[gpui_kit::test]
+fn a_title_that_is_cut_off_is_shown_under_its_card(cx: &mut TestAppContext) {
+    const LONG: &str = "The Coffee Knight and the Shop That Never Closes at the End of the Road";
+    let library = Library::new();
+    let short = library.comic("Tea", &[("Chapter 1", 1)]);
+    let long = library.comic(LONG, &[("Chapter 1", 1)]);
+    let app = open(&library, cx);
+    for (comic, whole) in [(short, None), (long, Some(LONG))] {
+        let id = comic_id(&comic);
+        app.window
+            .update(cx, |_, window, cx| window.hover(id.clone(), cx))
+            .unwrap();
+        app.settle(cx);
+        app.window
+            .update(cx, |_, window, _| {
+                let tooltip = window.try_find("tooltip");
+                assert_eq!(tooltip.as_ref().and_then(|found| found.label()), whole);
+                if let Some(tooltip) = tooltip {
+                    assert!(tooltip.bounds().top() >= window.find(id).bounds().bottom());
+                }
+            })
+            .unwrap();
+    }
+}
+
 /// From the library into a chapter, on into the next one, and out with
 /// Escape: what counts is what is stored then, and what the pages say.
 #[gpui_kit::test]

@@ -9,9 +9,9 @@ use gpui_kit::{component::input::InputState, prelude::*, *};
 use jiff::ZonedDateTime;
 
 use super::{
-    cards::{CAPTION_HEIGHT, GridCard, ROW_HEIGHT, RowCard},
+    cards::{GridCard, ROW_HEIGHT, RowCard, grid_card_height},
     history::{ContinueShelf, HistoryRow, NARROW_ROW, WIDE_ROW, is_wide},
-    model::{COVER_GAP, Card, cover_grid},
+    model::{Card, GRID_GAP, card_grid},
     store::LibraryStore,
     welcome::Welcome,
 };
@@ -26,8 +26,7 @@ use crate::{
     },
 };
 
-/// Room between two rows of covers, and between two cards of a list.
-const COVER_ROW_GAP: f32 = 32.;
+/// Room between two cards of a list.
 const CARD_GAP: f32 = 12.;
 /// Every tab has one item over its rows: the shelf and the filters, or the
 /// sort menu.
@@ -253,10 +252,10 @@ impl LibraryView {
         let tab = Self::tab(cx);
         let store = self.store.read(cx);
         let grid = |count: usize| {
-            let (columns, cover) = cover_grid(width);
+            let (columns, card) = card_grid(width);
             Rows {
                 count: count.div_ceil(columns),
-                height: cover * 1.5 + CAPTION_HEIGHT + COVER_ROW_GAP,
+                height: grid_card_height(card) + GRID_GAP,
                 per_row: columns,
             }
         };
@@ -467,15 +466,15 @@ impl LibraryView {
         };
         match display {
             DisplayMode::Grid => {
-                let (columns, cover) = cover_grid(width);
+                let (columns, card_width) = card_grid(width);
                 div()
                     .flex()
-                    .gap(px(COVER_GAP))
-                    .pb(px(COVER_ROW_GAP))
+                    .gap(px(GRID_GAP))
+                    .pb(px(GRID_GAP))
                     .children(
                         self.cards(row, columns, cx)
                             .into_iter()
-                            .map(|card| GridCard::new(card, cover)),
+                            .map(|card| GridCard::new(card, card_width)),
                     )
                     .into_any_element()
             }

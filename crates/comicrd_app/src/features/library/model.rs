@@ -290,11 +290,11 @@ impl EntryProgress {
     }
 }
 
-/// Columns of the cover grid and the width of one cover, for a page width.
-pub fn cover_grid(width: f32) -> (usize, f32) {
+/// Columns of the grid and the width of one card, for a page width.
+pub fn card_grid(width: f32) -> (usize, f32) {
     const WIDEST: f32 = 200.;
     const NARROWEST: f32 = 150.;
-    let gap = COVER_GAP;
+    let gap = GRID_GAP;
     let fit = |columns: usize| (width - (columns - 1) as f32 * gap) / columns as f32;
     let mut columns = (((width + gap) / (WIDEST + gap)).floor() as usize).clamp(1, 12);
     if fit(columns) < NARROWEST && columns > 1 {
@@ -303,8 +303,8 @@ pub fn cover_grid(width: f32) -> (usize, f32) {
     (columns, fit(columns))
 }
 
-/// Room between two covers of a row.
-pub const COVER_GAP: f32 = 24.;
+/// Room between two cards of the grid, beside and below each other.
+pub const GRID_GAP: f32 = 20.;
 
 /// Cards on the "Continue Reading" shelf, for a page width.
 pub fn shelf_columns(width: f32) -> usize {
@@ -472,18 +472,15 @@ mod tests {
     }
 
     #[test]
-    fn the_grid_keeps_covers_between_its_limits() {
+    fn the_grid_keeps_cards_between_their_limits() {
         for width in (180..3000).step_by(7) {
             let width = width as f32;
-            let (columns, cover) = cover_grid(width);
-            let used = cover * columns as f32 + COVER_GAP * (columns - 1) as f32;
+            let (columns, card) = card_grid(width);
+            let used = card * columns as f32 + GRID_GAP * (columns - 1) as f32;
             assert!((used - width).abs() < 0.01);
-            assert!(
-                columns == 1 || cover >= 150.,
-                "{width}: {columns} of {cover}"
-            );
+            assert!(columns == 1 || card >= 150., "{width}: {columns} of {card}");
         }
-        assert_eq!(cover_grid(1112.).0, 5);
+        assert_eq!(card_grid(1112.).0, 5);
         assert_eq!((shelf_columns(1112.), shelf_columns(200.)), (3, 1));
     }
 }

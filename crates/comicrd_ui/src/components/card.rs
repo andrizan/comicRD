@@ -5,14 +5,14 @@ use std::rc::Rc;
 use gpui_kit::base::{StyledExt as _, TestSupportExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ElementId, Hsla, Pixels, SharedString, StyleRefinement, Window, div, px,
+    AnyElement, App, Div, ElementId, Hsla, Pixels, SharedString, StyleRefinement, Window, div, px,
 };
 
 use super::PressHandler;
 use crate::{PaletteExt as _, motion, shadow, tokens::radius};
 
 /// How thick the accent ring of a card is.
-const RING: Pixels = px(1.5);
+pub const RING: Pixels = px(1.5);
 /// How far a card rises under the pointer.
 const LIFT: f32 = 2.;
 
@@ -107,6 +107,28 @@ impl RenderOnce for SoftCard {
     }
 }
 
+/// The surface of a card on its way from rest (`0.`) to lifted under the
+/// pointer (`1.`), for a card that follows the pointer itself.
+///
+/// It fills its parent, which should keep still and take the pointer: if the
+/// target itself rose, a pointer on its lower edge would fall off it and the
+/// card would flicker.
+pub fn lifted_surface(radius: Pixels, lift: f32, window: &Window, cx: &App) -> Div {
+    let palette = cx.palette();
+    let ring = palette.primary.opacity(lift);
+    let mut shadows = shadow::card_lift(palette, lift);
+    shadows.extend(shadow::border_remainder(RING, ring, window));
+    div()
+        .relative()
+        .size_full()
+        .top(px(-LIFT * lift))
+        .bg(palette.card)
+        .rounded(radius)
+        .border(RING)
+        .border_color(ring)
+        .shadow(shadows)
+}
+
 /// A card that opens something: it lifts and gains the accent ring under the
 /// pointer or the keyboard focus.
 ///
@@ -165,7 +187,6 @@ impl ParentElement for HoverCard {
 
 impl RenderOnce for HoverCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let palette = cx.palette();
         let hovered = window.use_keyed_state((self.id.clone(), "hovered"), cx, |_, _| false);
         let focus = window
             .use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| cx.focus_handle())
@@ -175,13 +196,6 @@ impl RenderOnce for HoverCard {
         let active = *hovered.read(cx) || focused;
         let lift = motion::progress((self.id.clone(), "lift"), active, motion::FAST, window, cx);
 
-        let ring = palette.primary.opacity(lift);
-        let mut shadows = shadow::card_lift(palette, lift);
-        shadows.extend(shadow::border_remainder(RING, ring, window));
-
-        // The outer element keeps still and takes the pointer; only the
-        // surface inside moves. If the target itself rose, a pointer on its
-        // lower edge would fall off it and the card would flicker.
         div()
             .id(self.id)
             .test_support()
@@ -202,15 +216,7 @@ impl RenderOnce for HoverCard {
                 this.on_click(move |_, window, cx| on_press(window, cx))
             })
             .child(
-                div()
-                    .relative()
-                    .size_full()
-                    .top(px(-LIFT * lift))
-                    .bg(palette.card)
-                    .rounded(self.radius)
-                    .border(RING)
-                    .border_color(ring)
-                    .shadow(shadows)
+                lifted_surface(self.radius, lift, window, cx)
                     .refine_style(&self.style)
                     .children(self.children),
             )

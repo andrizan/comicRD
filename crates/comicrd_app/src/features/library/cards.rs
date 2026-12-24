@@ -1,9 +1,9 @@
 //! A comic as a card: a cover in the grid, or a line in the list.
 
 use comicrd_ui::{
-    AppIcon, BadgeTone, Cover, HoverCard, MenuItem, MenuState, PaletteExt as _, Pressable,
-    SoftBadge, SoftIconButton, SoftMenu, SoftProgressBar, TypeStyle, TypeStyled as _, motion,
-    shadow, tokens::radius,
+    AppIcon, BadgeTone, CARD_RING, Cover, HoverCard, MenuItem, MenuState, PaletteExt as _,
+    Pressable, SoftBadge, SoftIconButton, SoftMenu, SoftProgressBar, TooltipExt as _, TypeStyle,
+    TypeStyled as _, lifted_surface, motion, shadow, tokens::radius,
 };
 use gpui_kit::{base::TestSupportExt as _, prelude::*, *};
 
@@ -15,12 +15,46 @@ use crate::{
     services::ServicesExt as _,
 };
 
-/// Below the cover: two lines of title, a gap and the chapter count.
-pub const CAPTION_HEIGHT: f32 = 12. + 40. + 2. + 18.;
 /// Height of a card in the list.
 pub const ROW_HEIGHT: f32 = 147.;
 
-const LIFT: f32 = 2.;
+/// From the edge of a card in the grid to its cover, the ring included.
+const INSET: f32 = 10.;
+/// How much further in the text under the cover starts, so that it keeps clear
+/// of the card's round corners.
+const TEXT_INSET: f32 = 4.;
+/// Under the cover: one line of title over the chapter count, and the room
+/// around them.
+const CAPTION_HEIGHT: f32 = 10. + 20. + 2. + 18. + 2. + INSET;
+const GRID_TITLE: TypeStyle = TypeStyle::new(14., 20., FontWeight::BOLD);
+
+/// Width of the cover in a card of the grid.
+fn cover_width(card: f32) -> f32 {
+    card - 2. * INSET
+}
+
+/// Height of a card in the grid.
+pub fn grid_card_height(width: f32) -> f32 {
+    INSET + cover_width(width) * 1.5 + CAPTION_HEIGHT
+}
+
+/// Whether the title of a card in the grid is cut off.
+fn is_cut(title: &str, width: f32, window: &Window) -> bool {
+    let mut style = window.text_style();
+    style.font_weight = GRID_TITLE.weight;
+    let run = style.to_run(title.len());
+    let room = px(cover_width(width) - 2. * TEXT_INSET);
+    window
+        .text_system()
+        .shape_text(
+            title.to_string().into(),
+            GRID_TITLE.size,
+            &[run],
+            None,
+            None,
+        )
+        .is_ok_and(|lines| lines.len() > 1 || lines.iter().any(|line| line.width() > room))
+}
 
 /// The picture on a comic's cover, for a box `width` logical pixels wide.
 pub fn cover_image(
@@ -101,7 +135,7 @@ fn cover_button(
         )
 }
 
-/// A cover with the title under it.
+/// A card with the cover, and under it the title and the chapter count.
 #[derive(IntoElement)]
 pub struct GridCard {
     card: Card,
@@ -127,9 +161,12 @@ impl RenderOnce for GridCard {
         let focused = focus.is_focused(window) && window.last_input_was_keyboard();
         let active = *hovered.read(cx) || focused || menu.read(cx).is_open();
         let lift = motion::progress((id.clone(), "lift"), active, motion::FAST, window, cx);
-        let image = cover_image(&card.path, width, window, cx);
+        let image = cover_image(&card.path, cover_width(width), window, cx);
         let (text, palette) = (cx.strings(), *cx.palette());
-        let inner = radius::MEDIUM - px(1.5);
+        // What is cut off is shown whole under the card. A menu that is open
+        // lies there too.
+        let full_title = (!menu.read(cx).is_open() && is_cut(&card.title, width, window))
+            .then(|| card.title.clone());
 
         let star = (active || card.favorite).then(|| {
             let (label, color) = if card.favorite {
@@ -137,7 +174,7 @@ impl RenderOnce for GridCard {
             } else {
                 (text.add_favorite, white())
             };
-            div().absolute().top_1().right_1().child(shield(
+            div().absolute().top_0p5().right_0p5().child(shield(
                 "favorite",
                 cover_button("star", AppIcon::Star, label, color, cx)
                     .toggled(card.favorite)
@@ -154,8 +191,8 @@ impl RenderOnce for GridCard {
             );
             div()
                 .absolute()
-                .right_1()
-                .bottom(px(if card.has_progress() { 22. } else { 4. }))
+                .right_0p5()
+                .bottom(px(if card.has_progress() { 18. } else { 2. }))
                 .child(shield(
                     "actions",
                     SoftMenu::new("card-menu", trigger)
@@ -165,25 +202,54 @@ impl RenderOnce for GridCard {
                 ))
         });
         let progress = card.has_progress().then(|| {
-            div()
-                .absolute()
-                .left(px(14.))
-                .right(px(14.))
-                .bottom(px(14.))
-                .child(
-                    SoftProgressBar::new(card.progress())
-                        .height(px(5.))
-                        .color(palette.on_cover.progress)
-                        .track_color(palette.on_cover.progress_track),
-                )
+            div().absolute().left_3().right_3().bottom_3().child(
+                SoftProgressBar::new(card.progress())
+                    .height(px(5.))
+                    .color(palette.on_cover.progress)
+                    .track_color(palette.on_cover.progress_track),
+            )
         });
         let badge = card.is_new.then(|| {
             div()
                 .absolute()
-                .top_3()
-                .left_3()
+                .top_2p5()
+                .left_2p5()
                 .child(SoftBadge::new(text.new_badge).tone(BadgeTone::Amber))
         });
+
+        let cover = div()
+            .relative()
+            .flex_none()
+            .h(px(cover_width(width) * 1.5))
+            // Its corners run along the ones of the card.
+            .child(
+                Cover::new()
+                    .image(image)
+                    .radius(radius::CARD - px(INSET))
+                    .size_full(),
+            )
+            .children(badge)
+            .children(star)
+            .children(more)
+            .children(progress);
+        let caption = div()
+            .mt(px(10.))
+            .px(px(TEXT_INSET))
+            .child(
+                div()
+                    .truncate()
+                    .type_style(GRID_TITLE)
+                    .text_color(palette.foreground)
+                    .child(card.title.clone()),
+            )
+            .child(
+                div()
+                    .mt(px(2.))
+                    .truncate()
+                    .type_style(TypeStyle::SMALL)
+                    .text_color(palette.muted_foreground)
+                    .child(card.summary(text)),
+            );
 
         let opened = card.path.clone();
         div()
@@ -193,6 +259,7 @@ impl RenderOnce for GridCard {
             .role(Role::Button)
             .aria_label(card.title.clone())
             .w(px(width))
+            .h(px(grid_card_height(width)))
             .cursor_pointer()
             .on_hover(move |entered, _, cx| {
                 let entered = *entered;
@@ -207,39 +274,12 @@ impl RenderOnce for GridCard {
                 menu.update(cx, |menu, cx| menu.open(window, cx));
             })
             .on_click(move |_, _, cx| cx.go(Route::Comic(opened.clone())))
+            .when_some(full_title, |this, title| this.soft_tooltip_below(title))
             .child(
-                div()
-                    .relative()
-                    .top(px(-LIFT * lift))
-                    .w_full()
-                    .h(px(width * 1.5))
-                    .rounded(radius::MEDIUM)
-                    .border(px(1.5))
-                    .border_color(palette.primary.opacity(lift))
-                    .shadow(shadow::card(&palette))
-                    .child(Cover::new().image(image).radius(inner).size_full())
-                    .children(badge)
-                    .children(star)
-                    .children(more)
-                    .children(progress),
-            )
-            .child(
-                div()
-                    .mt_3()
-                    .h(px(40.))
-                    .line_clamp(2)
-                    .text_ellipsis()
-                    .type_style(TypeStyle::new(14., 20., FontWeight::BOLD))
-                    .text_color(palette.foreground)
-                    .child(card.title.clone()),
-            )
-            .child(
-                div()
-                    .mt(px(2.))
-                    .truncate()
-                    .type_style(TypeStyle::SMALL)
-                    .text_color(palette.muted_foreground)
-                    .child(card.summary(text)),
+                lifted_surface(radius::CARD, lift, window, cx)
+                    .p(px(INSET) - CARD_RING)
+                    .child(cover)
+                    .child(caption),
             )
     }
 }

@@ -26,33 +26,52 @@ const ARROW: Pixels = px(4.);
 /// has it. Plain Kit tooltips keep the Kit's look; do not mix the two.
 pub trait TooltipExt: StatefulInteractiveElement + ParentElement + Sized {
     fn soft_tooltip(self, text: impl Into<SharedString>) -> Self {
-        let text = text.into();
-        let target = Rc::new(Cell::new(Bounds::default()));
-        let measured = target.clone();
-        self.on_prepaint(move |bounds, _, _| measured.set(bounds))
-            .tooltip_show_delay(DELAY)
-            .tooltip(move |_, cx| {
-                cx.new(|_| Tooltip {
-                    text: text.clone(),
-                    target: target.get(),
-                })
-                .into()
-            })
+        with_tooltip(self, text.into(), false)
+    }
+
+    /// The same below the element, or above it where there is no room: for one
+    /// that ends in the text the tooltip completes.
+    fn soft_tooltip_below(self, text: impl Into<SharedString>) -> Self {
+        with_tooltip(self, text.into(), true)
     }
 }
 
 impl<E: StatefulInteractiveElement + ParentElement> TooltipExt for E {}
 
+fn with_tooltip<E>(element: E, text: SharedString, below: bool) -> E
+where
+    E: StatefulInteractiveElement + ParentElement,
+{
+    let target = Rc::new(Cell::new(Bounds::default()));
+    let measured = target.clone();
+    element
+        .on_prepaint(move |bounds, _, _| measured.set(bounds))
+        .tooltip_show_delay(DELAY)
+        .tooltip(move |_, cx| {
+            cx.new(|_| Tooltip {
+                text: text.clone(),
+                target: target.get(),
+                below,
+            })
+            .into()
+        })
+}
+
 struct Tooltip {
     text: SharedString,
     target: Bounds<Pixels>,
+    below: bool,
 }
 
 impl Render for Tooltip {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = cx.palette();
         let target = self.target;
-        let above = target.top() >= HEIGHT + GAP;
+        let above = if self.below {
+            target.bottom() + GAP + HEIGHT > window.viewport_size().height
+        } else {
+            target.top() >= HEIGHT + GAP
+        };
         let (anchor, edge, tip) = if above {
             (Anchor::BottomCenter, target.top() - GAP, ARROW)
         } else {

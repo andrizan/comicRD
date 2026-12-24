@@ -110,7 +110,7 @@ const COMICS: [Comic; 12] = [
     comic("Child of the Sea", "", (9, 0), false, 0),
     comic("Umbrella Detective", "", (31, 13), false, 9),
     comic("Message from Orbit", "", (27, 0), false, 31),
-    comic("Cat Atlas", "", (12, 0), true, 40),
+    comic("Cat Atlas and Every Rooftop in Town", "", (12, 0), true, 40),
     comic("Second Autumn", "", (20, 9), false, 52),
 ];
 
