@@ -63,7 +63,7 @@ const ID = {
   'tour.strip.body': 'Sampai di akhir chapter, terus saja scroll: jeda singkat menandai chapter yang selesai, dan chapter berikutnya langsung dimulai di bawahnya. Scroll ke atas, chapter sebelumnya juga ada. Progres dan bilah halaman mengikuti chapter yang sedang tampil.',
   'dark.eyebrow': 'Terang dan gelap',
   'dark.title': 'Siap untuk baca tengah malam.',
-  'dark.body': 'Ganti tema dengan <kbd>Ctrl</kbd> <kbd>T</kbd> dan bahasa dengan <kbd>Ctrl</kbd> <kbd>L</kbd>. Keduanya tetap tersimpan. Antarmukanya tersedia dalam bahasa Inggris dan Indonesia.',
+  'dark.body': 'Ganti tema dengan <kbd>Ctrl</kbd> <kbd>T</kbd> dan bahasa dengan <kbd>Ctrl</kbd> <kbd>L</kbd>. Keduanya tetap tersimpan. Ada dua gaya, Lembut yang membulat dan Grafit yang datar dan lebih kotak. Antarmukanya tersedia dalam bahasa Inggris dan Indonesia.',
   'keys.eyebrow': 'Keyboard',
   'keys.title': 'Baca tanpa menyentuh mouse.',
   'keys.close': 'Tutup reader',
