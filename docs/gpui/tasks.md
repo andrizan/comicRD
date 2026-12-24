@@ -10,7 +10,7 @@ Rencana kerja untuk [`architecture.md`](architecture.md). Disetujui 23 Desember
   32 M, 10 L.
 - Urutan fase adalah urutan kerja di jalur utama. Tugas di jalur lain berjalan
   bersamaan (lihat "Cara mengerjakan").
-- Branch ini hanya berisi app Rust; app Flutter tinggal di `master`.
+- Branch ini hanya berisi app Rust; app Flutter tinggal di branch `flutter`.
 - Alat bantu dijalankan dengan `cargo run -p xtask -- <tugas>`; di bawah
   disingkat `xtask <tugas>`.
 
@@ -40,8 +40,7 @@ ada di app Rust, berjalan di atas core asli.
 
 Yang tersisa untuk G3:
 
-- Sisa T7.5 yang perlu dilihat orang: layar penuh dan notifikasi rilis baru.
-- Perbaikan yang muncul dari uji Windows belum dicoba di Linux (tes dan bench).
+- Bench di Linux dengan kode terbaru. Tesnya sudah lulus di CI.
 
 Catatan kerja untuk sesi berikutnya:
 
@@ -424,7 +423,11 @@ Butuh: G2.
   Skala 100%, 125%, dan 150% juga digambar di memori untuk pustaka, halaman komik,
   dan reader di kedua gaya: ukuran, garis, dan teksnya benar.
 
-  Belum diperiksa: layar penuh, notifikasi rilis baru, dan macOS.
+  Layar penuh dan notifikasi rilis baru juga sudah dicoba. Keduanya diperbaiki:
+  `F11` tadinya hanya berlaku di reader, dan notifikasinya tidak punya tombol
+  untuk mengunduh atau mengabaikan.
+
+  Belum diperiksa: bench di Linux dengan kode terbaru, dan macOS sungguhan.
 - [ ] **T7.6 (M) Dokumen dan situs.** `README.md`, `docs/technical.md`,
   tangkapan layar, teks situs dua bahasa. Semua isi teknis dan hasil benchmark
   yang perlu bertahan pindah ke `docs/technical.md`, lalu `docs/gpui` dihapus.

@@ -107,7 +107,7 @@ You need the current stable Rust and dav1d, which decodes AVIF. How to get them 
 each system is in the [technical notes](docs/technical.md#requirements).
 
 ```bash
-git clone --branch prototype/gpui-reader https://github.com/andrizan/comicRD
+git clone https://github.com/andrizan/comicRD
 cd comicRD
 cargo run -p comicrd_app --profile perf -- --library /path/to/comics
 ```

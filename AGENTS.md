@@ -6,7 +6,7 @@ Run shell commands directly (no wrapper). Examples: `cargo test`, `git status --
 
 Everything is in English: technical documents, assets, and sample content shown in the app (titles, folder names). The exception is `docs/gpui/` (`architecture.md`, `tasks.md`, `benchmark.md`), the plan of the rewrite: it is in Indonesian and is removed once the rewrite is done. What has to last belongs in `docs/technical.md`.
 
-"2.x" below means the released versions up to 2.11, which live on `master`. Do not touch `master` from here. Compatibility with 2.x covers its database, its settings, its backups and its Windows installation, nothing else.
+"2.x" below means the released versions up to 2.11, the Flutter app, which lives on the branch `flutter`. Do not touch that branch from here. Compatibility with 2.x covers its database, its settings, its backups and its Windows installation, nothing else.
 
 ## Architecture
 
