@@ -5,6 +5,7 @@
 mod app;
 mod comic;
 mod library;
+mod pictures;
 mod reader;
 mod settings;
 pub mod support;

@@ -1204,6 +1204,7 @@ dependencies = [
  "tempfile",
  "ureq",
  "windows-sys 0.101.0",
+ "zip",
 ]
 
 [[package]]
