@@ -3,25 +3,41 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use comicrd_ui::Marked;
 use gpui_kit::{App, AppContext as _, Context, Entity, Subscription};
 
 use crate::services::{ServicesExt as _, events::AppEvent, model::PageBookmark, query::Query};
 
-/// How many of the three marks are set.
+/// How many of the three marks are set, and whether the chapter's is. A
+/// favourite comic has one in every chapter, so a number alone would not tell
+/// a bookmarked chapter from the others.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MarkLevel {
     #[default]
     None,
     Some,
+    /// Not all, but the chapter's.
+    Chapter,
     All,
 }
 
 impl MarkLevel {
-    pub fn of(marks: [bool; 3]) -> Self {
-        match marks.iter().filter(|on| **on).count() {
-            0 => Self::None,
-            3 => Self::All,
+    pub fn of(page: bool, chapter: bool, favorite: bool) -> Self {
+        match (page, chapter, favorite) {
+            (true, true, true) => Self::All,
+            (_, true, _) => Self::Chapter,
+            (false, false, false) => Self::None,
             _ => Self::Some,
+        }
+    }
+
+    /// What the button that opens the marks shows.
+    pub fn shown(self) -> Marked {
+        match self {
+            Self::None => Marked::None,
+            Self::Some => Marked::Some,
+            Self::Chapter => Marked::Icon,
+            Self::All => Marked::All,
         }
     }
 }
@@ -80,11 +96,11 @@ impl Marks {
     }
 
     pub fn level(&self, page: u32) -> MarkLevel {
-        MarkLevel::of([
+        MarkLevel::of(
             self.is_page_marked(page),
             self.is_chapter_marked(),
             self.is_favorite(),
-        ])
+        )
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
@@ -159,10 +175,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_mark_button_knows_none_some_and_all() {
-        assert_eq!(MarkLevel::of([false; 3]), MarkLevel::None);
-        assert_eq!(MarkLevel::of([false, true, false]), MarkLevel::Some);
-        assert_eq!(MarkLevel::of([true, true, false]), MarkLevel::Some);
-        assert_eq!(MarkLevel::of([true; 3]), MarkLevel::All);
+    fn the_mark_button_tells_a_bookmarked_chapter_from_a_favorite() {
+        let of = MarkLevel::of;
+        assert_eq!(of(false, false, false), MarkLevel::None);
+        assert_eq!(of(false, false, true), MarkLevel::Some);
+        assert_eq!(of(true, false, true), MarkLevel::Some);
+        assert_eq!(of(false, true, false), MarkLevel::Chapter);
+        assert_eq!(of(false, true, true), MarkLevel::Chapter);
+        assert_eq!(of(true, true, false), MarkLevel::Chapter);
+        assert_eq!(of(true, true, true), MarkLevel::All);
     }
 }

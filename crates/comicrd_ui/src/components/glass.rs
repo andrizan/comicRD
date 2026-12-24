@@ -167,6 +167,8 @@ impl RenderOnce for GlassIconButton {
         };
         let ink = if all {
             palette.amber_ink
+        } else if self.marked == Marked::Icon {
+            palette.amber
         } else if self.active {
             palette.accent_ink
         } else if self.disabled {
@@ -183,7 +185,7 @@ impl RenderOnce for GlassIconButton {
             .bg(fill)
             .hover(|this| this.bg(hover))
             .child(self.icon.draw(self.icon_size, ink))
-            .when(self.marked == Marked::Some, |this| {
+            .when(self.marked.has_dot(), |this| {
                 this.child(
                     div()
                         .absolute()
@@ -206,8 +208,16 @@ pub enum Marked {
     None,
     /// An amber dot on the icon.
     Some,
+    /// The dot, and the icon in amber: what the icon shows is among it.
+    Icon,
     /// The whole button in amber.
     All,
+}
+
+impl Marked {
+    fn has_dot(self) -> bool {
+        matches!(self, Self::Some | Self::Icon)
+    }
 }
 
 /// A 44 px labelled button on glass that opens a panel.
@@ -277,7 +287,7 @@ impl RenderOnce for GlassButton {
                 reader_palette().text,
             )
         };
-        let dot = (self.marked == Marked::Some).then(|| {
+        let dot = self.marked.has_dot().then(|| {
             div()
                 .absolute()
                 .top(px(-3.))
@@ -288,6 +298,11 @@ impl RenderOnce for GlassButton {
                 .border_2()
                 .border_color(reader_palette().glass)
         });
+        let icon_ink = if self.marked == Marked::Icon {
+            reader_palette().amber
+        } else {
+            ink
+        };
         self.base
             .label(self.label.clone())
             .toggled(self.active)
@@ -311,7 +326,7 @@ impl RenderOnce for GlassButton {
                 div()
                     .relative()
                     .flex_none()
-                    .child(self.icon.draw(size::ICON, ink))
+                    .child(self.icon.draw(size::ICON, icon_ink))
                     .children(dot),
             )
             .when(self.show_label, |this| this.child(self.label))

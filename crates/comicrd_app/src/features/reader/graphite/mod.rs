@@ -10,8 +10,8 @@ use std::collections::HashSet;
 
 use comicrd_reader::{Position, Target};
 use comicrd_ui::{
-    AppIcon, GlassIconButton, GlassPanel, Marked, Pressable, TypeStyle, TypeStyled as _,
-    reader_palette, tokens::radius,
+    AppIcon, GlassIconButton, GlassPanel, Pressable, TypeStyle, TypeStyled as _, reader_palette,
+    tokens::radius,
 };
 use gpui_kit::{prelude::*, *};
 
@@ -297,11 +297,7 @@ fn draw_tools(
             Panel::Chapters,
         ))
         .child(
-            opener("mark", AppIcon::Bookmark, text.mark_panel, Panel::Mark).marked(match level {
-                MarkLevel::None => Marked::None,
-                MarkLevel::Some => Marked::Some,
-                MarkLevel::All => Marked::All,
-            }),
+            opener("mark", AppIcon::Bookmark, text.mark_panel, Panel::Mark).marked(level.shown()),
         )
         .child(
             GlassIconButton::new("auto", AppIcon::Play, format!("{} (P)", text.auto_scroll))

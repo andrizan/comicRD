@@ -2,8 +2,7 @@
 //! screen on the right.
 
 use comicrd_ui::{
-    AppIcon, GlassButton, GlassIconButton, GlassPanel, Marked, TypeStyle, TypeStyled as _,
-    reader_palette,
+    AppIcon, GlassButton, GlassIconButton, GlassPanel, TypeStyle, TypeStyled as _, reader_palette,
 };
 use gpui_kit::{prelude::*, *};
 
@@ -44,11 +43,7 @@ impl TopBar<'_> {
                         GlassButton::new("mark", AppIcon::Bookmark, text.mark_panel)
                             .show_label(show_labels)
                             .active(self.panel == Some(Panel::Mark))
-                            .marked(match self.marks {
-                                MarkLevel::None => Marked::None,
-                                MarkLevel::Some => Marked::Some,
-                                MarkLevel::All => Marked::All,
-                            })
+                            .marked(self.marks.shown())
                             .on_press(cx.press(|this, _, cx| this.toggle_panel(Panel::Mark, cx))),
                     )
                     .child(

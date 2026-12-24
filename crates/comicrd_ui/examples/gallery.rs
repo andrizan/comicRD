@@ -560,6 +560,7 @@ impl Gallery {
             .p(px(6.))
             .child(GlassButton::new("m1", AppIcon::Bookmark, "Mark"))
             .child(GlassButton::new("m2", AppIcon::Bookmark, "Mark").marked(Marked::Some))
+            .child(GlassButton::new("m2i", AppIcon::Bookmark, "Mark").marked(Marked::Icon))
             .child(GlassButton::new("m3", AppIcon::Bookmark, "Mark").marked(Marked::All))
             .child(GlassButton::new("m4", AppIcon::Sliders, "Display").active(true));
         let setting = |name: &'static str| {
