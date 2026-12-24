@@ -186,7 +186,7 @@ fn folder_example(text: &Strings, cx: &App) -> impl IntoElement + use<> {
                     .bg(palette.muted)
                     .font_weight(FontWeight::BOLD),
                 )
-                .child(row(1., AppIcon::Folder, comic, "Penjaga Senja", title()))
+                .child(row(1., AppIcon::Folder, comic, "The Dusk Keeper", title()))
                 .child(row(2., AppIcon::Folder, chapter, "Chapter 01", part()))
                 .child(row(2., AppIcon::Folder, chapter, "Chapter 02", part()))
                 .child(row(
@@ -200,7 +200,7 @@ fn folder_example(text: &Strings, cx: &App) -> impl IntoElement + use<> {
                     1.,
                     AppIcon::FileArchive,
                     comic,
-                    "Kota di Bawah Hujan.cbz",
+                    "City Under the Rain.cbz",
                     title(),
                 )),
         )
