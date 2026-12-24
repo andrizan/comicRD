@@ -24,11 +24,11 @@ Setiap tugas baru selesai bila:
 
 ## Posisi sekarang (24 Desember 2026)
 
-Selesai dan terverifikasi: 64 dari 73 tugas. Semua layar dan fitur 2.11 sudah
+Selesai dan terverifikasi: 65 dari 73 tugas. Semua layar dan fitur 2.11 sudah
 ada di app Rust, berjalan di atas core asli.
 
-- **Tes:** `xtask check` bersih, juga di PC Windows; di CI, tes Linux dan
-  Windows lulus.
+- **Tes:** `xtask check` bersih, juga di PC Windows; di CI, tes Linux, Windows,
+  dan macOS lulus.
 - **Kinerja:** semua batas `xtask bench` lolos dengan app lengkap, di Linux dan di
   Windows (`benchmark.md`). Sisa ruang waktu buka tipis: 340 dari 350 ms.
 - **Identitas komik:** migrasinya dicoba pada salinan sebuah database sungguhan
@@ -42,10 +42,6 @@ Yang tersisa untuk G3:
 
 - Sisa T7.5 yang perlu dilihat orang: layar penuh dan notifikasi rilis baru.
 - Perbaikan yang muncul dari uji Windows belum dicoba di Linux (tes dan bench).
-- Tes macOS di CI (T0.4). Paket untuk ketiga OS sudah jadi dan tes Linux dan
-  Windows lulus. Di macOS satu tes core gagal pada `f22bba5`: tes itu bergantung
-  pada jeda waktu, dan kode yang diujinya sudah dihapus di T7.10. Perlu satu
-  putaran CI lagi untuk memastikan.
 
 Catatan kerja untuk sesi berikutnya:
 
@@ -120,9 +116,9 @@ pengamannya adalah build dan tes otomatis di ketiga OS (T0.4).
   baru, tes, dan aturan lapisan: fitur tidak mengimpor fitur lain, hanya
   `services/` yang menyebut `comicrd_core`. *Selesai jika:* pelanggaran buatan
   tertangkap.
-- [ ] **T0.4 (M) Job CI untuk app Rust.** Build dan tes di Linux, Windows, dan
+- [x] **T0.4 (M) Job CI untuk app Rust.** Build dan tes di Linux, Windows, dan
   macOS, dengan cache cargo dan action dav1d yang ada. Tidak menghalangi rilis
-  Flutter. *Selesai jika:* ketiga OS hijau.
+  Flutter. *Selesai jika:* ketiga OS hijau. Tes ketiganya lulus pada `681ee22`.
 - [x] **T0.5 (S) Aturan di `AGENTS.md`.** Bagian untuk app Rust: lapisan, jalur
   kerja, larangan IO di thread UI, kerja paralel, SIMD, API grafik, tautan ke
   `docs/gpui`.
