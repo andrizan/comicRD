@@ -24,13 +24,13 @@ Setiap tugas baru selesai bila:
 
 ## Posisi sekarang (24 Desember 2026)
 
-Selesai dan terverifikasi: 66 dari 73 tugas. Semua layar dan fitur 2.11 sudah
+Selesai dan terverifikasi: 68 dari 73 tugas. Semua layar dan fitur 2.11 sudah
 ada di app Rust, berjalan di atas core asli.
 
 - **Tes:** `xtask check` bersih, juga di PC Windows; di CI, tes Linux, Windows,
   dan macOS lulus.
 - **Kinerja:** semua batas `xtask bench` lolos dengan app lengkap, di Linux dan di
-  Windows (`benchmark.md`). Sisa ruang waktu buka tipis: 340 dari 350 ms.
+  Windows, dengan kode terbaru (`benchmark.md`).
 - **Identitas komik:** migrasinya dicoba pada salinan sebuah database sungguhan
   dengan puluhan ribu bab: tidak ada yang hilang atau tergabung, di bawah satu
   detik.
@@ -38,9 +38,10 @@ ada di app Rust, berjalan di atas core asli.
   `package` di CI mengunggahnya sebagai artefak untuk dicoba, tanpa menerbitkan
   apa pun.
 
-Yang tersisa untuk G3:
+Yang tersisa sebelum 3.0.0:
 
-- Bench di Linux dengan kode terbaru. Tesnya sudah lulus di CI.
+- Masa uji beta (T7.7, gerbang G4). Beta belum dicoba di Linux, dan app belum
+  dicoba di macOS sungguhan; di sana baru tesnya yang lulus di CI.
 
 Catatan kerja untuk sesi berikutnya:
 
@@ -48,7 +49,8 @@ Catatan kerja untuk sesi berikutnya:
   selesai.
 - `bench` butuh folder komik: `--comic <folder> --chapter <file>`, atau variabel
   `COMICRD_BENCH_COMIC` dan `COMICRD_BENCH_CHAPTER`. Jalankan saat mesin diam dan
-  dingin; ulangi sekali sebelum menganggap kegagalan sebagai kemunduran.
+  dingin, dengan charger tercolok; ulangi sekali sebelum menganggap kegagalan
+  sebagai kemunduran.
 - Notifikasi rilis baru hanya muncul bila ada rilis yang lebih baru dari app.
   Untuk mencobanya di Windows: `ComicRD.exe --as-version 2.0.0`.
 - Versi `-dev` memakai folder data sendiri (`comicrd-gpui-prototype`): membuka
@@ -88,7 +90,7 @@ agen tidak pernah menyunting file yang sama, pembagiannya per crate:
 | --- | --- | --- |
 | G1 | T2.9 | Apakah desainnya bisa dipertahankan? **Ya** (24 Desember 2026). |
 | G2 | Fase 6 | Fitur setara, tes lulus, batas kinerja terpenuhi di Linux? |
-| G3 | T7.5 | Apakah berjalan baik di Windows (dan macOS)? |
+| G3 | T7.5 | Apakah berjalan baik di Windows (dan macOS)? **Ya** (24 Desember 2026); macOS baru lewat tes di CI. |
 | G4 | T7.7 | Beta aman dijadikan 3.0.0? |
 
 Uji di Windows sengaja dilakukan setelah semua kode lengkap. Sampai saat itu,
@@ -192,7 +194,8 @@ Butuh: Fase 1.
   terwakili.
 - [ ] **T2.8 (S, opsional) Daftar terakhir untuk mulai cepat.** Simpan daftar
   pustaka terakhir dan tampilkan sebelum disk selesai dibaca. Dikerjakan hanya
-  bila terukur lebih cepat saat HDD dingin.
+  bila terukur lebih cepat saat HDD dingin. Terukur 24 Desember 2026: membaca
+  daftar pustaka dari HDD dingin 2,2 detik, dari cache 8 ms.
 - [x] **T2.9 (S) Perbandingan desain.** Tangkapan layar Pustaka berdampingan
   dengan tangkapan layar versi Flutter yang sudah ada di `docs/screenshots`, tema
   terang dan gelap, ditambah daftar perbedaannya
@@ -263,12 +266,13 @@ tidak lebih baik dibuang:
   tingkat. AVX2 terpakai di kedua pustaka. Satu titik panas yang tersisa
   (mengubah RGB menjadi BGRA) hanya naik 10–13% dengan AVX2, jadi tidak ada AVX
   tulisan sendiri.
-- [ ] **T3.S3 (S) Tekstur dinamis.** Tanpa salinan CPU dan unggah bertahap.
+- [x] **T3.S3 (S) Tekstur dinamis.** Tanpa salinan CPU dan unggah bertahap.
   Dipakai hanya bila tersedia di ketiga OS. Dari kode sumbernya (belum diukur):
   GPUI Fast 0.1.24 punya backend Vulkan, Direct3D 11, dan Metal. Harganya: tanpa
   salinan CPU, gambar hilang saat GPU di-reset (di Windows wajar terjadi) dan
   halamannya harus di-decode ulang, dan tekstur harus dilepas sendiri.
-  Dikerjakan hanya bila RAM di Windows melewati batas (T7.5).
+  Dikerjakan hanya bila RAM di Windows melewati batas (T7.5). Hasil: 150–155 MB
+  dari 250 MB, jadi tidak dikerjakan.
 - [x] **T3.S4 (S) Ketajaman dan sambungan.** Bandingkan dengan halaman yang
   di-resize utuh; periksa batas tile di layar. Hasil: halaman 1600x7000 berpola
   halus yang tampil selebar 1000 piksel berbeda paling banyak 2 dari 255 tingkat
@@ -401,7 +405,7 @@ Butuh: G2.
   Windows 16,5 MB (2.11.2: 19,4), installer 12,9 MB (15,7), tarball Linux 21,7 MB
   (16,3, jadi lebih besar). Fitur Kit sudah minimum; sisanya dibawa `gpui-fast`
   sendiri. Angkanya ada di `docs/technical.md`.
-- [ ] **T7.5 (S) Uji di Windows dan macOS.** Butuh PC Windows sungguhan. Pasang
+- [x] **T7.5 (S) Uji di Windows dan macOS.** Butuh PC Windows sungguhan. Pasang
   dari artefak CI, baca satu komik, jalankan bench. Periksa: kelancaran scroll,
   tombol jendela (bug Kit #4598), ketajaman teks dan gambar pada skala 100%,
   125%, 150%, RAM di Task Manager. Masalah yang muncul menjadi tugas baru, dan
@@ -427,7 +431,8 @@ Butuh: G2.
   `F11` tadinya hanya berlaku di reader, dan notifikasinya tidak punya tombol
   untuk mengunduh atau mengabaikan.
 
-  Belum diperiksa: bench di Linux dengan kode terbaru, dan macOS sungguhan.
+  Bench di Linux dengan kode terbaru juga lolos. Belum diperiksa: macOS sungguhan.
+  G3 diputuskan 24 Desember 2026: ya.
 - [ ] **T7.6 (M) Dokumen dan situs.** `README.md`, `docs/technical.md`,
   tangkapan layar, teks situs dua bahasa. Semua isi teknis dan hasil benchmark
   yang perlu bertahan pindah ke `docs/technical.md`, lalu `docs/gpui` dihapus.

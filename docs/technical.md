@@ -606,7 +606,9 @@ step. `site/screenshots`, `site/icon.svg` and `site/fonts` are symlinks to
 with a wheel event every 16 ms, samples the process from outside and compares the
 result with the budgets in `xtask/src/bench/budgets.rs`. The machine has to be
 idle and cooled down: right after a long build the same binary drops a few frames
-and uses a few percent more CPU.
+and uses a few percent more CPU. A laptop has to be plugged in: on battery the
+one below holds its CPU at 2.4 of 3.7 GHz, and the app then takes 0.47 s to the
+first picture and 53% CPU.
 
 All figures use a 1280x720 window, zoom 0.7, no page gap, unlimited scroll and the
 `perf` profile. "Blank" is the mean share of the screen without a picture. Memory
@@ -621,19 +623,19 @@ webtoon with JPEG pages 800 px wide and up to 3,000 px tall.
 
 | | Budget | Measured |
 | --- | --- | --- |
-| Opening until the first picture, warm disk cache | 0.35 s | 0.34 s (0.32–0.35) |
+| Opening until the first picture, warm disk cache | 0.35 s | 0.30 s (0.30–0.35) |
 | 12,000 px/s: gaps between frames over 33 ms in 12 s | 2 | 1 |
 | 12,000 px/s: gaps over 50 ms | 0 | 0 |
 | 12,000 px/s: blank | 0.5% | 0.12% |
 | 25,000 px/s: blank | 1% | 0.22% |
 | 12,000 px/s: CPU, of one core | 50% | 38% |
-| Memory while scrolling | 250 MB | 182 MB (peak 190) |
+| Memory while scrolling | 250 MB | 175 MB (peak 188) |
 
-- With a cold disk cache the first picture shows after 0.39 s, and 12,000 px/s has
-  6 gaps over 33 ms.
-- At 25,000 px/s the CPU is at 98% of one core, with 7 gaps over 33 ms.
-- Standing still in the reader the app uses 193 MB. With shared libraries it uses
-  about 315 MB.
+- With a cold disk cache an earlier run the same day showed the first picture
+  after 0.39 s and had 6 gaps over 33 ms at 12,000 px/s.
+- At 25,000 px/s the CPU is at 91% of one core, with 2 gaps over 33 ms.
+- Standing still in the reader the app uses 182 MB. With shared libraries it uses
+  about 320 MB.
 
 ### Windows, 24 December 2026
 

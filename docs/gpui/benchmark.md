@@ -165,8 +165,31 @@ detik. Sebabnya pengawas folder pustaka: ia menelusuri semua folder komik
 sebelum siap (±0,7 detik), dan itu berjalan di thread UI sebelum jendela dibuka.
 Sekarang ia berjalan di latar. Satu dari lima pembukaan waktu itu memakan 48
 detik, yaitu yang paling pertama; dugaannya penelusuran yang sama dari HDD yang
-belum masuk cache, dan itu belum dibuktikan karena mengosongkan cache folder
-butuh akses root.
+belum masuk cache. Diperiksa malamnya, tepat setelah PC dinyalakan: menelusuri
+semua folder dari HDD dingin memakan 67 detik, dari cache 4 detik, jadi dugaan
+itu masuk akal. Daftar pustakanya sendiri 2,2 detik dari HDD dingin dan 8 ms dari
+cache (T2.8).
+
+### Kode terbaru (malamnya, commit `79d1b14`)
+
+PC, komik, dan bab yang sama; kernelnya sudah naik dari 7.3.9 ke 7.4.0. Semua
+batas lolos.
+
+| Skenario | Hasil |
+| --- | --- |
+| Buka sampai gambar pertama (median 5 kali) | 0,30 detik (0,30–0,35) |
+| 12.000 px/detik, cache hangat | 60,1 fps; 1 jeda di atas 20 ms, juga di atas 33 ms; layar kosong 0,12%; CPU 38% |
+| 12.000 px/detik, cache dingin | 60,2 fps; tanpa jeda di atas 20 ms; gambar pertama 0,29 detik |
+| 25.000 px/detik | 59,6 fps; 11 jeda di atas 20 ms, 2 di antaranya di atas 33 ms; layar kosong 0,22%; CPU 91% |
+| Memori milik app saat scroll | 175 MB (puncak 188 MB); 182 MB saat diam di reader |
+| Memori termasuk pustaka bersama | ±320 MB |
+
+- Pada jalan "cache dingin" gambar pertama tidak lebih lambat daripada cache
+  hangat, jadi disknya mungkin tidak benar-benar dingin. Angka 0,39 detik di atas
+  lebih bisa dipegang.
+- **Charger harus tercolok.** Dengan baterai, firmware laptop ini menahan CPU di
+  2,4 dari 3,7 GHz, dan app yang sama gagal di dua batas: gambar pertama 0,47
+  detik dan CPU 53%.
 
 ## Windows (24 Desember 2026)
 
