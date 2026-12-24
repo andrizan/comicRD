@@ -108,10 +108,12 @@ cargo run -p xtask -- shot --out library.png --title ComicRD -- target/debug/com
   KWin).
 - `cargo test -p comicrd_app pictures -- --ignored` draws `docs/screenshots` anew:
   the real app on a sample library, rendered to memory on any system.
-- Data lives in `comicrd-gpui-prototype` under `%APPDATA%` (Windows),
-  `$XDG_DATA_HOME` or `~/.local/share` (Linux) and
-  `~/Library/Application Support` (macOS): the database, covers, extracted
-  archives and logs.
+- Data lives in the folder 2.x used: `%APPDATA%\Andrizan\ComicRD` (Windows),
+  `com.andrizan.comicrd` under `$XDG_DATA_HOME` or `~/.local/share` (Linux) and
+  under `~/Library/Application Support` (macOS). It holds the database, covers,
+  extracted archives and logs. A version that ends in `-dev` uses
+  `comicrd-gpui-prototype` instead, so that trying it never changes the database
+  of an installed 2.x (`platform/paths.rs`).
 
 | Profile | For | Settings |
 | --- | --- | --- |

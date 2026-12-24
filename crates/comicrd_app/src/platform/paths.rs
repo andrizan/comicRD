@@ -2,9 +2,25 @@
 
 use std::path::PathBuf;
 
-/// The folder's name until the app takes over the data of 2.x: its own, so
-/// trying it never touches real data.
-const FOLDER: &str = "comicrd-gpui-prototype";
+/// The folder of 2.x, whose data the app takes over. On macOS 2.x ran in a
+/// sandbox that kept it from every library outside, so nothing is taken from
+/// there.
+const RELEASE_FOLDER: &str = if cfg!(target_os = "windows") {
+    r"Andrizan\ComicRD"
+} else {
+    "com.andrizan.comicrd"
+};
+/// A development version keeps to itself: 2.x cannot read its database any more
+/// once this app has opened it.
+const DEV_FOLDER: &str = "comicrd-gpui-prototype";
+
+fn folder(version: &str) -> &'static str {
+    if version.ends_with("-dev") {
+        DEV_FOLDER
+    } else {
+        RELEASE_FOLDER
+    }
+}
 
 /// The folder of the database, covers and logs.
 pub fn data_dir() -> PathBuf {
@@ -16,5 +32,18 @@ pub fn data_dir() -> PathBuf {
     } else {
         var("XDG_DATA_HOME").or_else(|| var("HOME").map(|home| home.join(".local/share")))
     };
-    base.unwrap_or_else(std::env::temp_dir).join(FOLDER)
+    base.unwrap_or_else(std::env::temp_dir)
+        .join(folder(env!("CARGO_PKG_VERSION")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_release_takes_over_the_data_of_2x() {
+        assert_eq!(folder("3.0.0-dev"), DEV_FOLDER);
+        assert_eq!(folder("3.0.0-beta.1"), RELEASE_FOLDER);
+        assert_eq!(folder("3.0.0"), RELEASE_FOLDER);
+    }
 }

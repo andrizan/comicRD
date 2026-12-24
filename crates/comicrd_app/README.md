@@ -4,8 +4,9 @@ The ComicRD desktop app in Rust, on [GPUI Kit](https://github.com/longbridge/gpu
 with the GPUI Fast engine. The design is described in
 [`docs/technical.md`](../../docs/technical.md).
 
-Until its first release it keeps its own data folder (`comicrd-gpui-prototype`)
-and never opens the database of an installed 2.x.
+A development version (`-dev` in `Cargo.toml`) keeps its own data folder
+(`comicrd-gpui-prototype`) and never opens the database of an installed 2.x; a
+release takes that one over.
 
 ## Run
 

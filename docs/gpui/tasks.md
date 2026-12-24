@@ -57,8 +57,9 @@ Catatan kerja untuk sesi berikutnya:
   dingin; ulangi sekali sebelum menganggap kegagalan sebagai kemunduran.
 - Notifikasi rilis baru hanya muncul bila ada rilis yang lebih baru dari app.
   Untuk mencobanya di Windows: `ComicRD.exe --as-version 2.0.0`.
-- App masih memakai folder data sendiri (`comicrd-gpui-prototype`) sampai T7.1:
-  membuka database 2.x memigrasikannya, dan 2.x tidak bisa membacanya lagi.
+- Versi `-dev` memakai folder data sendiri (`comicrd-gpui-prototype`): membuka
+  database 2.x memigrasikannya, dan 2.x tidak bisa membacanya lagi. Begitu versinya
+  diganti untuk rilis (termasuk beta), app memakai folder data 2.x.
 - Harness ukur Flutter dan skrip ukur lama hanya ada di satu PC
   (`target/bench-tools`, tidak masuk git). Tidak dibutuhkan lagi kecuali untuk
   mengulang perbandingan dengan Flutter.
@@ -371,9 +372,16 @@ Butuh: Fase 1.
 
 Butuh: G2.
 
-- [ ] **T7.1 (S) Folder data yang sama.** Butuh TC.1. Pakai folder data app
+- [x] **T7.1 (S) Folder data yang sama.** Butuh TC.1. Pakai folder data app
   Flutter di tiap OS. *Selesai jika:* salinan database 2.x termigrasi dan terbuka
   dengan progres, bookmark, dan pengaturan utuh.
+
+  Hasil (24 Desember 2026): versi rilis memakai folder 2.x, versi `-dev` tetap
+  memakai foldernya sendiri. Dicoba pada salinan database 2.x sungguhan (13 komik,
+  311 chapter, 67 progres): tidak ada baris yang hilang dan semua pengaturan
+  terbaca. Database itu tidak berisi bookmark; bookmark hanya diuji lewat
+  `library_keys`. Di macOS tidak ada data yang diambil, karena 2.x berjalan di
+  sandbox yang tidak bisa membuka pustaka di luarnya.
 - [x] **T7.2 (L) Paket.** Tarball Linux, zip portabel dan installer Inno Windows
   (`AppId` sama, file 2.x dihapus, `/RELAUNCH=1` tetap jalan), bundle macOS
   (hanya Apple Silicon), ikon dan manifest.
