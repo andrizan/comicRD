@@ -651,7 +651,7 @@ ulang.
 | --- | --- |
 | Windows dan macOS baru diuji setelah kode lengkap; masalah berat di sana ketahuan terlambat | build dan tes otomatis di ketiga OS sejak awal; kode khusus OS dipisah di `platform/` |
 | GPUI Fast masih 0.1.x; API bisa berubah | versi dikunci persis; API tingkat rendah hanya dipakai di `strip.rs`, `services/tiles.rs`, dan `bench/`; upgrade selalu disertai bench |
-| Bug Kit yang diketahui: scrollbar memicu banyak render ulang (#4956); pita resize menutupi tombol jendela di Windows (#4598) | scrollbar reader milik sendiri; diperiksa di G3 |
+| Bug Kit yang diketahui: scrollbar memicu banyak render ulang (#4956); pita resize menutupi tombol jendela di Windows (#4598) | scrollbar reader milik sendiri; #4598 tidak berlaku, karena bilah judulnya milik Windows (diperiksa di T7.5) |
 | Frame terakhir animasi tombol kadang tidak tergambar (belum pasti) | T3.11 |
 | Desain belum dibuktikan di layar | G1 |
 | Kit tidak punya teks bahasa Indonesia | label selalu dari app |
@@ -741,7 +741,7 @@ dan backup yang dipulihkan tidak berguna.
 | OS | API | Status |
 | --- | --- | --- |
 | Linux | Vulkan, lewat wgpu | terverifikasi di PC acuan (Radeon Vega 8, driver RADV) |
-| Windows | Direct3D 11, teks lewat DirectWrite | dari kode GPUI Fast; belum dijalankan |
+| Windows | Direct3D 11, teks lewat DirectWrite | terverifikasi di satu PC (GeForce RTX 4060, Windows 11) |
 | macOS | Metal | dari kode GPUI Fast; belum dijalankan |
 
 - App Flutter di Linux menggambar dengan OpenGL ES (Impeller). App Rust tidak.

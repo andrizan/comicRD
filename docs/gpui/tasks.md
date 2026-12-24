@@ -28,9 +28,10 @@ Setiap tugas baru selesai bila:
 Selesai dan terverifikasi: 58 dari 73 tugas. Semua layar dan fitur 2.11 sudah
 ada di app Rust, berjalan di atas core asli.
 
-- **Tes:** `xtask check` bersih; di CI, tes Linux dan Windows lulus.
-- **Kinerja:** semua batas `xtask bench` lolos dengan app lengkap
-  (`benchmark.md`). Sisa ruang waktu buka tipis: 340 dari 350 ms.
+- **Tes:** `xtask check` bersih, juga di PC Windows; di CI, tes Linux dan
+  Windows lulus.
+- **Kinerja:** semua batas `xtask bench` lolos dengan app lengkap, di Linux dan di
+  Windows (`benchmark.md`). Sisa ruang waktu buka tipis: 340 dari 350 ms.
 - **Identitas komik:** migrasinya dicoba pada salinan sebuah database sungguhan
   dengan puluhan ribu bab: tidak ada yang hilang atau tergabung, di bawah satu
   detik.
@@ -38,8 +39,11 @@ ada di app Rust, berjalan di atas core asli.
   `package` di CI mengunggahnya sebagai artefak untuk dicoba, tanpa menerbitkan
   apa pun.
 
-Yang tersisa sebelum bisa dicoba di Windows (G3):
+Yang tersisa untuk G3:
 
+- Sisa T7.5 yang perlu dilihat orang: skala 100% dan 150%, layar penuh, dan
+  notifikasi rilis baru.
+- Perbaikan yang muncul dari uji Windows belum dicoba di Linux (tes dan bench).
 - Tes macOS di CI (T0.4). Paket untuk ketiga OS sudah jadi dan tes Linux dan
   Windows lulus; tes macOS belum sempat berjalan karena GitHub kehabisan mesin
   macOS. Uji di Windows tidak perlu menunggunya.
@@ -383,6 +387,22 @@ Butuh: G2.
   tombol jendela (bug Kit #4598), ketajaman teks dan gambar pada skala 100%,
   125%, 150%, RAM di Task Manager. Masalah yang muncul menjadi tugas baru, dan
   perbaikannya harus lolos tes dan bench di Linux. *Selesai jika:* G3 diputuskan.
+
+  Hasil di Windows sejauh ini (24 Desember 2026, dari build lokal, bukan artefak
+  CI): semua batas bench lolos, scroll halus 165 fps di layar 165 Hz, ±60 MB di
+  Task Manager, teks dan gambar tajam pada skala 125%. Bug Kit #4598 tidak
+  berlaku, karena bilah judulnya milik Windows: letak tombolnya sama dengan
+  jendela Windows biasa. Yang ditemukan dan sudah diperbaiki, keduanya bukan
+  khusus Windows:
+  - Sampul webtoon pecah. Halaman pertama 720x5360 dikecilkan sampai muat di
+    kotak sampul, sehingga lebarnya tinggal 40 px. Sekarang halaman yang terlalu
+    tinggi dipotong dari atas setinggi sampul, dan yang terlalu lebar diambil
+    tengahnya.
+  - Pengaturan menghitung judul dari database, jadi komik yang belum pernah
+    dibuka tidak terhitung. Sekarang dari isi folder.
+
+  Belum diperiksa: skala 100% dan 150%, layar penuh, notifikasi rilis baru, dan
+  macOS.
 - [ ] **T7.6 (M) Dokumen dan situs.** `README.md`, `docs/technical.md`,
   tangkapan layar, teks situs dua bahasa.
 - [ ] **T7.7 (S) Beta.** Rilis pra-rilis dan kumpulkan masalah. *Selesai jika:* G4

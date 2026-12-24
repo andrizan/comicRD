@@ -167,3 +167,50 @@ Sekarang ia berjalan di latar. Satu dari lima pembukaan waktu itu memakan 48
 detik, yaitu yang paling pertama; dugaannya penelusuran yang sama dari HDD yang
 belum masuk cache, dan itu belum dibuktikan karena mengosongkan cache folder
 butuh akses root.
+
+## Windows (24 Desember 2026)
+
+Pengukuran pertama di Windows, dengan perintah dan batas yang sama. PC-nya jauh
+lebih kencang daripada laptop acuan, jadi angkanya **tidak bisa dibandingkan**
+dengan tabel Linux di atas; gunanya memeriksa batas dan mencari masalah khusus
+Windows.
+
+| | |
+| --- | --- |
+| CPU | AMD Ryzen 9 9900X, 12 core / 24 thread |
+| RAM | 32 GB |
+| GPU | NVIDIA GeForce RTX 4060, driver 32.0.16.2147, Direct3D 11 |
+| Layar | 1920x1080, 165 Hz, skala 125% |
+| Disk | NVMe |
+| Sistem | Windows 11 Pro 26300 |
+
+Dua komik: JPEG selebar 800 px, disamakan dengan komik acuan, dan WebP selebar
+850 px. Semua batas lolos.
+
+| Skenario | JPEG | WebP |
+| --- | --- | --- |
+| Buka sampai gambar pertama (median 5 kali) | 0,33 detik (0,29–0,36) | 0,25 detik (0,24–0,26) |
+| 12.000 px/detik, cache hangat | 68 fps; tanpa jeda di atas 20 ms; layar kosong 0,12%; CPU 17% | 65 fps; 4 jeda di atas 20 ms, tidak ada di atas 33 ms; layar kosong 0,12%; CPU 20% |
+| 12.000 px/detik, cache dingin | 68 fps; 2 jeda di atas 20 ms, tidak ada di atas 33 ms | tidak diukur |
+| 25.000 px/detik | 82 fps; tanpa jeda di atas 20 ms; layar kosong 0,14%; CPU 33% | 77 fps; 6 jeda di atas 20 ms, tidak ada di atas 33 ms; layar kosong 0,15%; CPU 55% |
+| Memori milik app saat scroll | 150 MB (puncak 159 MB) | 155 MB (puncak 180 MB) |
+| Memori termasuk pustaka bersama | 201 MB | 206 MB |
+
+- Bench mengirim ±56 event roda per detik, dan itu yang menentukan fps-nya,
+  bukan kemampuan app. Scroll halus (PageDown) di jendela yang aktif berjalan di
+  165 fps, sesuai layarnya.
+- Memori milik app adalah RAM app sendiri ditambah memori GPU, seperti di Linux.
+  Task Manager hanya menampilkan RAM-nya: ±60 MB saat membaca, ditambah ±70 MB
+  memori GPU (sebagian besar di kartu grafis).
+- Waktu buka JPEG berubah-ubah antar pengukuran (median 297, 328, dan 333 ms),
+  jadi ruang ke batas 350 ms tipis di sini juga.
+
+Tiga hal membuat pengukuran awal salah, dan semuanya ada di alat ukurnya:
+
+- Timer GPUI di Windows berdetak tiap 15,6 ms, jadi event "tiap 16 ms" datang
+  tiap 31 ms: scroll berjalan setengah kecepatan pada 30–35 fps. Bench sekarang
+  menunggu dengan cara yang tepat waktu.
+- GPUI membatasi jendela yang tidak aktif ke 30 fps. Itu wajar saat dipakai,
+  tetapi hasil ukur jadi bergantung pada letak fokus. Batas itu dimatikan hanya
+  saat bench.
+- Memori dan CPU proses belum bisa dibaca di Windows; sekarang bisa.
