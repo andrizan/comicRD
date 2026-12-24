@@ -434,7 +434,8 @@ there.
 
 A lavender-cream ground with white cards and tinted shadows, radii of 12 to 28,
 one control height, the accent colour for what is active and amber for marks, set
-in Plus Jakarta Sans (OFL, built into the binary) with Lucide icons.
+in Plus Jakarta Sans with Lucide icons. Folder paths are in Ioskeley Mono NL, one
+weight of it. Both fonts are under the OFL and built into the binary.
 
 - `palette.rs`, `tokens.rs` and `typography.rs` hold every colour, size and text
   style. Feature code uses no others.

@@ -41,7 +41,7 @@ pub use typography::{TypeStyle, TypeStyled};
 
 use gpui_kit::App;
 
-/// Registers the font and installs the light and dark theme into the Kit.
+/// Registers the fonts and installs the light and dark theme into the Kit.
 ///
 /// Call it once, right after `gpui_kit::init`. The window starts in the
 /// system's mode; [`set_mode`] changes that at any time.

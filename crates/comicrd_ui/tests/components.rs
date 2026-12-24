@@ -708,6 +708,10 @@ fn the_mode_switches_our_palette_and_the_kits_theme_together(cx: &mut TestAppCon
                 );
             }
             assert_eq!(theme.font_family, comicrd_ui::typography::FONT_FAMILY);
+            assert_eq!(
+                theme.mono_font_family,
+                comicrd_ui::typography::MONO_FONT_FAMILY
+            );
             assert_eq!(theme.radius, px(10.));
         }
     });

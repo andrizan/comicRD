@@ -9,7 +9,7 @@ use gpui_kit::{App, Global, Hsla, Rgba, SharedString, Subscription, Window, Wind
 use crate::{
     palette::{DARK, LIGHT, Palette},
     tokens::radius,
-    typography::FONT_FAMILY,
+    typography::{FONT_FAMILY, MONO_FONT_FAMILY},
 };
 
 /// What the user chose.
@@ -105,6 +105,7 @@ fn config(mode: KitMode, palette: &Palette) -> ThemeConfig {
     };
     config.mode = mode;
     config.font_family = Some(FONT_FAMILY.into());
+    config.mono_font_family = Some(MONO_FONT_FAMILY.into());
     config.radius = Some(f32::from(radius::POPUP) as usize);
     config.radius_lg = Some(f32::from(radius::POPUP) as usize);
 

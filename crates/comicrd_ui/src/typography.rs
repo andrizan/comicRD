@@ -1,24 +1,30 @@
-//! The font and the text styles.
+//! The fonts and the text styles.
 
 use std::borrow::Cow;
 
 use gpui_kit::{App, FontWeight, Pixels, Styled, TextRenderingMode, px, relative};
 
-/// The one font family of the app, embedded in the binary.
+/// The font family of the app, embedded in the binary.
 pub const FONT_FAMILY: &str = "Plus Jakarta Sans";
+
+/// The font of folder paths, also embedded: the family without ligatures,
+/// which would redraw a name like `a->b`. It has one weight, medium, and that
+/// one stands in for the others.
+pub const MONO_FONT_FAMILY: &str = "Ioskeley Mono NL";
 
 /// Line height of text that sets none, the font's own ascent plus descent.
 const NATURAL_LINE: f32 = 1.26;
 
-const FONTS: [&[u8]; 5] = [
+const FONTS: [&[u8]; 6] = [
     include_bytes!("../assets/fonts/PlusJakartaSans-Regular.ttf"),
     include_bytes!("../assets/fonts/PlusJakartaSans-Medium.ttf"),
     include_bytes!("../assets/fonts/PlusJakartaSans-SemiBold.ttf"),
     include_bytes!("../assets/fonts/PlusJakartaSans-Bold.ttf"),
     include_bytes!("../assets/fonts/PlusJakartaSans-ExtraBold.ttf"),
+    include_bytes!("../assets/fonts/IoskeleyMonoNL-Medium.ttf"),
 ];
 
-/// Adds the font to the text system and says how glyphs are smoothed.
+/// Adds the fonts to the text system and says how glyphs are smoothed.
 ///
 /// Subpixel smoothing would put coloured fringes on the letters where the
 /// system asks for it; the design's text is smoothed in shades of grey.
@@ -128,3 +134,23 @@ pub trait TypeStyled: Styled + Sized {
 }
 
 impl<T: Styled + Sized> TypeStyled for T {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A misspelt family is not an error: the system's own font would show up
+    /// in its place.
+    #[test]
+    fn the_families_are_named_like_the_embedded_fonts() {
+        for family in [FONT_FAMILY, MONO_FONT_FAMILY] {
+            let name: Vec<u8> = family.encode_utf16().flat_map(u16::to_be_bytes).collect();
+            assert!(
+                FONTS
+                    .iter()
+                    .any(|font| font.windows(name.len()).any(|it| it == name)),
+                "{family}"
+            );
+        }
+    }
+}
