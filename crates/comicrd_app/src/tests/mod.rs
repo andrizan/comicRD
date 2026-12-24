@@ -6,5 +6,6 @@ mod app;
 mod comic;
 mod library;
 mod reader;
+mod settings;
 pub mod support;
 mod update;

@@ -37,8 +37,8 @@ use watch::Scan;
 pub mod model {
     pub use comicrd_core::{
         ChapterContext, ComicMeta, Favorite, LibraryScanStatus, LibrarySourceStatus,
-        LibraryStorageStats, OptimizeDatabaseResult, PageBookmark, PageInfo, RawChapter, RawComic,
-        ReadingHistoryEntry, ReadingProgress, SaveProgressPayload, SortBy, SortDir, resume_chapter,
+        OptimizeDatabaseResult, PageBookmark, PageInfo, RawChapter, RawComic, ReadingHistoryEntry,
+        ReadingProgress, SaveProgressPayload, SortBy, SortDir, resume_chapter,
     };
 
     pub use super::backend::LoadedChapter;

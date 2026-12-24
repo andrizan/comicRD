@@ -8,9 +8,9 @@ use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
 use comicrd_core::{
     ChapterContext, ComicMeta, ComicRdCore, Favorite, LibraryScanStatus, LibrarySourceStatus,
-    LibraryStorageStats, OpenChapterPayload, OptimizeDatabaseResult, PageBookmark, PageInfo,
-    RawChapter, RawComic, ReadingHistoryEntry, ReadingProgress, SavePageBookmarkPayload,
-    SaveProgressPayload, SortBy, SortDir,
+    OpenChapterPayload, OptimizeDatabaseResult, PageBookmark, PageInfo, RawChapter, RawComic,
+    ReadingHistoryEntry, ReadingProgress, SavePageBookmarkPayload, SaveProgressPayload, SortBy,
+    SortDir,
 };
 use futures::channel::oneshot;
 use gpui_kit::{App, Task};
@@ -125,10 +125,6 @@ impl Backend {
 
     pub fn library_comics(&self, by: SortBy, dir: SortDir, cx: &App) -> Reply<Vec<RawComic>> {
         self.read(cx, move |core| core.list_library_comics_raw(by, dir))
-    }
-
-    pub fn storage_stats(&self, cx: &App) -> Reply<LibraryStorageStats> {
-        self.read(cx, |core| core.get_library_storage_stats())
     }
 
     /// Makes `folder` the library. An empty one only forgets the current.

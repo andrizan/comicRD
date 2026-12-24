@@ -11,7 +11,7 @@ use crate::{
     services::{
         ServicesExt as _,
         events::AppEvent,
-        model::{LibraryScanStatus, LibrarySourceStatus, OptimizeDatabaseResult},
+        model::{LibraryScanStatus, LibrarySourceStatus, OptimizeDatabaseResult, SortBy, SortDir},
         query::Query,
     },
 };
@@ -27,8 +27,8 @@ pub enum Outcome {
 pub struct SettingsStore {
     status: Query<LibrarySourceStatus>,
     database_size: Query<i64>,
-    /// Comics in the library.
-    titles: Query<i64>,
+    /// Comics in the library folder, also those the database has not met yet.
+    titles: Query<usize>,
     pub exported: Option<Outcome>,
     pub imported: Option<Outcome>,
     pub optimizing: bool,
@@ -64,7 +64,7 @@ impl SettingsStore {
     }
 
     pub fn titles(&self) -> Option<usize> {
-        self.titles.value().map(|titles| count(*titles))
+        self.titles.value().copied()
     }
 
     /// Looks at the library folder and the database again.
@@ -74,10 +74,10 @@ impl SettingsStore {
         Query::load(self, |this| &mut this.status, status, cx, |_, _| {});
         let size = backend.database_size(cx);
         Query::load(self, |this| &mut this.database_size, size, cx, |_, _| {});
-        let stats = backend.storage_stats(cx);
+        let comics = backend.library_comics(SortBy::Name, SortDir::Asc, cx);
         let titles = cx
             .background_executor()
-            .spawn(async move { Ok(stats.await?.comic_count) });
+            .spawn(async move { Ok(comics.await?.len()) });
         Query::load(self, |this| &mut this.titles, titles, cx, |_, _| {});
     }
 
