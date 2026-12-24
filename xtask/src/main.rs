@@ -4,7 +4,7 @@
 //! - `package`: builds what a release offers for this system.
 //! - `shot`: photographs a window without showing it on the desktop.
 //! - `bench`: runs the app's `--bench` scenarios and holds them against the
-//!   budgets of `docs/gpui/architecture.md`.
+//!   budgets in `bench/budgets.rs`.
 
 mod bench;
 mod check;
@@ -25,7 +25,7 @@ cargo run -p xtask -- <task>
         stand in for the options
   package [--profile release]
         makes dist/: a tarball on Linux, a zip and an installer on Windows
-        (needs Inno Setup 6), an application bundle on macOS
+        (needs Inno Setup 7.1.1), an application bundle on macOS
   shot --out FILE.png --title WINDOW_TITLE [--size 1440x900] [--scale 1]
         [--delay SECONDS] -- PROGRAM [ARGS...]";
 

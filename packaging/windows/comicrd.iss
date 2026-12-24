@@ -2,9 +2,12 @@
 ; /DAppVersion=..., /DStage=<folder with the files to install> and
 ; /DOutput=<folder for the installer>.
 ;
-; AppId is the one of the Flutter versions (2.x), so this installs over them.
+; AppId is the one of 2.x, so this installs over it.
 ; The in-app updater of 2.x and of this version relies on /RELAUNCH=1 and on
 ; the uninstaller being called unins000.exe.
+#if Ver < EncodeVer(7, 1, 1)
+  #error Inno Setup 7.1.1 or later is needed
+#endif
 #define MyAppName "ComicRD"
 #define MyAppPublisher "andrizan"
 #define MyAppURL "https://github.com/andrizan/comicRD"
@@ -61,8 +64,7 @@ Type: files; Name: "{app}\dartjni.dll"
 Type: files; Name: "{app}\file_selector_windows_plugin.dll"
 Type: files; Name: "{app}\screen_retriever_windows_plugin.dll"
 Type: files; Name: "{app}\window_manager_plugin.dll"
-Type: files; Name: "{app}\nativeapi.dll"
-Type: files; Name: "{app}\native_assets.json"
+Type: files; Name: "{app}\cnativeapi.dll"
 
 [Files]
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

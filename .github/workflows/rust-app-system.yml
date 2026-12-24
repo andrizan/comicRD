@@ -54,10 +54,24 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup-rust-app
 
+      # From its own releases: the runner and Chocolatey still have version 6.
       - name: Install Inno Setup (Windows)
         if: runner.os == 'Windows'
-        shell: bash
-        run: choco install innosetup -y --no-progress
+        shell: pwsh
+        env:
+          VERSION: "7.1.1"
+          SHA256: 8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0
+        run: |
+          $setup = "$env:RUNNER_TEMP\innosetup.exe"
+          $folder = "$env:RUNNER_TEMP\innosetup"
+          $tag = "is-" + $env:VERSION.Replace(".", "_")
+          Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$env:VERSION-x64.exe" -OutFile $setup
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne $env:SHA256) {
+            throw "Inno Setup $env:VERSION is not the file it should be"
+          }
+          $run = Start-Process $setup -Wait -PassThru -ArgumentList "/PORTABLE=1", "/VERYSILENT", "/SUPPRESSMSGBOXES", "/DIR=`"$folder`""
+          if ($run.ExitCode -ne 0) { throw "Inno Setup's installer failed: $($run.ExitCode)" }
+          Add-Content $env:GITHUB_PATH $folder
 
       - name: Package
         shell: bash

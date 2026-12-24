@@ -10,8 +10,8 @@ use std::{
 
 use crate::workspace;
 
-/// What the installed program is called, as in the Flutter versions: menus,
-/// shortcuts and the AUR package point at it.
+/// What the installed program is called, as in 2.x: menus, shortcuts and the
+/// AUR package point at it.
 const PROGRAM: &str = "ComicRD";
 
 pub fn run(args: &[String]) -> Result<(), String> {
@@ -119,10 +119,10 @@ fn windows(dist: &Path, version: &str, program: &Path) -> Result<Vec<PathBuf>, S
             .arg("."),
     )?;
 
-    let program_files = std::env::var_os("ProgramFiles(x86)").ok_or("no ProgramFiles(x86)")?;
     let define = |name: &str, value: &Path| format!("/D{name}={}", value.display());
+    // Inno Setup 7, which Scoop and CI put on the PATH.
     run_tool(
-        Command::new(PathBuf::from(program_files).join("Inno Setup 6\\ISCC.exe"))
+        Command::new("ISCC")
             .arg("/Qp")
             .arg(format!("/DAppVersion={version}"))
             .arg(define("Stage", &stage))
@@ -362,6 +362,28 @@ mod tests {
             "{param:relaunch|0}",
         ] {
             assert!(script.contains(needed), "{needed}");
+        }
+    }
+
+    /// Everything the Windows releases up to 2.11.2 installed besides the
+    /// program itself; what is not named here stays behind after an update.
+    #[test]
+    fn the_installer_removes_what_2_x_installed() {
+        let script = read(&workspace::root().join("packaging/windows/comicrd.iss")).unwrap();
+        for left_behind in [
+            "data\\flutter_assets",
+            "data\\app.so",
+            "data\\icudtl.dat",
+            "flutter_windows.dll",
+            "comicrd_bridge.dll",
+            "dartjni.dll",
+            "cnativeapi.dll",
+            "file_selector_windows_plugin.dll",
+            "screen_retriever_windows_plugin.dll",
+            "window_manager_plugin.dll",
+        ] {
+            let line = format!("Name: \"{{app}}\\{left_behind}\"");
+            assert!(script.contains(&line), "{left_behind}");
         }
     }
 }
