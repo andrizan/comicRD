@@ -253,7 +253,10 @@ kept, so going back shows them at once. A reading session lives while the reader
 is open. Only the page on screen has a view.
 
 The window remembers its size and whether it was maximised
-(`platform/window_state.rs`). On Linux a window asked to open maximised opens
+(`platform/window_state.rs`). In full screen or minimised it no longer says that
+it was, so `LastSeen` follows its state meanwhile. The state and the page being
+read are also stored when the system ends the app without closing its window
+(`quit_with_the_window`). On Linux a window asked to open maximised opens
 plain, so it is maximised after its first frame; and with a fractional scale
 Wayland reports a display smaller than it is, so a display's size is never used
 to cut the window down.

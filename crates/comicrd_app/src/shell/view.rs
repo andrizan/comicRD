@@ -15,7 +15,7 @@ use crate::{
     i18n::Locale,
     nav::Route,
     page::ToggleFullscreen,
-    platform::window_state::{self, WindowState},
+    platform::window_state::{self, LastSeen, WindowState},
     prefs::Appearance,
     services::{ServicesExt as _, events::AppEvent},
 };
@@ -50,8 +50,7 @@ pub struct Shell {
     reader: Option<Entity<ReaderView>>,
     /// What is on screen; the navigator may already say something else.
     route: Route,
-    /// Where the window last sat as a plain window (see `WindowState::of`).
-    windowed: Option<Bounds<Pixels>>,
+    last_seen: LastSeen,
     /// Store the window's size and state when it closes.
     remember_window: bool,
     _subscriptions: Vec<Subscription>,
@@ -59,7 +58,7 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(
-        windowed: Option<Bounds<Pixels>>,
+        stored: Option<WindowState>,
         remember_window: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -68,11 +67,7 @@ impl Shell {
         let nav = cx.services().nav.clone();
         let events = cx.services().events.clone();
         let subscriptions = vec![
-            cx.observe_window_bounds(window, |this, window, _| {
-                if let WindowBounds::Windowed(rect) = window.window_bounds() {
-                    this.windowed = Some(rect);
-                }
-            }),
+            cx.observe_window_bounds(window, |this, window, _| this.last_seen.look(window)),
             cx.observe_in(&nav, window, Self::follow_nav),
             comicrd_ui::follow_system(window, cx),
             // What had the focus is gone (a panel that closed, a row that
@@ -97,7 +92,7 @@ impl Shell {
             reader: None,
             route: Route::Library,
             library,
-            windowed,
+            last_seen: LastSeen::new(stored),
             remember_window,
             _subscriptions: subscriptions,
         };
@@ -219,7 +214,7 @@ impl Shell {
     pub fn before_closing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.end_reading(window, cx);
         if self.remember_window {
-            let state = WindowState::of(window.window_bounds(), self.windowed);
+            let state = self.last_seen.state(window);
             cx.backend()
                 .store(window_state::SETTING, state.to_json(), cx);
         }
@@ -235,6 +230,14 @@ impl Shell {
 
 /// Closes the window the way its close button does.
 fn close_window(window: AnyWindowHandle, cx: &mut App) {
+    before_closing(window, cx);
+    window
+        .update(cx, |_, window, _| window.remove_window())
+        .ok();
+}
+
+/// Has the shell in `window` store what it stores when the window closes.
+pub fn before_closing(window: AnyWindowHandle, cx: &mut App) {
     window
         .update(cx, |root, window, cx| {
             if let Ok(root) = root.downcast::<gpui_kit::base::Root>()
@@ -242,7 +245,6 @@ fn close_window(window: AnyWindowHandle, cx: &mut App) {
             {
                 shell.update(cx, |shell, cx| shell.before_closing(window, cx));
             }
-            window.remove_window();
         })
         .ok();
 }

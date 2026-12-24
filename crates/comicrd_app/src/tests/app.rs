@@ -18,6 +18,7 @@ use crate::{
     features::reader,
     nav::Route,
     page,
+    platform::window_state::{self, WindowState},
     prefs::{Appearance, LibraryTab},
     services::ServicesExt as _,
     shell::{self, Shell},
@@ -650,6 +651,27 @@ fn f11_fills_the_screen_on_every_page(cx: &mut TestAppContext) {
     app.press("f11", cx);
     app.press("escape", cx);
     assert!(!full(cx) && matches!(app.route(cx), Route::Reader(_)));
+}
+
+/// The system shuts down while a chapter is open: nobody closes the window,
+/// and what closing stores is stored all the same.
+#[gpui_kit::test]
+fn the_system_ending_the_app_stores_what_closing_does(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let app = open(&library, cx);
+    cx.update(|cx| crate::bootstrap::quit_with_the_window(cx));
+    app.click(comic_id(&comic), cx);
+    app.click(chapter_row(&comic, "Chapter 1"), cx);
+    let state = || app.core.get_setting(window_state::SETTING).unwrap();
+    assert_eq!(state(), None);
+    // Turned a page, and no pause after it that would have stored it.
+    app.window
+        .update(cx, |_, window, cx| window.press("end", cx))
+        .unwrap();
+    cx.quit();
+    let state = state().and_then(|state| WindowState::from_json(&state));
+    assert_eq!(state.map(|it| (it.width, it.height)), Some((1280., 800.)));
+    assert!(stored(&app.core, &comic, "Chapter 1").is_read);
 }
 
 /// The list keeps its place while a comic is looked at.

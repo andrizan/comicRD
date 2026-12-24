@@ -106,7 +106,17 @@ fn go_to_start(options: &Options, chapter: Option<i64>, cx: &mut App) {
     cx.update_prefs(|prefs| prefs.library_tab = tab);
 }
 
-fn quit_with_the_window(cx: &App) {
+pub(crate) fn quit_with_the_window(cx: &App) {
+    // The system can end the app without closing its window: when it shuts
+    // down or the user logs out, and from the app's menu on macOS.
+    cx.on_app_quit(|cx| {
+        for window in cx.windows() {
+            shell::before_closing(window, cx);
+        }
+        Services::close(cx);
+        async {}
+    })
+    .detach();
     cx.on_window_closed(|cx, _| {
         if cx.windows().is_empty() {
             Services::close(cx);
@@ -168,8 +178,7 @@ fn open_window(options: Options, core: &ComicRdCore, cx: &mut App) {
         ..Default::default()
     };
     gpui_kit::open_window(window, cx, move |window, cx| {
-        let windowed = stored.map(WindowState::windowed);
-        let shell = cx.new(|cx| Shell::new(windowed, remember, window, cx));
+        let shell = cx.new(|cx| Shell::new(stored, remember, window, cx));
         let maximize = stored.is_some_and(|state| state.maximized);
         window.on_next_frame(move |window, _| {
             graphics::report(window);

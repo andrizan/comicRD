@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [features]
 # Frame timings and the `--bench` harness. Not in shipped builds.
-bench = ["gpui-kit/profiler", "dep:windows-sys"]
+bench = ["gpui-kit/profiler"]
 
 [dependencies]
 comicrd_core = { path = "../comicrd_core" }
@@ -35,11 +35,13 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 libc = "0.2"
 
-# For the `bench` feature only.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101", optional = true, features = [
+raw-window-handle = "0.6"
+# The `System` features are for the benchmark.
+windows-sys = { version = "0.101", features = [
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 
 [target.'cfg(windows)'.build-dependencies]

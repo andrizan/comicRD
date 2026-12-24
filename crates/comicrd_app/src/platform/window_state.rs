@@ -1,11 +1,13 @@
 //! The window's size, place and whether it was maximised, kept between runs.
 //!
-//! A minimised window has no state of its own to keep: the system reports the
-//! state it goes back to, and that is what is saved, so the app never starts
-//! hidden. Full screen is a way of reading, not of starting the app; a window
-//! closed in full screen comes back as the window it was made from.
+//! A minimised window has no state of its own to keep: the state it goes back
+//! to is saved, so the app never starts hidden. Full screen is a way of
+//! reading, not of starting the app; a window closed in full screen comes back
+//! as the window it was made from. That one may have been maximised, which the
+//! window does not say any more in either case, so it is followed meanwhile
+//! ([`LastSeen`]).
 
-use gpui_kit::{Bounds, Pixels, WindowBounds, point, px, size};
+use gpui_kit::{Bounds, Pixels, Window, WindowBounds, point, px, size};
 use serde_json::{Value, json};
 
 /// The setting the window's state is stored under.
@@ -26,18 +28,79 @@ pub struct WindowState {
     pub maximized: bool,
 }
 
+/// How the window was when it last was a plain or a maximised one.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LastSeen {
+    /// Where it last sat as a plain window. Not every system reports that for
+    /// a maximised or full-screen window (X11 gives the maximised size), and
+    /// without it leaving the maximised state in the next run would have no
+    /// smaller window to go back to.
+    windowed: Option<Bounds<Pixels>>,
+    maximized: bool,
+}
+
+impl LastSeen {
+    /// For a window opened with the state `stored`.
+    pub fn new(stored: Option<WindowState>) -> Self {
+        Self {
+            windowed: stored.map(WindowState::windowed),
+            maximized: stored.is_some_and(|state| state.maximized),
+        }
+    }
+
+    /// The window was moved, resized or changed its state.
+    pub fn look(&mut self, window: &Window) {
+        self.note(window.window_bounds(), is_minimized(window));
+    }
+
+    fn note(&mut self, bounds: WindowBounds, minimized: bool) {
+        match bounds {
+            WindowBounds::Windowed(rect) if !minimized => {
+                self.windowed = Some(rect);
+                self.maximized = false;
+            }
+            WindowBounds::Maximized(_) => self.maximized = true,
+            WindowBounds::Windowed(_) | WindowBounds::Fullscreen(_) => {}
+        }
+    }
+
+    /// The state to remember for `window`.
+    pub fn state(self, window: &Window) -> WindowState {
+        WindowState::of(window.window_bounds(), is_minimized(window), self)
+    }
+}
+
+/// Whether the window is minimised, where the system then reports it as a
+/// plain window, also when it goes back to being maximised.
+#[cfg(windows)]
+fn is_minimized(window: &Window) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::UI::WindowsAndMessaging::IsIconic;
+
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return false;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return false;
+    };
+    // SAFETY: only asks about the window, which is there as long as `window`.
+    unsafe { IsIconic(handle.hwnd.get() as _) != 0 }
+}
+
+#[cfg(not(windows))]
+fn is_minimized(_: &Window) -> bool {
+    false
+}
+
 impl WindowState {
     /// The state to remember for a window that reports `bounds`.
-    ///
-    /// `last_windowed` is where the window last sat as a plain window. Not
-    /// every system reports that for a maximised or full-screen window (X11
-    /// gives the maximised size), and without it leaving the maximised state
-    /// in the next run would have no smaller window to go back to.
-    pub fn of(bounds: WindowBounds, last_windowed: Option<Bounds<Pixels>>) -> Self {
+    fn of(bounds: WindowBounds, minimized: bool, last: LastSeen) -> Self {
         let (rect, maximized) = match bounds {
-            WindowBounds::Windowed(rect) => (rect, false),
-            WindowBounds::Fullscreen(rect) => (last_windowed.unwrap_or(rect), false),
-            WindowBounds::Maximized(rect) => (last_windowed.unwrap_or(rect), true),
+            WindowBounds::Windowed(rect) if !minimized => (rect, false),
+            WindowBounds::Maximized(rect) => (last.windowed.unwrap_or(rect), true),
+            WindowBounds::Windowed(rect) | WindowBounds::Fullscreen(rect) => {
+                (last.windowed.unwrap_or(rect), last.maximized)
+            }
         };
         Self {
             x: rect.origin.x.as_f32(),
@@ -143,6 +206,17 @@ mod tests {
         }
     }
 
+    /// The state of a window closed after `steps`: what it reported, and
+    /// whether it was minimised then.
+    fn seen(steps: &[(WindowBounds, bool)]) -> WindowState {
+        let mut last = LastSeen::default();
+        for (bounds, minimized) in steps {
+            last.note(*bounds, *minimized);
+        }
+        let (bounds, minimized) = steps.last().expect("a step");
+        WindowState::of(*bounds, *minimized, last)
+    }
+
     fn display() -> Bounds<Pixels> {
         rect(0., 0., 1536., 864.)
     }
@@ -178,10 +252,10 @@ mod tests {
     fn maximised_is_remembered_with_the_window_it_goes_back_to() {
         // The system reports the maximised size; the window it goes back to
         // is the one seen before it was maximised.
-        let state = WindowState::of(
-            WindowBounds::Maximized(rect(0., 0., 1536., 800.)),
-            Some(rect(100., 50., 1100., 700.)),
-        );
+        let state = seen(&[
+            (WindowBounds::Windowed(rect(100., 50., 1100., 700.)), false),
+            (WindowBounds::Maximized(rect(0., 0., 1536., 800.)), false),
+        ]);
         assert!(state.maximized);
         assert_eq!(state.windowed(), rect(100., 50., 1100., 700.));
         assert_eq!(
@@ -189,13 +263,45 @@ mod tests {
             Some(WindowBounds::Maximized(rect(100., 50., 1100., 700.)))
         );
         // Nothing seen before: what the system reports has to do.
-        let unseen = WindowState::of(WindowBounds::Maximized(rect(0., 0., 1536., 800.)), None);
+        let unseen = seen(&[(WindowBounds::Maximized(rect(0., 0., 1536., 800.)), false)]);
         assert_eq!(unseen.windowed(), rect(0., 0., 1536., 800.));
+    }
+
+    /// Closed in full screen or minimised, from the taskbar for one, the
+    /// window comes back as what it was before that.
+    #[test]
+    fn a_maximised_window_is_remembered_through_full_screen_and_the_taskbar() {
+        let plain = rect(100., 50., 1100., 700.);
+        let windowed = (WindowBounds::Windowed(plain), false);
+        let maximized = (WindowBounds::Maximized(plain), false);
+        let full = (WindowBounds::Fullscreen(plain), false);
+        // What Windows says of a minimised window, whatever it was.
+        let minimized = (WindowBounds::Windowed(plain), true);
+        for (steps, expected) in [
+            (vec![windowed, maximized, full], true),
+            (vec![windowed, maximized, minimized], true),
+            (vec![windowed, maximized, full, minimized], true),
+            (vec![windowed, maximized, minimized, maximized], true),
+            (vec![windowed, maximized, windowed, full], false),
+            (vec![windowed, maximized, windowed, minimized], false),
+            (vec![windowed, full], false),
+            (vec![windowed, minimized], false),
+        ] {
+            let state = seen(&steps);
+            assert_eq!(state.maximized, expected, "{steps:?}");
+            assert_eq!(state.windowed(), plain);
+        }
+        // Nothing happened to it but that since it was opened.
+        let opened = LastSeen::new(Some(seen(&[windowed, maximized])));
+        assert!(WindowState::of(full.0, false, opened).maximized);
     }
 
     #[test]
     fn full_screen_comes_back_as_a_window() {
-        let state = WindowState::of(WindowBounds::Fullscreen(rect(100., 50., 1100., 700.)), None);
+        let state = seen(&[(
+            WindowBounds::Fullscreen(rect(100., 50., 1100., 700.)),
+            false,
+        )]);
         assert!(!state.maximized);
         assert_eq!(
             state.window_bounds(&[display()]),
@@ -205,7 +311,7 @@ mod tests {
 
     #[test]
     fn a_window_is_never_opened_smaller_than_the_smallest_one() {
-        let small = WindowState::of(WindowBounds::Windowed(rect(10., 10., 300., 200.)), None);
+        let small = seen(&[(WindowBounds::Windowed(rect(10., 10., 300., 200.)), false)]);
         assert_eq!(
             small.window_bounds(&[display()]),
             Some(WindowBounds::Windowed(rect(
@@ -217,7 +323,7 @@ mod tests {
     #[test]
     fn the_size_is_kept_even_when_the_display_claims_to_be_smaller() {
         // Wayland at 125%: the display reports itself as 960x540.
-        let state = WindowState::of(WindowBounds::Windowed(rect(100., 60., 1200., 760.)), None);
+        let state = seen(&[(WindowBounds::Windowed(rect(100., 60., 1200., 760.)), false)]);
         assert_eq!(
             state.window_bounds(&[rect(0., 0., 960., 540.)]),
             Some(WindowBounds::Windowed(rect(100., 60., 1200., 760.)))
@@ -226,7 +332,10 @@ mod tests {
 
     #[test]
     fn a_window_left_on_a_display_that_is_gone_is_centred_on_the_main_one() {
-        let state = WindowState::of(WindowBounds::Windowed(rect(3000., 200., 1000., 700.)), None);
+        let state = seen(&[(
+            WindowBounds::Windowed(rect(3000., 200., 1000., 700.)),
+            false,
+        )]);
         assert_eq!(
             state.window_bounds(&[display()]),
             Some(WindowBounds::Windowed(rect(268., 82., 1000., 700.)))
@@ -241,7 +350,7 @@ mod tests {
 
     #[test]
     fn without_a_display_there_is_nothing_to_restore_to() {
-        let state = WindowState::of(WindowBounds::Windowed(rect(0., 0., 1000., 700.)), None);
+        let state = seen(&[(WindowBounds::Windowed(rect(0., 0., 1000., 700.)), false)]);
         assert_eq!(state.window_bounds(&[]), None);
     }
 }

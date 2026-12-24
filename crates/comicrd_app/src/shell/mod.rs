@@ -4,4 +4,4 @@
 mod sidebar;
 mod view;
 
-pub use view::{Shell, bind_keys};
+pub use view::{Shell, before_closing, bind_keys};

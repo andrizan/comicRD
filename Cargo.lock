@@ -1199,6 +1199,7 @@ dependencies = [
  "jiff 1.1.1",
  "libc",
  "log",
+ "raw-window-handle",
  "serde_json",
  "sha2",
  "tempfile",
