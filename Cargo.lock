@@ -1186,7 +1186,7 @@ checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
 name = "comicrd_app"
-version = "3.0.0-beta.1"
+version = "3.0.0-dev"
 dependencies = [
  "comicrd_core",
  "comicrd_reader",
