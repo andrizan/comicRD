@@ -149,6 +149,7 @@ Core integration tests, in `crates/comicrd_core/tests/`, are split by concern: `
 
 - Never write a version number, file name or release link into the page. `main.js` reads the latest release from the GitHub API on every visit; the static fallback links point at `/releases/latest`.
 - Every visible string exists in English (`index.html`) and Indonesian (the `ID` table in `main.js`); change both together.
+- The page has the two styles of the app, Soft and Graphite. Colours and corners are variables in `styles.css`, set for both; a picture of the app is there in both (`only-soft`, `only-graphite`).
 
 ## Parallel Work
 

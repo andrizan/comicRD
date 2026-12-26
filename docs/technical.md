@@ -639,6 +639,17 @@ step. `site/screenshots`, `site/icon.svg` and `site/fonts` are symlinks to
   GitHub API on every visit and fills in version, date, file names, sizes and
   links; assets are matched by the end of their name. Without JavaScript or the
   API every download link goes to `/releases/latest`.
+- **Soft and Graphite.** The page has the app's two styles. Soft is the light one
+  and Graphite the dark one: `styles.css` has every colour once, as
+  `light-dark(soft, graphite)`, and the corners of each. Every picture of the app is
+  there twice, `only-soft` and `only-graphite`; the hidden one is not
+  loaded. Without a choice the page follows the system, dark being Graphite;
+  `?theme=soft|graphite` overrides it. `icon-graphite.svg` is the icon in
+  Graphite's colours.
+- **Header.** It is opaque and gets its line and shadow once the page is scrolled
+  (a `scroll-state` query; other browsers always show the line). `main.js` marks
+  the menu item of the section on screen with `aria-current`. Below 820 px only
+  the menu stays in view.
 - **English and Indonesian.** English is the markup, Indonesian the `ID` table in
   `main.js`, keyed by the `data-i18n*` attributes. The choice is remembered,
   `?lang=id|en` overrides it, and the first visit follows the browser.

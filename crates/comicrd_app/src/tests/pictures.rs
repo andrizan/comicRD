@@ -177,14 +177,26 @@ fn pictures_of_the_documentation() {
         .update(|cx| cx.update_prefs(|prefs| prefs.style = Style::Graphite));
     app.photograph(&out.join("graphite.png"));
     app.go(Route::Comic(library.comic(FEATURED)));
+    app.photograph(&out.join("graphite-comic.png"));
     app.click("continue");
     app.click("chapters");
     app.photograph(&out.join("graphite-reader.png"));
+    app.press("escape");
+    app.press("right");
+    app.scroll_reader(-250.);
+    app.photograph(&out.join("graphite-chapter-break.png"));
     drop(app);
 
     let empty = Arc::new(ComicRdCore::open(temp.path().join("empty")).expect("the core"));
     let mut app = Stage::open(&empty, Appearance::Light);
     app.photograph(&out.join("welcome.png"));
+    app.cx.update(|cx| {
+        cx.update_prefs(|prefs| {
+            prefs.style = Style::Graphite;
+            prefs.appearance = Appearance::Dark;
+        });
+    });
+    app.photograph(&out.join("graphite-welcome.png"));
 }
 
 /// The app in a window that exists in memory only.

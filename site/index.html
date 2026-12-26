@@ -5,8 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="meta.title">ComicRD — offline desktop comic reader</title>
 <meta name="description" data-i18n-content="meta.description" content="A desktop comic reader for local libraries. Reads folders, ZIP/CBZ, RAR/CBR, 7Z/CB7 and TAR/CBT straight from disk, remembers where you stopped, and needs no account or internet.">
-<meta name="theme-color" content="#F6F5FA">
-<meta name="color-scheme" content="light">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F6F5FA">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#22282A">
+<meta name="color-scheme" content="light dark">
+<script>
+// Before the first paint, so the page never flashes in the other style; main.js does the rest.
+{
+  const known = (name) => name === 'soft' || name === 'graphite';
+  let stored;
+  try { stored = localStorage.getItem('comicrd-site-theme'); } catch (_) { /* storage blocked */ }
+  const theme = [new URLSearchParams(location.search).get('theme'), stored].find(known)
+    ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'graphite' : 'soft');
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="color-scheme"]').content = theme === 'graphite' ? 'dark' : 'light';
+}
+</script>
 <meta property="og:type" content="website">
 <meta property="og:title" content="ComicRD — offline desktop comic reader">
 <meta property="og:description" content="A desktop comic reader for local libraries. Reads folders, ZIP/CBZ, RAR/CBR, 7Z/CB7 and TAR/CBT straight from disk and remembers where you stopped.">
@@ -21,22 +34,30 @@
 <a class="skip-link" href="#main" data-i18n="nav.skip">Skip to content</a>
 
 <header class="site-header">
-  <nav class="container nav" data-i18n-label="nav.label" aria-label="Main">
-    <a class="brand" href="#top"><img src="icon.svg" alt="" width="36" height="36">ComicRD</a>
-    <div class="nav-links">
-      <a href="#features" data-i18n="nav.features">Features</a>
-      <a href="#tour" data-i18n="nav.tour">Tour</a>
-      <a href="#shortcuts" data-i18n="nav.shortcuts">Shortcuts</a>
-      <a href="#download" data-i18n="nav.download">Download</a>
-      <div class="lang-switch" role="group" data-i18n-label="nav.language" aria-label="Language">
-        <button type="button" data-lang="en" aria-pressed="true">EN</button>
-        <button type="button" data-lang="id" aria-pressed="false">ID</button>
+  <div class="header-bar">
+    <nav class="container nav" data-i18n-label="nav.label" aria-label="Main">
+      <a class="brand" href="#top"><img class="only-soft" src="icon.svg" alt="" width="36" height="36"><img class="only-graphite" src="icon-graphite.svg" alt="" width="36" height="36">ComicRD</a>
+      <ul class="nav-links">
+        <li><a href="#features" data-i18n="nav.features">Features</a></li>
+        <li><a href="#tour" data-i18n="nav.tour">Tour</a></li>
+        <li><a href="#shortcuts" data-i18n="nav.shortcuts">Shortcuts</a></li>
+        <li><a href="#download" data-i18n="nav.download">Download</a></li>
+      </ul>
+      <div class="nav-tools">
+        <div class="switch" role="group" data-i18n-label="nav.theme" aria-label="Style of this page">
+          <button type="button" data-set-theme="soft" aria-pressed="true"><span class="swatch swatch-soft"></span><span class="switch-label" data-i18n="theme.soft">Soft</span></button>
+          <button type="button" data-set-theme="graphite" aria-pressed="false"><span class="swatch swatch-graphite"></span><span class="switch-label" data-i18n="theme.graphite">Graphite</span></button>
+        </div>
+        <div class="switch" role="group" data-i18n-label="nav.language" aria-label="Language">
+          <button type="button" data-lang="en" aria-pressed="true">EN</button>
+          <button type="button" data-lang="id" aria-pressed="false">ID</button>
+        </div>
+        <a class="btn btn-outline btn-small nav-github" href="https://github.com/andrizan/comicRD">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-8-2"/></svg><span class="switch-label">GitHub</span>
+        </a>
       </div>
-      <a class="btn btn-outline btn-small" href="https://github.com/andrizan/comicRD">
-        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-8-2"/></svg>GitHub
-      </a>
-    </div>
-  </nav>
+    </nav>
+  </div>
 </header>
 
 <main id="main">
@@ -54,7 +75,8 @@
     </div>
     <p class="hero-meta" data-i18n="hero.meta">Free and open source (MIT) · Linux · Windows · macOS · English &amp; Indonesian</p>
     <div class="shot shot-hero">
-      <img src="screenshots/library.png" width="1440" height="900" data-i18n-alt="alt.library" alt="ComicRD library: continue-reading shelf, filter chips and a cover grid">
+      <img class="only-soft" src="screenshots/library.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.library" alt="ComicRD library: continue-reading shelf, filter chips and a cover grid">
+        <img class="only-graphite" src="screenshots/graphite.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.library" alt="ComicRD library: continue-reading shelf, filter chips and a cover grid">
     </div>
   </section>
 
@@ -65,19 +87,19 @@
     </ul>
   </section>
 
-  <section class="container section" id="features">
+  <section class="container section" id="features" tabindex="-1">
     <p class="eyebrow" data-i18n="features.eyebrow">Features</p>
     <h2 class="section-title" data-i18n="features.title">Everything a local library needs, nothing it doesn't.</h2>
     <div class="feature-grid">
       <article class="card feature">
         <div class="feature-icon"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg></div>
         <h3 data-i18n="features.instant.title">Instant library</h3>
-        <p data-i18n="features.instant.body">Pick one folder and the listing is there right away. A full scan of every chapter runs in the background.</p>
+        <p data-i18n="features.instant.body">Pick one folder and the listing is there right away. Whatever you add to it later shows up by itself.</p>
       </article>
       <article class="card feature">
         <div class="feature-icon"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v5H3z"/><path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/></svg></div>
         <h3 data-i18n="features.formats.title">The formats you already have</h3>
-        <p data-i18n="features.formats.body">Folders (pages nested up to three levels), ZIP/CBZ, RAR/CBR, 7Z/CB7 and TAR/CBT, with JPEG, PNG, WebP, GIF, BMP and AVIF pages.</p>
+        <p data-i18n="features.formats.body">Folders (pages nested up to three levels), ZIP/CBZ, RAR/CBR, 7Z/CB7 and TAR/CBT, with JPEG, PNG, WebP, GIF, BMP and AVIF pages. Titles, writers and genres come from ComicInfo.xml.</p>
       </article>
       <article class="card feature">
         <div class="feature-icon"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></div>
@@ -102,22 +124,24 @@
     </div>
   </section>
 
-  <section class="container section tour" id="tour">
+  <section class="container section tour" id="tour" tabindex="-1">
     <div class="showcase">
       <div class="showcase-text">
         <p class="eyebrow" data-i18n="tour.setup.eyebrow">Setup</p>
         <h2 data-i18n="tour.setup.title">One folder is the whole setup.</h2>
         <p data-i18n="tour.setup.body">Pick the folder your comics live in. Each folder or archive in it becomes a comic, each subfolder or archive inside becomes a chapter. The listing shows up instantly; a full scan runs in the background.</p>
       </div>
-      <div class="shot"><img src="screenshots/welcome.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.welcome" alt="First-run screen with the folder picker and an example folder structure"></div>
+      <div class="shot"><img class="only-soft" src="screenshots/welcome.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.welcome" alt="First-run screen with the folder picker and an example folder structure">
+        <img class="only-graphite" src="screenshots/graphite-welcome.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.welcome" alt="First-run screen with the folder picker and an example folder structure"></div>
     </div>
     <div class="showcase showcase-flip">
       <div class="showcase-text">
         <p class="eyebrow" data-i18n="tour.comic.eyebrow">Comic detail</p>
         <h2 data-i18n="tour.comic.title">Chapters in the order you'd read them.</h2>
-        <p data-i18n="tour.comic.body">Natural ordering puts 06.5 after 06 and 10 after 9. A progress card shows how far you are, Continue opens the chapter you read last, and Refresh picks up chapters you just downloaded.</p>
+        <p data-i18n="tour.comic.body">Natural ordering puts 06.5 after 06 and 10 after 9. A progress card shows how far you are, Continue opens the chapter you read last, and chapters you just downloaded show up by themselves.</p>
       </div>
-      <div class="shot"><img src="screenshots/comic.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.comic" alt="Comic detail: cover, progress card and chapter list"></div>
+      <div class="shot"><img class="only-soft" src="screenshots/comic.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.comic" alt="Comic detail: cover, progress card and chapter list">
+        <img class="only-graphite" src="screenshots/graphite-comic.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.comic" alt="Comic detail: cover, progress card and chapter list"></div>
     </div>
     <div class="showcase">
       <div class="showcase-text">
@@ -125,7 +149,8 @@
         <h2 data-i18n="tour.reader.title">A reader that stays out of the way.</h2>
         <p data-i18n="tour.reader.body">A floating toolbar that gets out of the way while you read, a Display panel for zoom, page gap and portrait mode, and a page bar with your bookmarks on it.</p>
       </div>
-      <div class="shot"><img src="screenshots/reader.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.reader" alt="Reader: floating toolbar, segmented page bar and the Display panel"></div>
+      <div class="shot"><img class="only-soft" src="screenshots/reader.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.reader" alt="Reader: floating toolbar, segmented page bar and the Display panel">
+        <img class="only-graphite" src="screenshots/graphite-reader.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.reader.graphite" alt="Reader in the Graphite style: controls in the corners and the list of chapters"></div>
     </div>
     <div class="showcase showcase-flip">
       <div class="showcase-text">
@@ -133,35 +158,43 @@
         <h2 data-i18n="tour.strip.title">The next chapter is already there.</h2>
         <p data-i18n="tour.strip.body">Reach the end of a chapter and keep scrolling: a short break marks the one you finished and the next starts right below. Scroll up and the previous chapter is there too. Progress and the page bar follow whichever chapter is on screen.</p>
       </div>
-      <div class="shot"><img src="screenshots/chapter-break.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.strip" alt="Reader with unlimited scroll: the end of chapter 27, a break, and chapter 28 starting below"></div>
+      <div class="shot"><img class="only-soft" src="screenshots/chapter-break.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.strip" alt="Reader with unlimited scroll: the end of a chapter, a break, and the next chapter starting below">
+        <img class="only-graphite" src="screenshots/graphite-chapter-break.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.strip" alt="Reader with unlimited scroll: the end of a chapter, a break, and the next chapter starting below"></div>
     </div>
   </section>
 
-  <section class="dark-band">
-    <div class="container showcase">
-      <div class="showcase-text">
-        <p class="eyebrow" data-i18n="dark.eyebrow">Light and dark</p>
-        <h2 data-i18n="dark.title">Late-night reading, covered.</h2>
-        <p data-i18n-html="dark.body">Switch themes with <kbd>Ctrl</kbd> <kbd>T</kbd> and the language with <kbd>Ctrl</kbd> <kbd>L</kbd>. Both stick between sessions. There are two styles, the round Soft and the flat, squarer Graphite. The interface comes in English and Indonesian.</p>
+  <section class="dark-band" id="styles" data-nav="tour">
+    <div class="container">
+      <div class="band-text">
+        <p class="eyebrow" data-i18n="styles.eyebrow">Two styles, light and dark</p>
+        <h2 class="section-title" data-i18n="styles.title">Soft or Graphite, day or night.</h2>
+        <p data-i18n-html="styles.body">Soft is round and calm. Graphite is flat and square, puts the reader's controls in the corners, and adds a chapter list and automatic scrolling. Both come in light and dark: <kbd>Ctrl</kbd> <kbd>T</kbd> switches. This page wears both too, with the switch at the top.</p>
       </div>
-      <div class="shot shot-dark"><img src="screenshots/dark.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.dark" alt="ComicRD library in the dark theme"></div>
+      <div class="band-shots">
+        <figure><div class="shot"><img src="screenshots/dark.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.dark" alt="ComicRD library in the Soft style, dark"></div><figcaption data-i18n="theme.soft">Soft</figcaption></figure>
+        <figure><div class="shot"><img src="screenshots/graphite.png" width="1440" height="900" loading="lazy" data-i18n-alt="alt.graphite" alt="ComicRD library in the Graphite style, dark"></div><figcaption data-i18n="theme.graphite">Graphite</figcaption></figure>
+      </div>
     </div>
   </section>
 
-  <section class="container section" id="shortcuts">
+  <section class="container section" id="shortcuts" tabindex="-1">
     <p class="eyebrow" data-i18n="keys.eyebrow">Keyboard</p>
     <h2 class="section-title" data-i18n="keys.title">Read without touching the mouse.</h2>
     <dl class="shortcut-grid">
       <div class="shortcut"><dt data-i18n="keys.close">Close the reader</dt><dd><kbd>Esc</kbd></dd></div>
       <div class="shortcut"><dt data-i18n="keys.scroll">Scroll</dt><dd><kbd>↑</kbd><kbd>↓</kbd><kbd>PgUp</kbd><kbd>PgDn</kbd></dd></div>
       <div class="shortcut"><dt data-i18n="keys.chapter">Previous / next chapter</dt><dd><kbd>←</kbd><kbd>→</kbd></dd></div>
+      <div class="shortcut"><dt data-i18n="keys.zoom">Zoom</dt><dd><kbd>+</kbd><kbd>−</kbd></dd></div>
+      <div class="shortcut"><dt data-i18n="keys.gap">Page gap</dt><dd><kbd>&lt;</kbd><kbd>&gt;</kbd></dd></div>
       <div class="shortcut"><dt data-i18n="keys.first">Back to the first page</dt><dd><kbd>0</kbd><kbd>Home</kbd></dd></div>
+      <div class="shortcut"><dt data-i18n="keys.fullscreen">Full screen</dt><dd><kbd>F11</kbd></dd></div>
       <div class="shortcut"><dt data-i18n="keys.theme">Switch light / dark theme</dt><dd><kbd>Ctrl</kbd><kbd>T</kbd></dd></div>
       <div class="shortcut"><dt data-i18n="keys.language">Switch language</dt><dd><kbd>Ctrl</kbd><kbd>L</kbd></dd></div>
     </dl>
+    <p class="note" data-i18n-html="keys.note">Hand on the mouse after all? Its side buttons change chapters. Graphite has more keys; <kbd>?</kbd> in the reader lists them.</p>
   </section>
 
-  <section class="container section" id="download">
+  <section class="container section" id="download" tabindex="-1">
     <div class="card download">
       <div class="download-head">
         <div>
@@ -215,7 +248,7 @@
 
 <footer class="site-footer">
   <div class="container footer">
-    <p class="footer-brand"><img src="icon.svg" alt="" width="28" height="28"><span><strong>ComicRD</strong> · <span data-i18n="footer.license">MIT License · Made with Rust</span></span></p>
+    <p class="footer-brand"><img class="only-soft" src="icon.svg" alt="" width="28" height="28"><img class="only-graphite" src="icon-graphite.svg" alt="" width="28" height="28"><span><strong>ComicRD</strong> · <span data-i18n="footer.license">MIT License · Made with Rust</span></span></p>
     <nav class="footer-links" data-i18n-label="footer.label" aria-label="Project links">
       <a href="https://github.com/andrizan/comicRD">GitHub</a>
       <a href="https://github.com/andrizan/comicRD/releases" data-i18n="footer.releases">Releases</a>

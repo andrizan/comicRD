@@ -1,4 +1,5 @@
-// ComicRD landing page: language switch (English / Indonesian) and the latest
+// ComicRD landing page: the style of the page (Soft / Graphite), the menu item
+// of the section on screen, the language (English / Indonesian) and the latest
 // release, read from the GitHub API on every visit so the version, file names
 // and download links are never older than the newest release. Without
 // JavaScript, or when the API is unreachable, every download link still
@@ -6,6 +7,7 @@
 
 const REPO = 'andrizan/comicRD';
 const LANG_KEY = 'comicrd-site-lang';
+const THEME_KEY = 'comicrd-site-theme'; // also in the script in index.html
 
 // English lives in index.html; this is the Indonesian copy, keyed like the
 // data-i18n* attributes there. Terms follow the app's own Indonesian strings
@@ -20,6 +22,9 @@ const ID = {
   'nav.shortcuts': 'Pintasan',
   'nav.download': 'Unduh',
   'nav.language': 'Bahasa',
+  'nav.theme': 'Gaya halaman ini',
+  'theme.soft': 'Lembut',
+  'theme.graphite': 'Grafit',
   'hero.badge': 'Rilis terbaru — lihat yang baru',
   'hero.title': 'Pustaka komikmu, dibaca offline.',
   'hero.lead': 'Pembaca komik desktop untuk pustaka lokal — tanpa akun, tanpa internet. Arahkan ke satu folder; ComicRD membaca folder, ZIP/CBZ, RAR/CBR, 7Z/CB7, dan TAR/CBT langsung dari disk dan ingat sampai mana kamu membaca.',
@@ -30,17 +35,19 @@ const ID = {
   'alt.welcome': 'Layar pertama kali dibuka dengan pemilih folder dan contoh struktur folder',
   'alt.comic': 'Detail komik: sampul, kartu progres, dan daftar chapter',
   'alt.reader': 'Reader: toolbar mengambang, bilah halaman bersegmen, dan panel Tampilan',
-  'alt.dark': 'Pustaka ComicRD dengan tema gelap',
-  'alt.strip': 'Reader dengan Scroll Tanpa Batas: akhir chapter 27, jeda, lalu chapter 28 dimulai di bawahnya',
+  'alt.reader.graphite': 'Reader dengan gaya Grafit: kontrol di sudut-sudut dan daftar chapter',
+  'alt.dark': 'Pustaka ComicRD dengan gaya Lembut, gelap',
+  'alt.graphite': 'Pustaka ComicRD dengan gaya Grafit, gelap',
+  'alt.strip': 'Reader dengan Scroll Tanpa Batas: akhir sebuah chapter, jeda, lalu chapter berikutnya dimulai di bawahnya',
   'formats.label': 'Format yang didukung',
   'formats.reads': 'Membaca',
   'formats.folders': 'Folder',
   'features.eyebrow': 'Fitur',
   'features.title': 'Semua yang dibutuhkan pustaka lokal, tanpa yang tidak perlu.',
   'features.instant.title': 'Pustaka instan',
-  'features.instant.body': 'Pilih satu folder dan daftarnya langsung muncul. Pemindaian penuh semua chapter berjalan di latar belakang.',
+  'features.instant.body': 'Pilih satu folder dan daftarnya langsung muncul. Apa pun yang kamu tambahkan nanti muncul sendiri.',
   'features.formats.title': 'Format yang sudah kamu punya',
-  'features.formats.body': 'Folder (halaman bersarang hingga tiga tingkat), ZIP/CBZ, RAR/CBR, 7Z/CB7, dan TAR/CBT, dengan halaman JPEG, PNG, WebP, GIF, BMP, dan AVIF.',
+  'features.formats.body': 'Folder (halaman bersarang hingga tiga tingkat), ZIP/CBZ, RAR/CBR, 7Z/CB7, dan TAR/CBT, dengan halaman JPEG, PNG, WebP, GIF, BMP, dan AVIF. Judul, penulis, dan genre diambil dari ComicInfo.xml.',
   'features.resume.title': 'Lanjut dari terakhir kamu baca',
   'features.resume.body': 'Progres tersimpan sendiri. Rak Lanjut Membaca dan daftar Riwayat membawamu kembali, atau membaca ulang sebuah komik.',
   'features.strips.title': 'Dibuat untuk strip panjang',
@@ -54,24 +61,28 @@ const ID = {
   'tour.setup.body': 'Pilih folder tempat komikmu disimpan. Setiap folder atau arsip di dalamnya menjadi satu judul, dan setiap subfolder atau arsip di dalam judul menjadi chapter. Daftarnya langsung muncul; pemindaian penuh berjalan di latar belakang.',
   'tour.comic.eyebrow': 'Detail komik',
   'tour.comic.title': 'Chapter berurutan seperti saat kamu membacanya.',
-  'tour.comic.body': 'Urutan alami menaruh 06.5 setelah 06 dan 10 setelah 9. Kartu progres menunjukkan sejauh mana kamu membaca, Lanjut membuka chapter terakhir yang kamu baca, dan Perbarui memunculkan chapter yang baru kamu unduh.',
+  'tour.comic.body': 'Urutan alami menaruh 06.5 setelah 06 dan 10 setelah 9. Kartu progres menunjukkan sejauh mana kamu membaca, Lanjut membuka chapter terakhir yang kamu baca, dan chapter yang baru kamu unduh muncul sendiri.',
   'tour.reader.eyebrow': 'Reader',
   'tour.reader.title': 'Reader yang tidak menghalangi.',
   'tour.reader.body': 'Toolbar mengambang yang menyingkir saat kamu membaca, panel Tampilan untuk zoom, jarak halaman, dan mode potret, serta bilah halaman lengkap dengan bookmark-mu.',
   'tour.strip.eyebrow': 'Scroll Tanpa Batas',
   'tour.strip.title': 'Chapter berikutnya sudah menunggu.',
   'tour.strip.body': 'Sampai di akhir chapter, terus saja scroll: jeda singkat menandai chapter yang selesai, dan chapter berikutnya langsung dimulai di bawahnya. Scroll ke atas, chapter sebelumnya juga ada. Progres dan bilah halaman mengikuti chapter yang sedang tampil.',
-  'dark.eyebrow': 'Terang dan gelap',
-  'dark.title': 'Siap untuk baca tengah malam.',
-  'dark.body': 'Ganti tema dengan <kbd>Ctrl</kbd> <kbd>T</kbd> dan bahasa dengan <kbd>Ctrl</kbd> <kbd>L</kbd>. Keduanya tetap tersimpan. Ada dua gaya, Lembut yang membulat dan Grafit yang datar dan lebih kotak. Antarmukanya tersedia dalam bahasa Inggris dan Indonesia.',
+  'styles.eyebrow': 'Dua gaya, terang dan gelap',
+  'styles.title': 'Lembut atau Grafit, siang atau malam.',
+  'styles.body': 'Lembut itu membulat dan tenang. Grafit datar dan kotak, menaruh kontrol reader di sudut-sudut, dan menambah daftar chapter serta scroll otomatis. Keduanya punya versi terang dan gelap: ganti dengan <kbd>Ctrl</kbd> <kbd>T</kbd>. Halaman ini juga punya keduanya, lewat tombol di bagian atas.',
   'keys.eyebrow': 'Keyboard',
   'keys.title': 'Baca tanpa menyentuh mouse.',
   'keys.close': 'Tutup reader',
   'keys.scroll': 'Scroll',
   'keys.chapter': 'Chapter sebelumnya / berikutnya',
+  'keys.zoom': 'Zoom',
+  'keys.gap': 'Jarak halaman',
   'keys.first': 'Kembali ke halaman pertama',
+  'keys.fullscreen': 'Layar penuh',
   'keys.theme': 'Ganti tema terang / gelap',
   'keys.language': 'Ganti bahasa',
+  'keys.note': 'Tangan tetap di mouse? Tombol sampingnya mengganti chapter. Grafit punya lebih banyak tombol; tekan <kbd>?</kbd> di reader untuk melihat daftarnya.',
   'download.eyebrow': 'Unduh',
   'download.title': 'Unduh ComicRD',
   'download.sub': 'Setelah terpasang, ComicRD memeriksa pembaruan dari GitHub Releases; di Windows, pembaruan dipasang sendiri lalu aplikasi dimulai ulang.',
@@ -165,6 +176,59 @@ function preferredLanguage() {
   return browser.some((l) => /^(id|in)\b/i.test(l)) ? 'id' : 'en';
 }
 
+// The style of the page. Without a choice it follows the system: Graphite where
+// that is dark. The choice is stored only while it differs from the system.
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+const GROUND = { soft: '#F6F5FA', graphite: '#22282A' };
+const ICON = { soft: 'icon.svg', graphite: 'icon-graphite.svg' };
+
+function systemTheme() {
+  return systemDark.matches ? 'graphite' : 'soft';
+}
+
+function storedTheme() {
+  try {
+    const stored = localStorage.getItem(THEME_KEY);
+    return stored in GROUND ? stored : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="color-scheme"]').content = theme === 'graphite' ? 'dark' : 'light';
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = GROUND[theme];
+  document.querySelector('link[rel="icon"]').href = ICON[theme];
+  for (const button of document.querySelectorAll('[data-set-theme]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.setTheme === theme));
+  }
+}
+
+function chooseTheme(theme) {
+  try {
+    if (theme === systemTheme()) localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, theme);
+  } catch (_) { /* storage blocked: it lasts for this visit */ }
+  applyTheme(theme);
+}
+
+// Marks the menu item of the section that crosses a line in the upper part of
+// the window. Sections without an item, such as the first, clear the mark.
+function followSections() {
+  const links = [...document.querySelectorAll('.nav-links a')];
+  const observer = new IntersectionObserver((entries) => {
+    const entered = entries.findLast((entry) => entry.isIntersecting);
+    if (!entered) return;
+    const { id, dataset } = entered.target;
+    for (const link of links) {
+      if (link.hash === `#${dataset.nav ?? id}`) link.setAttribute('aria-current', 'true');
+      else link.removeAttribute('aria-current');
+    }
+  }, { rootMargin: '-35% 0px -65% 0px' });
+  for (const section of document.querySelectorAll('main > section')) observer.observe(section);
+}
+
 function formatSize(bytes) {
   const mb = bytes / (1024 * 1024);
   return `${new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(mb)} MB`;
@@ -222,6 +286,16 @@ for (const button of document.querySelectorAll('[data-lang]')) {
   });
 }
 
+for (const button of document.querySelectorAll('[data-set-theme]')) {
+  button.addEventListener('click', () => chooseTheme(button.dataset.setTheme));
+}
+systemDark.addEventListener('change', () => { if (!storedTheme()) applyTheme(systemTheme()); });
+addEventListener('storage', (event) => {
+  if (event.key === THEME_KEY) applyTheme(storedTheme() ?? systemTheme());
+});
+
+applyTheme(document.documentElement.dataset.theme);
+followSections();
 const initial = preferredLanguage();
 if (initial !== 'en') applyLanguage(initial);
 loadRelease();
