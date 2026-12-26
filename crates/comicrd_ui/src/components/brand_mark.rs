@@ -3,9 +3,9 @@
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Div, Hsla, Window, div, px};
 
-use crate::PaletteExt as _;
+use crate::{PaletteExt as _, pick};
 
-/// A 40 px violet tile holding a white page with panels.
+/// A 40 px tile holding a white page with panels, in the colours of the style.
 #[derive(Default, IntoElement)]
 pub struct BrandMark;
 
@@ -27,13 +27,12 @@ impl RenderOnce for BrandMark {
             .relative()
             .flex_none()
             .size(px(40.))
-            // The mark is a picture; the style leaves it alone.
-            .rounded(px(12.))
+            .rounded(pick(px(12.), px(8.)))
             .bg(brand.tile)
             .child(block(11., 8., 18., 24., 3.5, brand.page))
             .child(block(14., 11., 12., 7., 1.5, brand.ink))
             .child(block(14., 20., 5., 9., 1.5, brand.amber))
-            .child(block(21., 20., 5., 4., 1.5, brand.lavender))
+            .child(block(21., 20., 5., 4., 1.5, brand.tint))
             .child(block(21., 25., 5., 4., 1.5, brand.black))
     }
 }

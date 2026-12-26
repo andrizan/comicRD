@@ -130,7 +130,8 @@ pub struct Brand {
     pub page: Hsla,
     pub ink: Hsla,
     pub amber: Hsla,
-    pub lavender: Hsla,
+    /// A light shade of the tile.
+    pub tint: Hsla,
     pub black: Hsla,
 }
 
@@ -186,7 +187,7 @@ const BRAND: Brand = Brand {
     page: rgb(0xFFFFFF),
     ink: rgb(0x3D3564),
     amber: rgb(0xFFB547),
-    lavender: rgb(0xB6ABFF),
+    tint: rgb(0xB6ABFF),
     black: rgb(0x221F2C),
 };
 
@@ -344,7 +345,13 @@ pub const GRAPHITE_LIGHT: Palette = Palette {
     shadow: argb(0),
     shadow_soft: argb(0),
     on_cover: ON_COVER,
-    brand: BRAND,
+    brand: Brand {
+        tile: rgb(0x1C6FB0),
+        ink: rgb(0x2B383C),
+        tint: rgb(0x9CC9EC),
+        black: rgb(0x22282A),
+        ..BRAND
+    },
 };
 
 /// Slate ground, cyan accent.
@@ -375,7 +382,13 @@ pub const GRAPHITE_DARK: Palette = Palette {
     shadow: argb(0),
     shadow_soft: argb(0),
     on_cover: ON_COVER,
-    brand: BRAND,
+    brand: Brand {
+        tile: rgb(0x2B97A8),
+        ink: rgb(0x2F464C),
+        tint: rgb(0x9AE9F5),
+        black: rgb(0x1B2022),
+        ..BRAND
+    },
 };
 
 /// The palette of the style in use.
