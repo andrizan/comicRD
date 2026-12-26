@@ -653,6 +653,9 @@ step. `site/screenshots`, `site/icon.svg` and `site/fonts` are symlinks to
 - **English and Indonesian.** English is the markup, Indonesian the `ID` table in
   `main.js`, keyed by the `data-i18n*` attributes. The choice is remembered,
   `?lang=id|en` overrides it, and the first visit follows the browser.
+- `google*.html` and `BingSiteAuth.xml` prove to Google Search Console and Bing
+  Webmaster Tools who owns the page. They stay as downloaded: without them the
+  verification lapses.
 - Pages has to be enabled once: Settings → Pages → Source: GitHub Actions.
 
 ## Benchmarks
