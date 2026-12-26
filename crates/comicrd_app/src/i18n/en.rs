@@ -214,6 +214,8 @@ pub static EN: Strings = Strings {
     key_exit: "exit",
     key_scroll: "scroll",
     key_switch_chapter: "switch chapter",
+    key_zoom: "zoom",
+    key_gap: "page gap",
     appearance_section: "Appearance",
     data_section: "Data & Backup",
     update_about_section: "Update & About",

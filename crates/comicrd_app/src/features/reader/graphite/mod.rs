@@ -38,8 +38,6 @@ const TITLE: (f32, f32) = (320., 42.);
 const CHAPTERS: (f32, f32) = (190., 40.);
 const TOOLS: (f32, f32) = (44., 254.);
 const BOTTOM: (f32, f32) = (324., 40.);
-/// How much one press zooms.
-const ZOOM_STEP: f32 = 0.1;
 
 pub fn draw(
     view: &ReaderView,
@@ -367,21 +365,12 @@ fn draw_zoom(cx: &App) -> GlassPanel {
     let text = cx.strings();
     let zoom = cx.prefs().zoom;
     let (min, max) = ZOOM_RANGE;
-    let by = |step: f32| {
-        move |_: &mut Window, cx: &mut App| {
-            cx.update_prefs(|prefs| {
-                // Whole percents, wherever the slider had left it.
-                let percent = ((prefs.zoom + step) * 100.).round();
-                prefs.zoom = (percent / 100.).clamp(min, max);
-            });
-        }
-    };
     group()
         .child(
             GlassIconButton::new("zoom-out", AppIcon::Minus, text.zoom_out)
                 .small()
                 .disabled(zoom <= min)
-                .on_press(by(-ZOOM_STEP)),
+                .on_press(|_, cx| ReaderView::zoom(-1., cx)),
         )
         .child(
             figure()
@@ -393,7 +382,7 @@ fn draw_zoom(cx: &App) -> GlassPanel {
             GlassIconButton::new("zoom-in", AppIcon::Plus, text.zoom_in)
                 .small()
                 .disabled(zoom >= max)
-                .on_press(by(ZOOM_STEP)),
+                .on_press(|_, cx| ReaderView::zoom(1., cx)),
         )
 }
 

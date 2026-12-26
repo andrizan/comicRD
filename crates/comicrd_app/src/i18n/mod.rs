@@ -275,6 +275,8 @@ texts! {
         key_exit,
         key_scroll,
         key_switch_chapter,
+        key_zoom,
+        key_gap,
         appearance_section,
         data_section,
         update_about_section,

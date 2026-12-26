@@ -6,9 +6,10 @@ use std::sync::Arc;
 use comicrd_core::ComicRdCore;
 use comicrd_ui::Style;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Bounds, ElementId, Entity, InputEvent as _, Modifiers,
-    MouseMoveEvent, Pixels, Point, ScrollDelta, SharedString, TestAppContext, WindowBounds,
-    WindowOptions, point, px, size, test::TestWindowExt as _,
+    AnyWindowHandle, AppContext as _, Bounds, ElementId, Entity, InputEvent as _, Keystroke,
+    Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection,
+    Pixels, Point, ScrollDelta, SharedString, TestAppContext, WindowBounds, WindowOptions, point,
+    px, size, test::TestWindowExt as _,
 };
 
 use super::{
@@ -126,6 +127,32 @@ impl App {
         self.window
             .update(cx, |_, window, cx| {
                 window.dispatch_event(event.to_platform_input(), cx);
+            })
+            .expect("the window");
+        self.settle(cx);
+    }
+
+    /// Presses a button on the side of the mouse, over the middle of the page.
+    fn press_side(&self, direction: NavigationDirection, cx: &mut TestAppContext) {
+        let position = point(px(640.), px(400.));
+        self.point_at(position, cx);
+        let button = MouseButton::Navigate(direction);
+        let down = MouseDownEvent {
+            button,
+            position,
+            click_count: 1,
+            ..Default::default()
+        };
+        let up = MouseUpEvent {
+            button,
+            position,
+            click_count: 1,
+            ..Default::default()
+        };
+        self.window
+            .update(cx, |_, window, cx| {
+                window.dispatch_event(down.to_platform_input(), cx);
+                window.dispatch_event(up.to_platform_input(), cx);
             })
             .expect("the window");
         self.settle(cx);
@@ -314,6 +341,62 @@ fn reading(app: &App, cx: &TestAppContext) -> (String, u32, f32) {
         let page = session.position().expect("a position").page;
         (title.expect("a chapter"), page, session.probe().top)
     })
+}
+
+#[gpui_kit::test]
+fn the_side_buttons_of_the_mouse_change_chapters(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let app = open(&library, cx);
+    app.click(comic_id(&comic), cx);
+    app.click("start", cx);
+    for style in [Style::Soft, Style::Graphite] {
+        cx.update(|cx| cx.update_prefs(|prefs| prefs.style = style));
+        app.settle(cx);
+        app.press_side(NavigationDirection::Forward, cx);
+        assert_eq!(reading(&app, cx).0, "Chapter 2");
+        app.press_side(NavigationDirection::Back, cx);
+        assert_eq!(reading(&app, cx).0, "Chapter 1");
+    }
+}
+
+#[gpui_kit::test]
+fn zoom_and_page_gap_have_keys(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let app = open(&library, cx);
+    app.click(comic_id(&comic), cx);
+    app.click("start", cx);
+    let zoom = |cx: &TestAppContext| cx.read(|cx| cx.prefs().zoom);
+    for (key, expected) in [("+", 1.1), ("=", 1.2), ("-", 1.1)] {
+        app.press(key, cx);
+        assert_eq!(zoom(cx), expected, "{key}");
+    }
+    // How the number pad says it on Linux.
+    for (key, typed, expected) in [("add", "+", 1.2), ("subtract", "-", 1.1)] {
+        let keystroke = Keystroke {
+            key: key.into(),
+            key_char: Some(typed.into()),
+            ..Default::default()
+        };
+        app.window
+            .update(cx, |_, window, cx| window.dispatch_keystroke(keystroke, cx))
+            .expect("the window");
+        app.settle(cx);
+        assert_eq!(zoom(cx), expected, "{key}");
+    }
+    for _ in 0..12 {
+        app.press("-", cx);
+    }
+    assert_eq!(zoom(cx), 0.2);
+    let gap = |cx: &TestAppContext| cx.read(|cx| cx.prefs().page_gap);
+    for (key, expected) in [(">", 15.), (".", 20.), ("<", 15.), (",", 10.)] {
+        app.press(key, cx);
+        assert_eq!(gap(cx), expected, "{key}");
+    }
+    for _ in 0..5 {
+        app.press(",", cx);
+    }
+    assert_eq!(gap(cx), 0.);
+    assert_eq!(reading(&app, cx).0, "Chapter 1");
 }
 
 #[gpui_kit::test]

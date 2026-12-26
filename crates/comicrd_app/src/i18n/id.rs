@@ -216,6 +216,8 @@ pub static ID: Strings = Strings {
     key_exit: "keluar",
     key_scroll: "scroll",
     key_switch_chapter: "ganti chapter",
+    key_zoom: "zoom",
+    key_gap: "jarak halaman",
     appearance_section: "Tampilan",
     data_section: "Data & Cadangan",
     update_about_section: "Pembaruan & Tentang",

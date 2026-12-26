@@ -195,6 +195,8 @@ pub fn display_panel(room: f32, cx: &App) -> impl IntoElement + use<> {
                 .child(key_hint("Esc", text.key_exit))
                 .child(key_hint("↑ ↓", text.key_scroll))
                 .child(key_hint("← →", text.key_switch_chapter))
+                .child(key_hint("+ −", text.key_zoom))
+                .child(key_hint("< >", text.key_gap))
                 .child(key_hint("Home / 0", text.key_first_page)),
         )
 }

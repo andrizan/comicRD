@@ -94,7 +94,9 @@ release page.
 | --- | --- |
 | `↑` `↓` | Scroll a little |
 | `Space`, `Page Down` / `Shift+Space`, `Page Up` | Scroll one screen |
-| `←` `→` | Previous, next chapter |
+| `←` `→`, the side buttons of the mouse | Previous, next chapter |
+| `+` `-` | Zoom in, out |
+| `<` `>` | Pages closer together, further apart |
 | `Home`, `0` / `End` | Start, end of the chapter |
 | `F11` | Full screen |
 | `Esc` | Back |

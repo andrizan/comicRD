@@ -90,11 +90,13 @@ pub fn mark(
 
 pub fn shortcuts(height: f32, cx: &App) -> impl IntoElement + use<> {
     let text = cx.strings();
-    let rows: [(&'static str, &[&'static str]); 10] = [
+    let rows: [(&'static str, &[&'static str]); 12] = [
         (text.shortcut_scroll, &["↑", "↓", "W", "S"]),
         (text.shortcut_screen, &[text.key_space, "PgUp", "PgDn"]),
         (text.shortcut_chapter, &["←", "→", "[", "]"]),
         (text.shortcut_ends, &["Home", "End"]),
+        (text.zoom, &["+", "−"]),
+        (text.page_gap, &["<", ">"]),
         (text.auto_scroll, &["P"]),
         (text.chapter_list, &["L"]),
         (text.shortcut_controls, &["X"]),

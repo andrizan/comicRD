@@ -24,7 +24,7 @@ use super::{
 use crate::{
     nav::{Navigate as _, Route},
     page::{PressExt as _, ToggleFullscreen},
-    prefs::AUTO_SCROLL_RANGE,
+    prefs::{AUTO_SCROLL_RANGE, PAGE_GAP_RANGE, ZOOM_RANGE},
     services::ServicesExt as _,
 };
 
@@ -39,6 +39,10 @@ actions!(
         ChapterEnd,
         PreviousChapter,
         NextChapter,
+        ZoomIn,
+        ZoomOut,
+        NarrowGap,
+        WidenGap,
         Back,
         ToggleAutoScroll,
         ToggleChapterList,
@@ -61,6 +65,10 @@ const EDGE_RIGHT: f32 = 48.;
 const STIR: f64 = 8.;
 /// How much one press makes scrolling by itself faster or slower.
 const AUTO_STEP: f32 = 30.;
+/// How much one press zooms.
+const ZOOM_STEP: f32 = 0.1;
+/// How much one press changes the gap between pages, as the slider does.
+const GAP_STEP: f32 = 5.;
 
 /// Free room over the first page and under the last, for the bars.
 fn padding() -> (f32, f32) {
@@ -81,6 +89,14 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("end", ChapterEnd, reader),
         KeyBinding::new("left", PreviousChapter, reader),
         KeyBinding::new("right", NextChapter, reader),
+        KeyBinding::new("+", ZoomIn, reader),
+        KeyBinding::new("-", ZoomOut, reader),
+        KeyBinding::new("<", NarrowGap, reader),
+        KeyBinding::new(">", WidenGap, reader),
+        // The same keys without Shift.
+        KeyBinding::new("=", ZoomIn, reader),
+        KeyBinding::new(",", NarrowGap, reader),
+        KeyBinding::new(".", WidenGap, reader),
         KeyBinding::new("escape", Back, reader),
     ]);
     // Listed in the panel of shortcuts, which only this style has.
@@ -319,6 +335,24 @@ impl ReaderView {
             }
         }
         cx.notify();
+    }
+
+    /// Zooms one step in (`1.`) or out (`-1.`).
+    pub(super) fn zoom(steps: f32, cx: &mut App) {
+        let (min, max) = ZOOM_RANGE;
+        cx.update_prefs(|prefs| {
+            // Whole percents, wherever the slider had left it.
+            let percent = ((prefs.zoom + steps * ZOOM_STEP) * 100.).round();
+            prefs.zoom = (percent / 100.).clamp(min, max);
+        });
+    }
+
+    /// Moves the pages one step apart (`1.`) or together (`-1.`).
+    fn widen_gap(steps: f32, cx: &mut App) {
+        let (min, max) = PAGE_GAP_RANGE;
+        cx.update_prefs(|prefs| {
+            prefs.page_gap = (prefs.page_gap + steps * GAP_STEP).clamp(min, max);
+        });
     }
 
     /// Makes scrolling by itself one step faster (`1.`) or slower (`-1.`).
@@ -564,6 +598,19 @@ impl Render for ReaderView {
             .on_action(cx.listener(|this, _: &NextChapter, _, cx| {
                 this.go(Target::NextChapter, cx);
             }))
+            .on_action(cx.listener(|_, _: &ZoomIn, _, cx| Self::zoom(1., cx)))
+            .on_action(cx.listener(|_, _: &ZoomOut, _, cx| Self::zoom(-1., cx)))
+            .on_action(cx.listener(|_, _: &NarrowGap, _, cx| Self::widen_gap(-1., cx)))
+            .on_action(cx.listener(|_, _: &WidenGap, _, cx| Self::widen_gap(1., cx)))
+            // The buttons on the side of the mouse.
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|this, _, _, cx| this.go(Target::PrevChapter, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(|this, _, _, cx| this.go(Target::NextChapter, cx)),
+            )
             .on_action(cx.listener(|this, _: &ToggleAutoScroll, _, cx| {
                 this.toggle_auto_scroll(cx);
             }))
