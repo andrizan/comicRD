@@ -378,6 +378,7 @@ impl LibraryView {
         SoftSortMenu::new("sort", text.sort_label, by)
             .option(SortBy::Name, text.name)
             .option(SortBy::FolderDate, text.folder_date)
+            .option(SortBy::Size, text.size)
             .descending(dir == SortDir::Desc)
             .direction_labels(text.sort_ascending, text.sort_descending)
             .on_change(move |by, _, cx| store((by, dir), cx))

@@ -152,6 +152,10 @@ fn sorted(mut comics: Vec<RawComic>, sort_by: SortBy, sort_dir: SortDir) -> Vec<
             comics.sort_by(|a, b| direction(a.date_modified.cmp(&b.date_modified)));
             comics
         }
+        SortBy::Size => {
+            comics.sort_by(|a, b| direction(a.size_bytes.cmp(&b.size_bytes)));
+            comics
+        }
         SortBy::Name => {
             // Lowercase each title once instead of twice per comparison.
             let mut keyed: Vec<(String, RawComic)> = comics

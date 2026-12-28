@@ -60,6 +60,7 @@ pub enum ChapterSort {
     Number,
     Name,
     FolderDate,
+    Size,
 }
 
 #[derive(Clone, Debug, PartialEq)]

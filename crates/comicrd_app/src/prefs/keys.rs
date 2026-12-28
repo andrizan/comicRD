@@ -135,6 +135,7 @@ impl PrefKey {
                 ChapterSort::Number => "chapter_index",
                 ChapterSort::Name => "name",
                 ChapterSort::FolderDate => "folder_date",
+                ChapterSort::Size => "size",
             }),
             Self::ChapterSortDir => sort_dir_text(prefs.chapter_sort.1),
             Self::IgnoredRelease => text(&prefs.ignored_release),
@@ -222,6 +223,7 @@ impl PrefKey {
                     "chapter_index" => ChapterSort::Number,
                     "name" => ChapterSort::Name,
                     "folder_date" => ChapterSort::FolderDate,
+                    "size" => ChapterSort::Size,
                     _ => return,
                 }
             }
@@ -261,6 +263,7 @@ fn sort_by_text(value: SortBy) -> String {
     text(match value {
         SortBy::Name => "name",
         SortBy::FolderDate => "folder_date",
+        SortBy::Size => "size",
     })
 }
 
@@ -268,6 +271,7 @@ fn sort_by(word: &str) -> Option<SortBy> {
     match word {
         "name" => Some(SortBy::Name),
         "folder_date" => Some(SortBy::FolderDate),
+        "size" => Some(SortBy::Size),
         _ => None,
     }
 }
@@ -332,7 +336,13 @@ mod tests {
 
     #[test]
     fn every_setting_survives_being_stored() {
-        for prefs in [Prefs::default(), changed()] {
+        let by_size = Prefs {
+            library_sort: (SortBy::Size, SortDir::Desc),
+            favorites_sort: (SortBy::Size, SortDir::Desc),
+            chapter_sort: (ChapterSort::Size, SortDir::Desc),
+            ..Prefs::default()
+        };
+        for prefs in [Prefs::default(), changed(), by_size] {
             // Start from the opposite, so a key that does nothing shows.
             let mut read = if prefs == Prefs::default() {
                 changed()

@@ -72,6 +72,20 @@ fn sorting_is_stored_and_lists_again(cx: &mut TestAppContext) {
         core.get_setting("library_sort_dir").unwrap().as_deref(),
         Some(r#""desc""#)
     );
+
+    // How large a folder is only a scan or a visit finds out.
+    core.add_library(&support::text(&library.folder())).unwrap();
+    core.scan_libraries().unwrap();
+    cx.update(|cx| cx.update_prefs(|prefs| prefs.library_sort = (SortBy::Size, SortDir::Desc)));
+    cx.run_until_parked();
+    assert_eq!(
+        titles(&store, cx),
+        ["Paper Ocean", "City Beneath the Rain", "Twilight Keeper"]
+    );
+    assert_eq!(
+        core.get_setting("library_sort_by").unwrap().as_deref(),
+        Some(r#""size""#)
+    );
 }
 
 #[gpui_kit::test]

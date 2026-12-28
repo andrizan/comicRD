@@ -148,6 +148,7 @@ impl ComicView {
                     .option(ChapterSort::Number, text.chapter)
                     .option(ChapterSort::Name, text.name)
                     .option(ChapterSort::FolderDate, text.folder_date)
+                    .option(ChapterSort::Size, text.size)
                     .descending(dir == SortDir::Desc)
                     .direction_labels(text.sort_ascending, text.sort_descending)
                     .on_change(move |by, _, cx| sort_by((by, dir), cx))

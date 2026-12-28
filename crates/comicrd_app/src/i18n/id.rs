@@ -53,6 +53,7 @@ pub static ID: Strings = Strings {
     chapter: "Chapter",
     name: "Nama",
     folder_date: "Tanggal Folder",
+    size: "Ukuran",
     // Library view modes
     all: "Semua",
     progress: "Progres",

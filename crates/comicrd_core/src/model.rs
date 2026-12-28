@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 pub enum SortBy {
     Name,
     FolderDate,
+    /// A folder that was never scanned or opened counts as empty.
+    Size,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

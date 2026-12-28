@@ -148,6 +148,7 @@ texts! {
         chapter,
         name,
         folder_date,
+        size,
         // Library view modes
         all,
         progress,

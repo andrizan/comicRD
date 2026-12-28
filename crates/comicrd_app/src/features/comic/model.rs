@@ -64,11 +64,12 @@ pub fn shown_chapters(
                 && (tab == ChapterTab::All || bookmarks.contains(&chapter.source_path))
         })
         .collect();
-    // Stable, so that chapters of the same date keep their reading order.
+    // Stable, so that chapters of the same date or size keep their reading order.
     match by {
         ChapterSort::Number => found.sort_by_key(|&at| chapters[at].chapter_index),
         ChapterSort::Name => found.sort_by_cached_key(|&at| chapters[at].title.to_lowercase()),
         ChapterSort::FolderDate => found.sort_by_key(|&at| chapters[at].date_modified),
+        ChapterSort::Size => found.sort_by_key(|&at| chapters[at].size_bytes),
     }
     if dir == SortDir::Desc {
         found.reverse();
@@ -135,8 +136,10 @@ mod tests {
     }
 
     #[test]
-    fn chapters_sort_by_number_name_or_date_in_both_directions() {
-        let chapters = comic();
+    fn chapters_sort_by_number_name_date_or_size_in_both_directions() {
+        let mut chapters = comic();
+        chapters[1].size_bytes = 90;
+        chapters[3].size_bytes = 1;
         let none = HashSet::new();
         let order = |sort| {
             titles(
@@ -156,7 +159,12 @@ mod tests {
             order((ChapterSort::FolderDate, SortDir::Asc)),
             ["Epilogue", "Chapter 10", "chapter 2", "Chapter 1"]
         );
+        assert_eq!(
+            order((ChapterSort::Size, SortDir::Asc)),
+            ["Epilogue", "Chapter 1", "Chapter 10", "chapter 2"]
+        );
         assert_eq!(order((ChapterSort::Number, SortDir::Desc))[0], "Epilogue");
+        assert_eq!(order((ChapterSort::Size, SortDir::Desc))[0], "chapter 2");
     }
 
     #[test]

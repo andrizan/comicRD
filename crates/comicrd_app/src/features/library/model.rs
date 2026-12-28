@@ -137,7 +137,7 @@ pub fn matching_history<'a>(
 }
 
 /// The favourites that match a search, sorted. A favourite that is not in the
-/// listing any more sorts by date as the oldest.
+/// listing any more sorts as the oldest and the smallest.
 pub fn matching_favorites<'a>(
     favorites: &'a [Favorite],
     comics: &Comics,
@@ -149,14 +149,13 @@ pub fn matching_favorites<'a>(
         .iter()
         .filter(|item| haystack(&item.comic_title, &item.comic_source_path).contains(&query))
         .collect();
-    let modified = |item: &Favorite| {
-        comics
-            .by_path(&item.comic_source_path)
-            .map_or(0, |comic| comic.date_modified)
+    let listed = |item: &Favorite, value: fn(&RawComic) -> i64| {
+        comics.by_path(&item.comic_source_path).map_or(0, value)
     };
     match by {
         SortBy::Name => found.sort_by_cached_key(|item| item.comic_title.to_lowercase()),
-        SortBy::FolderDate => found.sort_by_key(|item| modified(item)),
+        SortBy::FolderDate => found.sort_by_key(|item| listed(item, |comic| comic.date_modified)),
+        SortBy::Size => found.sort_by_key(|item| listed(item, |comic| comic.size_bytes)),
     }
     if dir == SortDir::Desc {
         found.reverse();
@@ -415,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    fn favourites_sort_by_name_or_folder_date_and_survive_a_missing_comic() {
+    fn favourites_sort_by_name_date_or_size_and_survive_a_missing_comic() {
         let favorite = |title: &str| Favorite {
             id: 0,
             comic_source_path: format!("/lib/{title}"),
@@ -424,8 +423,10 @@ mod tests {
         };
         let mut newer = comic("alpha", 1, 0, 0);
         newer.date_modified = 50;
+        newer.size_bytes = 3;
         let mut older = comic("Beta", 1, 0, 0);
         older.date_modified = 10;
+        older.size_bytes = 700;
         let comics = Comics::new(vec![newer, older]);
         let favorites = [favorite("Beta"), favorite("Gone"), favorite("alpha")];
         let order = |sort| {
@@ -445,6 +446,10 @@ mod tests {
         assert_eq!(
             order((SortBy::FolderDate, SortDir::Asc)),
             ["Gone", "Beta", "alpha"]
+        );
+        assert_eq!(
+            order((SortBy::Size, SortDir::Desc)),
+            ["Beta", "alpha", "Gone"]
         );
         let card = Card::of_favorite(&favorites[1], &comics, &HashSet::new(), None);
         assert!(card.favorite && card.chapters == 0);

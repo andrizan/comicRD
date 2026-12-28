@@ -539,3 +539,38 @@ fn the_last_listing_is_that_of_the_library_in_use() {
     assert_eq!(list_names(&core).len(), 2);
     assert_eq!(last().map(|comics| comics.len()), Some(2));
 }
+
+#[test]
+fn comics_sort_by_size_folders_and_archives_alike() {
+    let temp = tempdir().expect("tempdir");
+    let library = temp.path().join("library");
+    for (comic, bytes) in [("Large Folder", 900), ("Small Folder", 10)] {
+        let chapter = library.join(comic).join("Chapter 1");
+        fs::create_dir_all(&chapter).expect("chapter");
+        fs::write(chapter.join("001.png"), vec![0u8; bytes]).expect("page");
+    }
+    fs::write(library.join("Archive.cbz"), vec![0u8; 300]).expect("cbz");
+    let core = ComicRdCore::open(temp.path().join("app-data")).expect("open core");
+    choose_library(&core, &library);
+    let names = |dir| {
+        core.list_library_comics_raw(SortBy::Size, dir)
+            .expect("listing")
+            .into_iter()
+            .map(|comic| comic.title)
+            .collect::<Vec<_>>()
+    };
+    // Listing never looks into a folder, so only the archive has a size yet.
+    assert_eq!(names(SortDir::Desc)[0], "Archive");
+
+    core.add_library(&library.to_string_lossy())
+        .expect("add library");
+    core.scan_libraries().expect("scan");
+    assert_eq!(
+        names(SortDir::Desc),
+        ["Large Folder", "Archive", "Small Folder"]
+    );
+    assert_eq!(
+        names(SortDir::Asc),
+        ["Small Folder", "Archive", "Large Folder"]
+    );
+}

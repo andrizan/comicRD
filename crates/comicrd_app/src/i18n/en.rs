@@ -53,6 +53,7 @@ pub static EN: Strings = Strings {
     chapter: "Chapter",
     name: "Name",
     folder_date: "Folder Date",
+    size: "Size",
     // Library view modes
     all: "All",
     progress: "Progress",
