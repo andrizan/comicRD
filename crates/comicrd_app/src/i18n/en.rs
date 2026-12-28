@@ -127,6 +127,29 @@ pub static EN: Strings = Strings {
     reset_progress_body_template: |comic| {
         format!("Every chapter of {comic} goes back to unread, and the comic leaves History.")
     },
+    move_to_trash: "Move to Trash",
+    delete_comic_title: "Move this comic to the trash?",
+    delete_comic_body_template: |comic| {
+        format!(
+            "{comic} goes to the trash with all its chapters. Its progress, bookmarks and favorite \
+             are removed for good, even if you restore the files."
+        )
+    },
+    delete_chapter_title: "Move this chapter to the trash?",
+    delete_chapter_body_template: |chapter| {
+        format!(
+            "{chapter} goes to the trash. Its progress and bookmarks are removed for good, even if \
+             you restore the file."
+        )
+    },
+    delete_chapters_title: "Move these chapters to the trash?",
+    delete_chapters_body_template: |count| {
+        format!(
+            "{count} chapters go to the trash. Their progress and bookmarks are removed for good, \
+             even if you restore the files."
+        )
+    },
+    delete_failed: "Not everything could be moved to the trash",
     select_chapters: "Select Chapters",
     select_all: "Select All",
     selected_count_template: |count| format!("{count} selected"),

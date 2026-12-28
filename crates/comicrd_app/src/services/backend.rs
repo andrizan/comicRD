@@ -19,7 +19,10 @@ use super::{
     events::{AppEvent, EventBus},
     lanes::{Reply, WriteLane, read},
 };
-use crate::prefs::{PrefKey, Prefs};
+use crate::{
+    platform::trash::move_to_trash,
+    prefs::{PrefKey, Prefs},
+};
 
 /// Everything the reader needs to know about a chapter before it shows it.
 #[derive(Clone, Debug)]
@@ -217,6 +220,26 @@ impl Backend {
         })
     }
 
+    /// Moves a comic to the system's trash and forgets it.
+    pub fn delete_comic(&self, comic: String, cx: &mut App) -> Reply<()> {
+        self.change(cx, deleted_from(&comic), move |core| {
+            core.delete_comic(&comic, move_to_trash)
+        })
+    }
+
+    /// Moves chapters to the system's trash and forgets them. Answers why, for
+    /// each one that stayed.
+    pub fn delete_chapters(
+        &self,
+        comic: String,
+        chapters: Vec<String>,
+        cx: &mut App,
+    ) -> Reply<Vec<String>> {
+        self.change(cx, deleted_from(&comic), move |core| {
+            core.delete_chapters(&comic, &chapters, move_to_trash)
+        })
+    }
+
     pub fn chapter_bookmarks(&self, comic: String, cx: &App) -> Reply<Vec<String>> {
         self.read(cx, move |core| core.list_bookmarks(&comic))
     }
@@ -399,6 +422,17 @@ fn marks_of(comic: &str) -> Vec<AppEvent> {
     vec![AppEvent::MarksChanged {
         comic: Some(comic.to_string()),
     }]
+}
+
+/// The comic, or some of its chapters, went with all that was known of them.
+fn deleted_from(comic: &str) -> Vec<AppEvent> {
+    let mut events = vec![AppEvent::LibraryChanged {
+        listing: true,
+        comics: vec![comic.to_string()],
+    }];
+    events.extend(progress_of(comic));
+    events.extend(marks_of(comic));
+    events
 }
 
 fn library_replaced() -> Vec<AppEvent> {

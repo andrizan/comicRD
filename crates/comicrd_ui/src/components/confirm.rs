@@ -1,4 +1,5 @@
-//! The question before something that cannot be undone.
+//! The question before something that cannot be undone, and the notice when
+//! something went wrong.
 
 use std::rc::Rc;
 
@@ -52,10 +53,50 @@ impl Confirm {
 /// doing anything; a press beside it does nothing, so a stray click cannot
 /// answer.
 pub fn open_confirm(confirm: Confirm, window: &mut Window, cx: &mut App) {
+    open(confirm.title, confirm.body, window, cx, move || {
+        let on_confirm = confirm.on_confirm.clone();
+        vec![
+            SoftButton::new("cancel", confirm.cancel_label.clone())
+                .on_press(|window, cx| window.close_dialog(cx)),
+            SoftButton::new("confirm", confirm.confirm_label.clone())
+                .primary()
+                .when_some(confirm.confirm_icon, |this, icon| this.icon(icon))
+                .on_press(move |window, cx| {
+                    window.close_dialog(cx);
+                    on_confirm(window, cx);
+                }),
+        ]
+    });
+}
+
+/// Says something that must not be missed, in the same dialog with nothing to
+/// decide.
+pub fn open_notice(
+    title: impl Into<SharedString>,
+    body: impl Into<SharedString>,
+    close_label: impl Into<SharedString>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let close_label = close_label.into();
+    open(title.into(), body.into(), window, cx, move || {
+        vec![
+            SoftButton::new("close", close_label.clone())
+                .primary()
+                .on_press(|window, cx| window.close_dialog(cx)),
+        ]
+    });
+}
+
+fn open(
+    title: SharedString,
+    body: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+    buttons: impl Fn() -> Vec<SoftButton> + 'static,
+) {
     window.open_dialog(cx, move |dialog, _, cx| {
         let palette = cx.palette();
-        let confirm = confirm.clone();
-        let on_confirm = confirm.on_confirm.clone();
         dialog
             .width(px(440.))
             .centered()
@@ -78,14 +119,14 @@ pub fn open_confirm(confirm: Confirm, window: &mut Window, cx: &mut App) {
                         div()
                             .type_style(TypeStyle::new(16., 20., FontWeight::SEMIBOLD))
                             .text_color(palette.foreground)
-                            .child(confirm.title),
+                            .child(title.clone()),
                     )
                     .child(
                         div()
                             .mt(space::SM)
                             .base_text()
                             .text_color(palette.muted_foreground)
-                            .child(confirm.body),
+                            .child(body.clone()),
                     )
                     .child(
                         div()
@@ -94,19 +135,7 @@ pub fn open_confirm(confirm: Confirm, window: &mut Window, cx: &mut App) {
                             .flex_wrap()
                             .justify_end()
                             .gap(px(10.))
-                            .child(
-                                SoftButton::new("cancel", confirm.cancel_label)
-                                    .on_press(|window, cx| window.close_dialog(cx)),
-                            )
-                            .child(
-                                SoftButton::new("confirm", confirm.confirm_label)
-                                    .primary()
-                                    .when_some(confirm.confirm_icon, |this, icon| this.icon(icon))
-                                    .on_press(move |window, cx| {
-                                        window.close_dialog(cx);
-                                        on_confirm(window, cx);
-                                    }),
-                            ),
+                            .children(buttons()),
                     ),
             )
     });

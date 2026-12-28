@@ -16,6 +16,7 @@
 mod bench;
 mod bootstrap;
 mod cli;
+mod deletion;
 mod features;
 mod format;
 mod i18n;

@@ -85,6 +85,7 @@ app_icons! {
     Minus => Minus,
     Plus => Plus,
     Width => MoveHorizontal,
+    Trash => Trash,
 }
 
 impl AppIcon {

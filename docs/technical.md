@@ -175,7 +175,7 @@ src/
 ├── model.rs         # the types it hands out
 ├── db/              # schema, keys, the change from absolute paths to keys
 ├── library/         # listing (and the last one), scan, source, watch
-├── comic/           # chapters, ComicInfo.xml, renames, resume, marking
+├── comic/           # chapters, ComicInfo.xml, renames, resume, marking, deleting
 ├── reading/         # page lists, progress, history, bookmarks, favorites
 ├── archive/         # folder, zip, rar, 7z, tar, extraction sessions, natural sort
 ├── imaging/         # probe, decode, resize, page, cover
@@ -213,12 +213,13 @@ src/
 src/
 ├── bootstrap.rs     # start order: data folder, core, settings, theme, window
 ├── nav.rs           # routes and the way back
+├── deletion.rs      # asking before something goes to the trash, for any page
 ├── shell/           # window, sidebar, which page is shown
 ├── features/        # library (also History and Favorites), comic, reader, settings
 ├── services/        # backend, lanes, events, query, tiles, covers, animation, watch, update
 ├── prefs/           # the settings, typed
 ├── i18n/            # English and Indonesian
-├── platform/        # graphics, install, log, memory, notify, open, paths, window_state
+├── platform/        # graphics, install, log, memory, notify, open, paths, trash, window_state
 ├── bench/           # --bench
 └── tests/           # the app on the real core and a small library on disk
 ```
@@ -242,9 +243,9 @@ renders, and the other files are parts of the display.
 
 | Event | Sent after | Who reloads |
 | --- | --- | --- |
-| `LibraryChanged { listing, comics }` | a change on disk, a scan, another folder, an imported backup, Optimize | the library if `listing`; the pages of `comics` |
-| `ProgressChanged { comic }` | reading, marking as read, resetting | the library, that comic's page |
-| `MarksChanged { comic }` | bookmarks, favorites | the library, that comic's page |
+| `LibraryChanged { listing, comics }` | a change on disk, a scan, another folder, an imported backup, Optimize, deleting | the library if `listing`; the pages of `comics` |
+| `ProgressChanged { comic }` | reading, marking as read, resetting, deleting | the library, that comic's page |
+| `MarksChanged { comic }` | bookmarks, favorites, deleting | the library, that comic's page |
 | `PrefsChanged(key)` | a setting, an imported backup | theme, language, reader |
 | `ScanChanged` | a scan starting, moving on, ending | sidebar, settings |
 

@@ -210,6 +210,11 @@ texts! {
         mark_all_as_read,
         reset_progress,
         reset_progress_title,
+        move_to_trash,
+        delete_comic_title,
+        delete_chapter_title,
+        delete_chapters_title,
+        delete_failed,
         select_chapters,
         select_all,
         writer_label,
@@ -328,6 +333,9 @@ texts! {
         update_ready_body_template(version: &str),
         // Chapter actions and comic info
         reset_progress_body_template(comic: &str),
+        delete_comic_body_template(comic: &str),
+        delete_chapter_body_template(chapter: &str),
+        delete_chapters_body_template(count: usize),
         selected_count_template(count: usize),
         // Optimize Data
         optimize_removed_comics(count: usize),

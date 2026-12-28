@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Subscription};
 
-use super::model::{ChapterTab, Stats, chapters_before, resume, shown_chapters};
+use super::model::{ChapterTab, Stats, chapters_before, has_own_source, resume, shown_chapters};
 use crate::{
     nav::{Navigate as _, Route},
     prefs::ChapterSort,
@@ -305,6 +305,7 @@ impl ComicStore {
             self.tab,
             self.sort,
         );
+        self.untick_what_is_gone();
         cx.notify();
     }
 
@@ -433,6 +434,29 @@ impl ComicStore {
     pub fn select_all(&mut self, cx: &mut Context<Self>) {
         self.selection = Some(self.shown().map(|it| it.source_path.clone()).collect());
         cx.notify();
+    }
+
+    /// Selecting ends with the last ticked chapter that was deleted.
+    fn untick_what_is_gone(&mut self) {
+        let Some(mut selection) = self.selection.take_if(|it| !it.is_empty()) else {
+            return;
+        };
+        let chapters = self.all_chapters();
+        selection.retain(|path| chapters.iter().any(|it| it.source_path == *path));
+        if !selection.is_empty() {
+            self.selection = Some(selection);
+        }
+    }
+
+    /// The ticked chapters that can be deleted.
+    pub fn deletable_selected(&self) -> impl Iterator<Item = &RawChapter> {
+        self.all_chapters().iter().filter(|chapter| {
+            has_own_source(chapter, &self.path)
+                && self
+                    .selection
+                    .as_ref()
+                    .is_some_and(|selection| selection.contains(&chapter.source_path))
+        })
     }
 
     pub fn mark_selected(&mut self, is_read: bool, cx: &mut Context<Self>) {

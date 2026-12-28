@@ -127,6 +127,29 @@ pub static ID: Strings = Strings {
     reset_progress_body_template: |comic| {
         format!("Semua chapter {comic} kembali belum dibaca, dan komik ini keluar dari Riwayat.")
     },
+    move_to_trash: "Pindahkan ke Tempat Sampah",
+    delete_comic_title: "Pindahkan komik ini ke tempat sampah?",
+    delete_comic_body_template: |comic| {
+        format!(
+            "{comic} dipindahkan ke tempat sampah beserta semua chapternya. Progres, bookmark, dan \
+             favoritnya dihapus permanen, meskipun filenya nanti dipulihkan."
+        )
+    },
+    delete_chapter_title: "Pindahkan chapter ini ke tempat sampah?",
+    delete_chapter_body_template: |chapter| {
+        format!(
+            "{chapter} dipindahkan ke tempat sampah. Progres dan bookmarknya dihapus permanen, \
+             meskipun filenya nanti dipulihkan."
+        )
+    },
+    delete_chapters_title: "Pindahkan chapter-chapter ini ke tempat sampah?",
+    delete_chapters_body_template: |count| {
+        format!(
+            "{count} chapter dipindahkan ke tempat sampah. Progres dan bookmarknya dihapus \
+             permanen, meskipun filenya nanti dipulihkan."
+        )
+    },
+    delete_failed: "Tidak semuanya bisa dipindahkan ke tempat sampah",
     select_chapters: "Pilih Chapter",
     select_all: "Pilih Semua",
     selected_count_template: |count| format!("{count} dipilih"),

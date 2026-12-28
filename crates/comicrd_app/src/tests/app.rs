@@ -1,7 +1,7 @@
 //! The whole window, driven the way a user does: clicks and keys, with the
 //! real core underneath.
 
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use comicrd_core::ComicRdCore;
 use comicrd_ui::Style;
@@ -94,6 +94,16 @@ impl App {
     fn click(&self, id: impl Into<ElementId>, cx: &mut TestAppContext) {
         self.window
             .update(cx, |_, window, cx| window.click(id, cx))
+            .expect("the window");
+        self.settle(cx);
+    }
+
+    /// The menu of the comic's page; each chapter has one of its own.
+    fn open_comic_menu(&self, cx: &mut TestAppContext) {
+        self.window
+            .update(cx, |_, window, cx| {
+                window.within("comic-menu").click("more", cx);
+            })
             .expect("the window");
         self.settle(cx);
     }
@@ -274,6 +284,91 @@ fn reading_from_the_library_and_back(cx: &mut TestAppContext) {
     app.press("escape", cx);
     // Back in the library, the shelf offers it.
     assert!(app.shows("play", cx));
+}
+
+/// Presses the last entry of the menu that is open: moving to the trash.
+fn choose_trash(app: &App, cx: &mut TestAppContext) {
+    app.window
+        .update(cx, |_, window, cx| {
+            let label = cx.strings().move_to_trash;
+            let menu = window.within("menu");
+            let entry = (0..12_usize)
+                .find(|&at| {
+                    menu.try_find(at)
+                        .is_some_and(|it| it.label() == Some(label))
+                })
+                .expect("an entry for the trash");
+            window.within("menu").click(entry, cx);
+        })
+        .expect("the window");
+    app.settle(cx);
+}
+
+#[gpui_kit::test]
+fn a_comic_is_deleted_from_its_card_or_its_page_once_confirmed(cx: &mut TestAppContext) {
+    let (library, ocean) = library();
+    let tea = library.comic("Tea", &[("Chapter 1", 1)]);
+    let app = open(&library, cx);
+
+    app.click(comic_id(&ocean), cx);
+    app.open_comic_menu(cx);
+    choose_trash(&app, cx);
+    app.click("cancel", cx);
+    assert!(Path::new(&ocean).exists());
+    assert_eq!(app.route(cx), Route::Comic(ocean.clone()));
+
+    app.open_comic_menu(cx);
+    choose_trash(&app, cx);
+    app.click("confirm", cx);
+    assert!(!Path::new(&ocean).exists());
+    // Its page has nothing left to show.
+    assert_eq!(app.route(cx), Route::Library);
+    assert!(!app.shows(comic_id(&ocean), cx));
+
+    // A card shows its buttons while the pointer is on it.
+    let card = app.place(comic_id(&tea), cx);
+    app.point_at(card, cx);
+    app.click("more", cx);
+    choose_trash(&app, cx);
+    app.click("confirm", cx);
+    assert!(!Path::new(&tea).exists());
+    assert!(!app.shows(comic_id(&tea), cx));
+}
+
+#[gpui_kit::test]
+fn ticked_chapters_are_deleted_together(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let app = open(&library, cx);
+    app.click(comic_id(&comic), cx);
+    app.click("select", cx);
+    app.click(chapter_row(&comic, "Chapter 1"), cx);
+    app.click(chapter_row(&comic, "Chapter 3"), cx);
+    app.click("delete-selected", cx);
+    app.click("confirm", cx);
+    let left = app.core.list_comic_chapters_raw(&comic).unwrap();
+    assert_eq!(left.len(), 1);
+    assert!(app.shows(chapter_row(&comic, "Chapter 2"), cx));
+    assert!(!app.shows(chapter_row(&comic, "Chapter 3"), cx));
+    // Selecting is over: a press opens the chapter again.
+    assert!(app.shows("select", cx));
+}
+
+#[gpui_kit::test]
+fn what_could_not_be_deleted_is_said(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let app = open(&library, cx);
+    app.click(comic_id(&comic), cx);
+    app.open_comic_menu(cx);
+    choose_trash(&app, cx);
+    // The drive goes while the question is still there.
+    let away = library.folder().with_extension("away");
+    std::fs::rename(library.folder(), &away).expect("out of reach");
+    app.click("confirm", cx);
+    assert!(app.shows("close", cx));
+    assert_eq!(app.route(cx), Route::Comic(comic));
+    app.click("close", cx);
+    assert!(!app.shows("close", cx));
+    assert!(away.join("Paper Ocean").exists());
 }
 
 #[gpui_kit::test]

@@ -8,8 +8,12 @@ use comicrd_ui::{
 use gpui_kit::{base::TestSupportExt as _, prelude::*, *};
 use jiff::ZonedDateTime;
 
-use super::{model::is_being_read, store::ComicStore};
+use super::{
+    model::{has_own_source, is_being_read},
+    store::ComicStore,
+};
 use crate::{
+    deletion::ask_for_chapters,
     format,
     i18n::Strings,
     services::{ServicesExt as _, model::RawChapter},
@@ -369,6 +373,17 @@ fn menu_items(
                     store.update(cx, |store, cx| store.mark_previous_read(&path, cx));
                 })
                 .icon(AppIcon::ListChecks),
+            );
+        }
+        let comic = store.read(cx).path().to_string();
+        if has_own_source(&chapter, &comic) {
+            items.push(MenuItem::separator());
+            items.push(
+                MenuItem::new(text.move_to_trash, move |window, cx| {
+                    let chapters = vec![chapter.source_path.clone()];
+                    ask_for_chapters(comic.clone(), chapters, &chapter.title, window, cx);
+                })
+                .icon(AppIcon::Trash),
             );
         }
         items

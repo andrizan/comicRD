@@ -66,6 +66,13 @@ The library listing (`list_library_comics_raw`) uses the **filesystem** as its s
 - Marking chapters read or unread (`set_chapters_read`) never changes what Continue and History follow. A chapter without progress gets a row with `updated_at = 0`, which both skip; a chapter with progress keeps its time. Marking unread removes `updated_at = 0` rows and rewinds read ones to page 1 without touching their time. Only "Reset Progress" (`reset_comic_progress`, after a confirmation) removes a comic's progress and its history entry.
 - `list_reading_history` returns exactly one row per comic, picked by `updated_at DESC, chapter_index DESC`. `updated_at` has second resolution and the reader writes two chapters at once when it scrolls from one into the next, so never rely on timestamps alone to order chapters.
 
+### Deleting
+
+- Deleting moves files to the system's trash (`platform/trash.rs`), always behind a confirmation. Nothing is ever deleted for good, not even where there is no trash: then the files stay and the app says why.
+- The core gets that step handed in (`delete_comic`, `delete_chapters` in `comic/deletion.rs`). It forgets progress, bookmarks and favorites only once the file is gone, and only if no other library folder has the comic.
+- A chapter under the comic's own path (loose pages, a comic that is one archive) is never deleted as a chapter: it would take the whole comic. The app does not offer it and the core refuses it.
+- The app's tests must not touch anybody's trash: there `move_to_trash` deletes their temporary files. The system's own is tested on CI only.
+
 ### Comic Identity
 
 - The database names comics and chapters by keys, paths relative to the library folder (`db/keys.rs`; `PRAGMA user_version` 1), so a library can change drive, PC or OS and backups stay useful. The public API keeps taking and returning absolute paths; convert at the core's boundary with `library_root` and `LibraryRoot::{key_of, path_of}`, and never compare a stored path with an absolute one. Raw SQL in tests has to use keys.
@@ -123,7 +130,7 @@ The library listing (`list_library_comics_raw`) uses the **filesystem** as its s
 
 ## Testing
 
-Core integration tests, in `crates/comicrd_core/tests/`, are split by concern: `library_source`, `library_listing`, `scan`, `chapters`, `comic_info`, `reader_flow`, `image_pipeline`, `cache`, `page_list_cache`, `rar_session`, `bookmarks`, `marking`, `history`, `resume`, `watch`, `migrations`, `library_keys`, `relink`, `backup`, `optimize`. `real_database.rs` is ignored by default and checks a copy of a real database (`COMICRD_TEST_DB`). Unit tests are inline in the source files.
+Core integration tests, in `crates/comicrd_core/tests/`, are split by concern: `library_source`, `library_listing`, `scan`, `chapters`, `comic_info`, `deletion`, `reader_flow`, `image_pipeline`, `cache`, `page_list_cache`, `rar_session`, `bookmarks`, `marking`, `history`, `resume`, `watch`, `migrations`, `library_keys`, `relink`, `backup`, `optimize`. `real_database.rs` is ignored by default and checks a copy of a real database (`COMICRD_TEST_DB`). Unit tests are inline in the source files.
 
 - A test of the listing must scan first if it expects counts; without a scan it expects `0/0/0`.
 - Test the path the app uses, not a helper only tests call.

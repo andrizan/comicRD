@@ -11,6 +11,7 @@ use gpui_kit::{base::TestSupportExt as _, prelude::*, *};
 
 use super::model::Card;
 use crate::{
+    deletion::ask_for_comic,
     format,
     nav::{Navigate as _, Route},
     platform::open::show_in_file_manager,
@@ -89,7 +90,7 @@ fn menu_items(card: &Card) -> impl FnOnce(&mut Window, &mut App) -> Vec<MenuItem
     let (title, path) = (card.title.clone(), card.path.clone());
     move |_, cx| {
         let text = cx.strings();
-        let copied = path.clone();
+        let (copied, deleted, deleted_title) = (path.clone(), path.clone(), title.clone());
         vec![
             MenuItem::new(text.copy_title, move |_, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(title.clone()));
@@ -103,6 +104,11 @@ fn menu_items(card: &Card) -> impl FnOnce(&mut Window, &mut App) -> Vec<MenuItem
                 show_in_file_manager(&path, cx);
             })
             .icon(AppIcon::FolderOpen),
+            MenuItem::separator(),
+            MenuItem::new(text.move_to_trash, move |window, cx| {
+                ask_for_comic(deleted.clone(), &deleted_title, window, cx);
+            })
+            .icon(AppIcon::Trash),
         ]
     }
 }

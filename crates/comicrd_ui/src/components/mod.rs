@@ -34,7 +34,7 @@ pub use brand_mark::BrandMark;
 pub use button::{ButtonVariant, SoftButton};
 pub use card::{HoverCard, SoftCard, lifted_surface};
 pub use chip::SoftChip;
-pub use confirm::{Confirm, open_confirm};
+pub use confirm::{Confirm, open_confirm, open_notice};
 pub use cover::Cover;
 pub use empty_state::EmptyState;
 pub use glass::{GlassButton, GlassIconButton, GlassPanel, Marked};

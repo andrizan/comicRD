@@ -35,8 +35,23 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "NSError",
+  "NSFileManager",
+  "NSString",
+  "NSURL",
+] }
+
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
+# For the Recycle Bin, which is COM; the same versions GPUI uses.
+windows = { version = "0.62", features = [
+  "Win32_System_Com",
+  "Win32_UI_Shell",
+] }
+windows-core = "0.62"
 # The `System` features are for the benchmark.
 windows-sys = { version = "0.101", features = [
   "Win32_System_SystemInformation",

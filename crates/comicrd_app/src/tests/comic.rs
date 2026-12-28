@@ -91,6 +91,22 @@ fn marking_is_stored_and_never_moves_continue(cx: &mut TestAppContext) {
     });
 }
 
+/// Loose pages go by the comic's own path: deleting them would take the comic.
+#[gpui_kit::test]
+fn loose_pages_are_not_among_what_can_be_deleted(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let page = std::path::Path::new(&comic).join("Epilogue/001.png");
+    std::fs::copy(page, std::path::Path::new(&comic).join("001.png")).expect("a loose page");
+    library.open(cx);
+    let store = store(&comic, cx);
+    store.update(cx, |store, cx| {
+        store.start_selecting(cx);
+        store.select_all(cx);
+        assert_eq!(store.selection().unwrap().len(), 5);
+        assert_eq!(store.deletable_selected().count(), 4);
+    });
+}
+
 #[gpui_kit::test]
 fn a_selection_is_marked_together_and_ends(cx: &mut TestAppContext) {
     let (library, comic) = library();

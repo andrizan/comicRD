@@ -12,6 +12,7 @@ use gpui_kit::{component::ActiveTheme as _, prelude::*, *};
 
 use super::{model::name_of, store::ComicStore};
 use crate::{
+    deletion::ask_for_comic,
     format,
     i18n::Strings,
     platform::open::show_in_file_manager,
@@ -59,6 +60,7 @@ fn more_items(
         let title = name_of(&path).to_string();
         let asked = title.clone();
         let reset = store.clone();
+        let (deleted, deleted_title) = (path.clone(), title.clone());
         vec![
             MenuItem::new(text.copy_title, move |_, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(title.clone()));
@@ -86,6 +88,11 @@ fn more_items(
                 open_confirm(confirm, window, cx);
             })
             .icon(AppIcon::Restart),
+            MenuItem::separator(),
+            MenuItem::new(text.move_to_trash, move |window, cx| {
+                ask_for_comic(deleted.clone(), &deleted_title, window, cx);
+            })
+            .icon(AppIcon::Trash),
         ]
     }
 }

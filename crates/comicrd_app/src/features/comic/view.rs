@@ -18,6 +18,7 @@ use super::{
     store::ComicStore,
 };
 use crate::{
+    deletion::ask_for_chapters,
     nav::{Navigate as _, Route},
     page::{BLEED, PAD_RIGHT, Page, PageList, PressExt as _, Rows, track_width},
     prefs::ChapterSort,
@@ -198,9 +199,29 @@ impl ComicView {
                     .on_press(self.act(|store, cx| store.mark_selected(false, cx))),
             )
             .child(
+                SoftIconButton::new("delete-selected", AppIcon::Trash, text.move_to_trash)
+                    .disabled(self.store.read(cx).deletable_selected().next().is_none())
+                    .on_press(self.delete_selected()),
+            )
+            .child(
                 SoftIconButton::new("stop-selecting", AppIcon::Close, text.cancel)
                     .on_press(self.act(ComicStore::stop_selecting)),
             )
+    }
+
+    /// Asks about the ticked chapters. They stay ticked until it is done.
+    fn delete_selected(&self) -> impl Fn(&mut Window, &mut App) + 'static {
+        let store = self.store.clone();
+        move |window, cx| {
+            let this = store.read(cx);
+            let comic = this.path().to_string();
+            let title = this.deletable_selected().next().map(|it| it.title.clone());
+            let chapters = this
+                .deletable_selected()
+                .map(|chapter| chapter.source_path.clone())
+                .collect();
+            ask_for_chapters(comic, chapters, &title.unwrap_or_default(), window, cx);
+        }
     }
 
     fn act(

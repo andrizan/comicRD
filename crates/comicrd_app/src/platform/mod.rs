@@ -10,4 +10,5 @@ pub mod open;
 pub mod paths;
 #[cfg(feature = "bench")]
 pub mod process;
+pub mod trash;
 pub mod window_state;

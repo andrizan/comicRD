@@ -7,7 +7,7 @@ use comicrd_ui::{
     AppIcon, BackToTopButton, Confirm, HoverCard, MenuItem, MenuState, Mode, PageHeading,
     PaletteExt as _, SearchField, SectionHeading, Segment, SoftButton, SoftChip, SoftIconButton,
     SoftMenu, SoftProgressBar, SoftSegmented, SoftSlider, SoftSortMenu, SoftSwitch, Style,
-    TypeStyled as _, open_confirm, palette, set_mode, set_style,
+    TypeStyled as _, open_confirm, open_notice, palette, set_mode, set_style,
 };
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
@@ -684,6 +684,25 @@ fn a_confirmation_runs_only_when_confirmed(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_notice_stays_until_it_is_closed(cx: &mut TestAppContext) {
+    let (window, _) = open(cx, |_, _, _| {
+        SoftButton::new("say", "Say").on_press(|window, cx| {
+            open_notice("It stayed", "The drive is gone.", "Close", window, cx);
+        })
+    });
+    step(cx, window, |window, cx| window.click("say", cx));
+    cx.executor().advance_clock(Duration::from_millis(600));
+    step(cx, window, |window, cx| {
+        assert!(window.has_active_dialog(cx));
+        window.click("close", cx);
+    });
+    cx.executor().advance_clock(Duration::from_millis(600));
+    step(cx, window, |window, cx| {
+        assert!(!window.has_active_dialog(cx))
+    });
+}
+
+#[gpui_kit::test]
 fn mode_and_style_switch_our_palette_and_the_kits_theme_together(cx: &mut TestAppContext) {
     let (_, _) = open(cx, |_, _, _| div());
     cx.update(|cx| {
@@ -759,7 +778,7 @@ fn a_window_that_is_open_takes_the_other_style(cx: &mut TestAppContext) {
 fn every_icon_is_in_the_asset_source(_: &mut TestAppContext) {
     use gpui_kit::{AssetSource as _, component::IconNamed as _};
 
-    assert_eq!(AppIcon::ALL.len(), 50);
+    assert_eq!(AppIcon::ALL.len(), 51);
     for icon in AppIcon::ALL {
         let svg = comicrd_ui::Assets.load(&icon.path());
         assert!(matches!(svg, Ok(Some(_))), "{icon:?}");

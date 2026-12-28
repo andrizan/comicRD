@@ -91,6 +91,12 @@ pub fn chapters_before(chapters: &[RawChapter], chapter: &RawChapter) -> Vec<Str
         .collect()
 }
 
+/// Whether a chapter is a folder or file of its own, which can be deleted.
+/// Loose pages and a comic that is one archive go by the comic's path.
+pub fn has_own_source(chapter: &RawChapter, comic: &str) -> bool {
+    chapter.source_path != comic
+}
+
 /// A comic's name when nothing better is known: the last part of its path.
 pub fn name_of(path: &str) -> &str {
     path.rsplit(['/', '\\'])

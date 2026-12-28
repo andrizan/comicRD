@@ -31,11 +31,14 @@ Linux, Windows and macOS (Apple Silicon).
   moves to another drive or PC.
 - Summary, genres, credits and chapter titles come from `ComicInfo.xml` when there
   is one.
+- Delete a whole comic, one chapter or a selection of them from the app. The files
+  go to the system's trash, where you can get them back; their progress and
+  bookmarks are gone.
 
 **Pick up where you stopped**
 
 - "Continue" goes to the page you left, and the history remembers every comic.
-- Search, sort, and filter by unread, in progress or genre.
+- Search, sort by name, date or size, and filter by unread, in progress or genre.
 - Favorites, and bookmarks for chapters and single pages.
 - Mark chapters as read one by one, by selection, or everything before this one.
 
@@ -102,6 +105,18 @@ release page.
 | `Esc` | Back |
 | `Ctrl+T` | Light or dark |
 | `Ctrl+L` | English or Indonesian |
+
+The Graphite reader has a few more:
+
+| Key | |
+| --- | --- |
+| `W` `S` | Scroll a little |
+| `[` `]` | Previous, next chapter |
+| `P` | Scroll by itself, or stop |
+| `L` | List of chapters |
+| `X` | Show or hide the controls |
+| `F` | Full screen |
+| `H`, `?` | All shortcuts |
 
 ## Build From Source
 
