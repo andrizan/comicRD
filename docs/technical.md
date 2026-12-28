@@ -254,7 +254,9 @@ is open. Only the page on screen has a view.
 
 The window remembers its size and whether it was maximised
 (`platform/window_state.rs`). In full screen or minimised it no longer says that
-it was, so `LastSeen` follows its state meanwhile. The state and the page being
+it was, so `LastSeen` follows its state meanwhile. Windows reports a window
+snapped to an edge with the place it had before, so there the place it is seen
+at is stored. The state and the page being
 read are also stored when the system ends the app without closing its window
 (`quit_with_the_window`). On Linux a window asked to open maximised opens
 plain, so it is maximised after its first frame; and with a fractional scale

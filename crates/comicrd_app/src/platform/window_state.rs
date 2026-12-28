@@ -50,7 +50,8 @@ impl LastSeen {
 
     /// The window was moved, resized or changed its state.
     pub fn look(&mut self, window: &Window) {
-        self.note(window.window_bounds(), is_minimized(window));
+        let minimized = is_minimized(window);
+        self.note(reported(window, minimized), minimized);
     }
 
     fn note(&mut self, bounds: WindowBounds, minimized: bool) {
@@ -66,7 +67,20 @@ impl LastSeen {
 
     /// The state to remember for `window`.
     pub fn state(self, window: &Window) -> WindowState {
-        WindowState::of(window.window_bounds(), is_minimized(window), self)
+        let minimized = is_minimized(window);
+        WindowState::of(reported(window, minimized), minimized, self)
+    }
+}
+
+/// How the window is, a plain one with the place it is seen at: Windows
+/// reports one that is snapped to an edge of the screen with the place it had
+/// before.
+fn reported(window: &Window, minimized: bool) -> WindowBounds {
+    match window.window_bounds() {
+        WindowBounds::Windowed(_) if cfg!(windows) && !minimized => {
+            WindowBounds::Windowed(window.bounds())
+        }
+        bounds => bounds,
     }
 }
 
