@@ -1,4 +1,4 @@
-//! `--bench`: scrolls the reader with one wheel event every 16 ms and writes
+//! `--bench`: scrolls the reader with one scroll event every 16 ms and writes
 //! what every frame cost.
 
 use std::time::{Duration, Instant};
@@ -93,7 +93,12 @@ pub fn run(bench: Bench, session: Entity<ReaderSession>, window: &mut Window, cx
                         let size = window.viewport_size();
                         let event = ScrollEvent {
                             position: point(size.width / 2., size.height / 2.),
-                            delta: ScrollDelta::Pixels(point(px(0.), px(-delta))),
+                            delta: if bench.wheel {
+                                let lines = delta / window.line_height().as_f32();
+                                ScrollDelta::Lines(point(0., -lines))
+                            } else {
+                                ScrollDelta::Pixels(point(px(0.), px(-delta)))
+                            },
                             ..Default::default()
                         };
                         window.dispatch_event(event.to_platform_input(), cx);

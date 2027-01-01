@@ -227,6 +227,32 @@ fn a_key_held_down_keeps_its_pace(cx: &mut TestAppContext) {
     });
 }
 
+/// A wheel turned through two chapter breaks and all the way back, while
+/// chapters come and go around it.
+#[gpui_kit::test]
+fn a_turning_wheel_reads_across_chapters_both_ways(cx: &mut TestAppContext) {
+    let (library, comic) = library();
+    let core = library.open(cx);
+    unlimited(cx);
+    let session = open(chapter_id(&core, &comic, "Chapter 2"), cx);
+    for (notch, title, page) in [(60., "Chapter 3", 1), (-60., "Chapter 1", 0)] {
+        let mut turned = 0;
+        while !session.read_with(cx, |session, _| at(session, title, page)) {
+            // A notch every other frame.
+            session.update(cx, |session, cx| session.roll_by(notch, cx));
+            for _ in 0..2 {
+                wait(16, cx);
+                session.update(cx, |session, cx| session.step(cx));
+            }
+            turned += 1;
+            assert!(turned < 1000, "never got to {title}");
+        }
+        if title == "Chapter 3" {
+            assert!(stored(&core, &comic, "Chapter 2").is_read);
+        }
+    }
+}
+
 #[gpui_kit::test]
 fn a_broken_page_is_reported_and_the_rest_goes_on(cx: &mut TestAppContext) {
     let (library, comic) = library();

@@ -17,7 +17,8 @@ comicrd [options]
   --as-version N  look for updates as if this were version N
   --bench FILE    scroll the chapter, write frame times to FILE, quit
   --seconds N     how long to scroll (default 30)
-  --speed N       pixels per second (default 12000)";
+  --speed N       pixels per second (default 12000)
+  --by NAME       what scrolls: touchpad (default) or wheel";
 
 /// What `--bench` was asked to do.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,6 +27,9 @@ pub struct Bench {
     pub seconds: u64,
     /// Pixels per second.
     pub speed: f32,
+    /// By the notches of a wheel, which the reader smooths, instead of by
+    /// pixels.
+    pub wheel: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,7 +81,7 @@ impl Options {
 /// `None` when the usage was asked for.
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Options>, String> {
     let mut options = Options::default();
-    let (mut out, mut seconds, mut speed) = (None, 30., 12_000.);
+    let (mut out, mut seconds, mut speed, mut wheel) = (None, 30., 12_000., false);
     let mut args = args.into_iter();
     while let Some(name) = args.next() {
         if name == "--help" || name == "-h" {
@@ -110,6 +114,13 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Options>, Stri
             "--bench" => out = Some(PathBuf::from(value)),
             "--seconds" => seconds = number()?,
             "--speed" => speed = number()?,
+            "--by" => {
+                wheel = match value.as_str() {
+                    "touchpad" => false,
+                    "wheel" => true,
+                    _ => return Err(format!("--by: unknown device {value}")),
+                };
+            }
             _ => return Err(format!("unknown option {name}")),
         }
     }
@@ -117,6 +128,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Options>, Stri
         out,
         seconds: seconds.max(0.) as u64,
         speed,
+        wheel,
     });
     if options.bench.is_some() && !cfg!(feature = "bench") {
         return Err("--bench needs a build with `--features bench`".to_string());
@@ -162,6 +174,7 @@ mod tests {
             "--zoom big",
             "--zoom NaN",
             "--page nowhere",
+            "--by foot",
             "--chapter /lib/A/1.cbz",
             "--bench out.json --comic /lib/A",
         ] {
@@ -178,5 +191,6 @@ mod tests {
             .bench
             .unwrap();
         assert_eq!((bench.seconds, bench.speed), (12, 12_000.));
+        assert!(!bench.wheel);
     }
 }

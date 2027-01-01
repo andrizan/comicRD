@@ -8,8 +8,8 @@ use comicrd_ui::Style;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, ElementId, Entity, InputEvent as _, Keystroke,
     Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection,
-    Pixels, Point, ScrollDelta, SharedString, TestAppContext, WindowBounds, WindowOptions, point,
-    px, size, test::TestWindowExt as _,
+    Pixels, Point, ScrollDelta, ScrollEvent, SharedString, TestAppContext, WindowBounds,
+    WindowOptions, point, px, size, test::TestWindowExt as _,
 };
 
 use super::{
@@ -393,6 +393,49 @@ fn marking_a_page_marks_its_chapter_too(cx: &mut TestAppContext) {
     assert!(matches!(app.route(cx), Route::Reader(_)));
     app.press("escape", cx);
     assert_eq!(app.route(cx), Route::Comic(comic));
+}
+
+/// A notch of the wheel takes a moment to arrive; the trackpad moves the page
+/// with the finger.
+#[gpui_kit::test]
+fn the_wheel_is_smooth_and_the_trackpad_is_direct(cx: &mut TestAppContext) {
+    let library = Library::new();
+    let comic = library.comic_of("Long", &[("Chapter 1", 20)], (80, 120));
+    let app = open(&library, cx);
+    app.click(comic_id(&comic), cx);
+    app.click("start", cx);
+    let top = |cx: &TestAppContext| {
+        app.shell.read_with(cx, |shell, cx| {
+            let reader = shell.reader().expect("the reader").read(cx);
+            reader.session().read(cx).probe().top
+        })
+    };
+    let scroll = |delta, cx: &mut TestAppContext| {
+        app.window
+            .update(cx, |_, window, cx| {
+                let event = ScrollEvent {
+                    position: point(px(640.), px(400.)),
+                    delta,
+                    ..Default::default()
+                };
+                window.dispatch_event(event.to_platform_input(), cx);
+                window.line_height().as_f32()
+            })
+            .expect("the window")
+    };
+    let start = top(cx);
+    scroll(ScrollDelta::Pixels(point(px(0.), px(-100.))), cx);
+    assert_eq!(top(cx), start + 100.);
+
+    let line = scroll(ScrollDelta::Lines(point(0., -3.)), cx);
+    assert!(top(cx) < start + 101.);
+    app.settle(cx);
+    assert_eq!(top(cx), (start + 100. + 3. * line).round());
+    // A screen for every notch, which Windows can be set to.
+    let before = top(cx);
+    scroll(ScrollDelta::Pages(point(0., -1.)), cx);
+    app.settle(cx);
+    assert!(top(cx) > before + 600.);
 }
 
 #[gpui_kit::test]

@@ -10,6 +10,7 @@ use comicrd_ui::{AppIcon, TypeStyle, TypeStyled as _, pick, reader_palette};
 use gpui_kit::{prelude::*, *};
 
 use super::{
+    scrollbar::PAGE,
     session::{Blank, Break, ReaderSession, Scene, Stop},
     unreadable,
 };
@@ -182,9 +183,15 @@ impl Render for StripView {
             .relative()
             .overflow_hidden()
             .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
-                let delta = event.delta.pixel_delta(window.line_height()).y;
-                this.session.update(cx, |session, cx| {
-                    session.scroll_by(-delta.as_f32(), cx);
+                let delta = event.delta;
+                let y = delta.pixel_delta(window.line_height()).y.as_f32();
+                this.session.update(cx, |session, cx| match delta {
+                    _ if y == 0. => {}
+                    // The page stays under the finger on the trackpad.
+                    ScrollDelta::Pixels(_) => session.scroll_by(-y, cx),
+                    ScrollDelta::Lines(_) => session.roll_by(-y, cx),
+                    // Windows can be set to a screen for every notch.
+                    ScrollDelta::Pages(pages) => session.glide_screens(-pages.y * PAGE, cx),
                 });
             }))
             .child(

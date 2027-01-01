@@ -204,6 +204,7 @@ src/
 ├── schedule.rs      # which page is decoded next
 ├── progress.rs      # the active chapter and page, what is saved and when
 ├── auto_scroll.rs   # whole rows to scroll by itself, from a speed and a time
+├── glide.rs         # a smooth scroll that keeps its speed when more is added
 └── model.rs
 ```
 
@@ -454,6 +455,12 @@ into the next chapter saves the previous one as read and the new one as started,
 at once. Within a chapter the last page is saved after 450 ms of quiet. Closing
 saves only the active chapter, once, and does not wait for it.
 
+**Smooth scrolling.** The wheel takes 0.18 s for a notch and the keys 0.26 s for
+theirs (`glide.rs`). What comes in on the way is added to where the scroll is
+heading and goes on at the speed it has: starting the movement anew for every notch
+made the speed swing by 45% at 15 notches a second. A trackpad sends pixels, not
+notches, and moves the page at once, so that it stays under the finger.
+
 **Two sets of controls.** Both styles draw the same strip with the same session,
 engine and progress; only what lies over the pages differs. `features/reader/`
 holds what both use (session, strip, marks, sliders) and the bars of Soft,
@@ -664,7 +671,7 @@ step. `site/screenshots`, `site/icon.svg` and `site/fonts` are symlinks to
 ## Benchmarks
 
 `xtask bench` starts the app on an empty data folder at one chapter, scrolls it
-with a wheel event every 16 ms, samples the process from outside and compares the
+with a scroll event every 16 ms, samples the process from outside and compares the
 result with the budgets in `xtask/src/bench/budgets.rs`. The machine has to be
 idle and cooled down: right after a long build the same binary drops a few frames
 and uses a few percent more CPU. A laptop has to be plugged in: on battery the

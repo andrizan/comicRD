@@ -33,16 +33,19 @@ struct Scenario {
     seconds: u32,
     /// Pixels per second.
     speed: u32,
+    /// What scrolls: the app's `--by`.
+    by: &'static str,
     /// Start with the chapter files out of the disk cache.
     cold: bool,
     runs: usize,
 }
 
-const SCENARIOS: [Scenario; 4] = [
+const SCENARIOS: [Scenario; 5] = [
     Scenario {
         name: "startup",
         seconds: 0,
         speed: 12_000,
+        by: "touchpad",
         cold: false,
         runs: 5,
     },
@@ -50,6 +53,16 @@ const SCENARIOS: [Scenario; 4] = [
         name: "warm",
         seconds: 12,
         speed: 12_000,
+        by: "touchpad",
+        cold: false,
+        runs: 1,
+    },
+    // The wheel's notches are smoothed, so it draws more frames.
+    Scenario {
+        name: "wheel",
+        seconds: 12,
+        speed: 12_000,
+        by: "wheel",
         cold: false,
         runs: 1,
     },
@@ -57,6 +70,7 @@ const SCENARIOS: [Scenario; 4] = [
         name: "cold",
         seconds: 12,
         speed: 12_000,
+        by: "touchpad",
         cold: true,
         runs: 1,
     },
@@ -64,6 +78,7 @@ const SCENARIOS: [Scenario; 4] = [
         name: "fast",
         seconds: 10,
         speed: 25_000,
+        by: "touchpad",
         cold: false,
         runs: 1,
     },
@@ -260,6 +275,7 @@ fn run_once(
         .arg(&result)
         .args(["--seconds", &scenario.seconds.to_string()])
         .args(["--speed", &scenario.speed.to_string()])
+        .args(["--by", scenario.by])
         // The renderer logs the adapter it picked at this level.
         .env("RUST_LOG", "gpui_renderer_wgpu=info")
         .stdout(Stdio::null())
@@ -476,7 +492,7 @@ fn verdict(scenario: &Scenario, runs: &[Run]) -> Vec<Check> {
                 pass: first.is_some_and(|ms| ms <= budgets::FIRST_PICTURE_MS),
             }]
         }
-        "warm" => vec![
+        "warm" | "wheel" => vec![
             Check {
                 text: format!(
                     "{name}: {} frame gaps over 33 ms (limit {})",

@@ -58,6 +58,7 @@
 pub mod anchor;
 pub mod auto_scroll;
 pub mod engine;
+pub mod glide;
 pub mod layout;
 pub mod model;
 pub mod progress;
@@ -69,6 +70,7 @@ pub mod window;
 
 pub use auto_scroll::AutoScroll;
 pub use engine::{Command, Engine, Input, Position, Stats, Target, Tiles};
+pub use glide::Glide;
 pub use layout::{Item, ItemKind, PageBox, StripLayout};
 pub use model::{
     ChapterId, ChapterMeta, Direction, End, PageKey, PageMeta, StoredProgress, TileKey, ViewSpec,

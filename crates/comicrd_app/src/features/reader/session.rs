@@ -12,8 +12,9 @@ use std::{
 };
 
 use comicrd_reader::{
-    AutoScroll, ChapterId, ChapterMeta, Command, End, Engine, Input, Item, ItemKind, PageJob,
-    PageKey, PageMeta, Position, ProgressWrite, StoredProgress, Target, Tiles, ViewSpec, When,
+    AutoScroll, ChapterId, ChapterMeta, Command, End, Engine, Glide, Input, Item, ItemKind,
+    PageJob, PageKey, PageMeta, Position, ProgressWrite, StoredProgress, Target, Tiles, ViewSpec,
+    When,
 };
 use futures::StreamExt as _;
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Instant, RenderImage, Task};
@@ -33,6 +34,9 @@ const SAVE_AFTER: Duration = Duration::from_millis(450);
 const LINGER: Duration = Duration::from_millis(300);
 /// How long a scroll started from the keyboard takes.
 const GLIDE: Duration = Duration::from_millis(260);
+/// How long a notch of the wheel takes. Less, because the hand that turns it
+/// waits for the page.
+const WHEEL_GLIDE: Duration = Duration::from_millis(180);
 
 /// What the view around the reader has to act on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,11 +97,17 @@ struct Arrived {
     tiles: Vec<DecodedTile>,
 }
 
-/// A scroll on its way, started from the keyboard or a click on the scrollbar.
-struct Glide {
-    from: f64,
-    to: f64,
+/// A smooth scroll and when it began: from the keyboard, the wheel or a click
+/// on the scrollbar.
+struct Gliding {
+    glide: Glide,
     started: Instant,
+}
+
+impl Gliding {
+    fn elapsed(&self, now: Instant) -> f64 {
+        (now - self.started).as_secs_f64()
+    }
 }
 
 /// Scrolling by itself.
@@ -200,7 +210,7 @@ pub struct ReaderSession {
     /// Progress waiting for reading to pause, one write per chapter.
     waiting: HashMap<ChapterId, (ProgressWrite, Task<()>)>,
     wake: Option<(u64, Task<()>)>,
-    glide: Option<Glide>,
+    glide: Option<Gliding>,
     auto: Option<Auto>,
     /// Scrolled distance that did not amount to a whole row yet.
     remainder: f64,
@@ -491,7 +501,7 @@ impl ReaderSession {
         self.send(Input::Unlimited(on), cx);
     }
 
-    /// Scrolls at once, by logical pixels: the wheel and the trackpad.
+    /// Scrolls at once, by logical pixels: what follows a finger.
     pub fn scroll_by(&mut self, distance: f32, cx: &mut Context<Self>) {
         self.glide = None;
         let Some(view) = self.view else { return };
@@ -505,12 +515,12 @@ impl ReaderSession {
     /// Scrolls smoothly by logical pixels, on from where a running scroll
     /// ends, so a key held down keeps its pace.
     pub fn glide_by(&mut self, distance: f32, cx: &mut Context<Self>) {
-        let Some(view) = self.view else { return };
-        let from = self
-            .glide
-            .as_ref()
-            .map_or(self.engine.top() as f64, |running| running.to);
-        self.glide_to(from + f64::from(distance) * f64::from(view.scale), cx);
+        self.glide_on(distance, GLIDE, cx);
+    }
+
+    /// The same for the wheel, which turns in notches.
+    pub fn roll_by(&mut self, distance: f32, cx: &mut Context<Self>) {
+        self.glide_on(distance, WHEEL_GLIDE, cx);
     }
 
     /// Scrolls smoothly by a share of the screen.
@@ -520,12 +530,22 @@ impl ReaderSession {
         }
     }
 
-    fn glide_to(&mut self, to: f64, cx: &mut Context<Self>) {
+    fn glide_on(&mut self, distance: f32, takes: Duration, cx: &mut Context<Self>) {
+        let Some(view) = self.view else { return };
+        let (now, top) = (cx.background_executor().now(), self.engine.top() as f64);
+        let running = self.glide.take();
+        let from = running.as_ref().map_or(top, |it| it.glide.target());
+        let to = from + f64::from(distance) * f64::from(view.scale);
+        let to = to.clamp(0., self.engine.max_top() as f64);
+        let takes = takes.as_secs_f64();
+        let glide = match running {
+            Some(running) => running.glide.redirected(running.elapsed(now), to, takes),
+            None => Glide::new(top, to, takes),
+        };
         self.remainder = 0.;
-        self.glide = Some(Glide {
-            from: self.engine.top() as f64,
-            to: to.clamp(0., self.engine.max_top() as f64),
-            started: cx.background_executor().now(),
+        self.glide = Some(Gliding {
+            glide,
+            started: now,
         });
         cx.emit(SessionEvent::Scrolled);
         cx.notify();
@@ -603,13 +623,10 @@ impl ReaderSession {
     }
 
     fn step_glide(&mut self, now: Instant, cx: &mut Context<Self>) {
-        let Some(glide) = &self.glide else { return };
-        let elapsed = now - glide.started;
-        let part = (elapsed.as_secs_f64() / GLIDE.as_secs_f64()).min(1.);
-        // Ease out: quick to start, soft to land.
-        let eased = 1. - (1. - part).powi(3);
-        let to = glide.from + (glide.to - glide.from) * eased;
-        if part >= 1. {
+        let Some(running) = &self.glide else { return };
+        let elapsed = running.elapsed(now);
+        let to = running.glide.at(elapsed);
+        if running.glide.is_over(elapsed) {
             self.glide = None;
         }
         self.move_to(to.round() as i64, cx);
@@ -733,9 +750,8 @@ impl ReaderSession {
     ) {
         match command {
             Command::Relayout { top, shift, .. } => {
-                if let Some(glide) = &mut self.glide {
-                    glide.from += shift as f64;
-                    glide.to += shift as f64;
+                if let Some(running) = &mut self.glide {
+                    running.glide.shift(shift as f64);
                 }
                 self.release_trimmed();
                 // The engine expects to hear that the list went there.
